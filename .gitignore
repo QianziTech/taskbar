@@ -1,0 +1,34 @@
+# Node.js component dependencies and generated output
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+*.tgz
+
+# Local TaskBar configuration, state and backup work directories
+.taskbar/
+task-materials/
+*.local.json
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+.env
+.env.*
+!.env.example
+*.log
+
+# Optional local skill links (source lives under plugins/)
+/.agents/skills/documentation-governance
+/.claude/skills/documentation-governance
+
+# Python caches from the existing documentation skill
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# OS and editor temporary files
+.DS_Store
+Thumbs.db
+*.swp
+*~

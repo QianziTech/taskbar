@@ -1,0 +1,43 @@
+{
+  "name": "taskbar-cli-local",
+  "version": "0.1.0",
+  "private": true,
+  "description": "TaskBar local task package discovery and sync planning",
+  "type": "module",
+  "engines": {
+    "node": ">=24.9.0"
+  },
+  "bin": {
+    "taskbar": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "examples/config.json"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src tests eslint.config.js",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "commitlint": "commitlint",
+    "test": "npm run build && node --test tests/*.test.mjs",
+    "prepack": "npm run build"
+  },
+  "dependencies": {
+    "mdast-util-from-markdown": "2.0.2",
+    "yaml": "2.8.1"
+  },
+  "devDependencies": {
+    "@commitlint/cli": "21.2.4",
+    "@commitlint/config-conventional": "21.2.4",
+    "@eslint/js": "9.39.1",
+    "@types/node": "24.9.1",
+    "eslint": "9.39.1",
+    "globals": "16.4.0",
+    "prettier": "3.6.2",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.46.4"
+  }
+}

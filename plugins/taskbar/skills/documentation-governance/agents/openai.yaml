@@ -1,0 +1,4 @@
+interface:
+  display_name: "项目文档治理"
+  short_description: "统一项目 docs 任务文档的目录、生命周期、两级审查、归档、证据与链接校验（docgov）"
+  default_prompt: "Use the documentation-governance skill to organize project documentation, run lifecycle gates (report-complete / formal-review / record-review / finalize), and validate structure."

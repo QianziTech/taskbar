@@ -1,0 +1,2 @@
+#!/bin/sh
+exec node packages/taskbar-cli/node_modules/@commitlint/cli/cli.js --config packages/taskbar-cli/commitlint.config.mjs --edit "$1"

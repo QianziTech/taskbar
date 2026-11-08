@@ -1,0 +1,138 @@
+import { fromMarkdown } from 'mdast-util-from-markdown';
+import { parseDocument } from 'yaml';
+
+interface MarkdownNode {
+  type: string;
+  value?: string;
+  depth?: number;
+  url?: string;
+  identifier?: string;
+  children?: MarkdownNode[];
+}
+
+const states = new Set([
+  'active',
+  'implementation_reported',
+  'formal_review',
+  'needs_work',
+  'substantive_review_pending',
+  'review_blocked',
+  'accepted',
+  'canceled',
+  'superseded',
+  'archived',
+]);
+const legacyStates: Record<string, string> = {
+  调研中: 'active',
+  计划中: 'active',
+  进行中: 'active',
+  阻塞: 'active',
+  已完成: 'accepted',
+  '审查通过，待归档判定': 'accepted',
+  已取消: 'canceled',
+  已替代: 'superseded',
+};
+
+function text(node: MarkdownNode): string {
+  return node.value ?? node.children?.map(text).join('') ?? '';
+}
+
+export function parseTaskMarkdown(raw: string) {
+  const input = raw.replace(/^\uFEFF/, '');
+  let body = input;
+  let meta: Record<string, unknown> = {};
+  if (/^---[ \t]*\r?\n/.test(input)) {
+    const match = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(
+      input,
+    );
+    if (!match) throw new Error('frontmatter 未闭合');
+    const parsed = parseDocument(match[1] ?? '', { uniqueKeys: true });
+    if (parsed.errors.length)
+      throw new Error(
+        `frontmatter: ${parsed.errors.map((e) => e.message).join('; ')}`,
+      );
+    const data: unknown = parsed.toJS({ maxAliasCount: 0 });
+    if (data !== null && (typeof data !== 'object' || Array.isArray(data)))
+      throw new Error('frontmatter 必须是对象');
+    meta = (data ?? {}) as Record<string, unknown>;
+    body = input.slice(match[0].length);
+  }
+  if (
+    meta.task_id !== undefined &&
+    (typeof meta.task_id !== 'string' || !meta.task_id.trim())
+  )
+    throw new Error('task_id 必须是非空字符串');
+  const tree = fromMarkdown(body);
+  const titleNode = tree.children.find(
+    (node) => node.type === 'heading' && node.depth === 1,
+  );
+  const nextIndex = tree.children.findIndex(
+    (node) =>
+      node.type === 'heading' && node.depth === 2 && text(node) === '下一步',
+  );
+  const nextNodes: MarkdownNode[] = [];
+  if (nextIndex >= 0) {
+    for (const node of tree.children.slice(nextIndex + 1)) {
+      if (node.type === 'heading' && node.depth <= 2) break;
+      nextNodes.push(node);
+    }
+  }
+  const bodyState =
+    /^[ \t]*[->*]?[ \t]*状态[ \t]*[：:][ \t]*(.+?)[ \t]*$/m
+      .exec(body)?.[1]
+      ?.trim() ?? null;
+  const rawState = meta.state === undefined ? bodyState : String(meta.state);
+  const state =
+    typeof meta.state === 'string' && states.has(meta.state)
+      ? meta.state
+      : meta.state === undefined && bodyState
+        ? (legacyStates[bodyState] ?? null)
+        : null;
+  const stateSource =
+    state === null
+      ? ('unknown' as const)
+      : meta.state === undefined
+        ? ('body' as const)
+        : ('frontmatter' as const);
+  return {
+    taskId: typeof meta.task_id === 'string' ? meta.task_id.trim() : undefined,
+    title: titleNode ? text(titleNode) : '',
+    state,
+    rawState,
+    stateSource,
+    nextStep: nextNodes.map(text).join('\n').trim(),
+    warnings:
+      state === null
+        ? ['状态无法明确识别，显示待确认；目录位置不推导任务完成']
+        : [],
+  };
+}
+
+export function localLinks(markdown: string): string[] {
+  const root: MarkdownNode = fromMarkdown(markdown);
+  const definitions = new Map<string, string>();
+  const nodes: MarkdownNode[] = [];
+  function visit(node: MarkdownNode): void {
+    nodes.push(node);
+    if (node.type === 'definition' && node.identifier && node.url)
+      definitions.set(node.identifier, node.url);
+    node.children?.forEach(visit);
+  }
+  visit(root);
+  const links: string[] = [];
+  for (const node of nodes) {
+    const url =
+      node.type === 'linkReference' || node.type === 'imageReference'
+        ? definitions.get(node.identifier ?? '')
+        : node.type === 'link' || node.type === 'image'
+          ? node.url
+          : undefined;
+    if (
+      url &&
+      !url.startsWith('#') &&
+      !/^https?:|^mailto:|^data:|^\/\//i.test(url)
+    )
+      links.push(url);
+  }
+  return [...new Set(links)];
+}

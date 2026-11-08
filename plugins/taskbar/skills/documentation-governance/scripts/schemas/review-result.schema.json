@@ -1,0 +1,180 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "docgov review result v2",
+  "description": "One task-scoped snapshot. Identity/provenance are stamped by the runner, not invented by the model.",
+  "$defs": {
+    "assessment": {
+      "type": "object",
+      "properties": {
+        "verdict": {
+          "type": "string",
+          "enum": [
+            "pass",
+            "fail",
+            "needs_human"
+          ]
+        },
+        "criteria": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/criterion"
+          }
+        },
+        "acceptance_gaps": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "followup_candidates": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "verdict",
+        "criteria",
+        "acceptance_gaps",
+        "followup_candidates"
+      ],
+      "additionalProperties": false
+    },
+    "criterion": {
+      "type": "object",
+      "properties": {
+        "requirement": {
+          "type": "string"
+        },
+        "verdict": {
+          "type": "string",
+          "enum": [
+            "pass",
+            "fail",
+            "needs_human"
+          ]
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "requirement",
+        "verdict",
+        "evidence",
+        "reason"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "type": "object",
+  "required": [
+    "protocol_version",
+    "task_id",
+    "review_kind",
+    "verdict",
+    "criteria",
+    "acceptance_gaps",
+    "evidence",
+    "followup_candidates",
+    "reviewer",
+    "reviewed_baseline"
+  ],
+  "properties": {
+    "protocol_version": {
+      "const": "2"
+    },
+    "task_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "review_kind": {
+      "enum": [
+        "formal",
+        "substantive"
+      ]
+    },
+    "verdict": {
+      "enum": [
+        "pass",
+        "fail",
+        "needs_human",
+        "error"
+      ]
+    },
+    "criteria": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/criterion"
+      }
+    },
+    "acceptance_gaps": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "followup_candidates": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "reviewer": {
+      "type": "object",
+      "required": [
+        "harness",
+        "model",
+        "run_id"
+      ],
+      "properties": {
+        "harness": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "reviewed_baseline": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "input_sha"
+          ],
+          "properties": {
+            "input_sha": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "additionalProperties": true
+}

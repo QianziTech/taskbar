@@ -1,0 +1,55 @@
+export interface ProjectConfig {
+  id: string;
+  root: string;
+  docsRoot: string;
+  modules?: string[];
+  tasks?: string[];
+  materials: string[];
+  taskIdMappings: Record<string, string>;
+}
+
+export interface Config {
+  path: string;
+  statePath: string;
+  projects: ProjectConfig[];
+}
+
+export interface Diagnostic {
+  projectId: string;
+  path: string;
+  message: string;
+}
+
+export interface Task {
+  projectId: string;
+  taskId: string;
+  identitySource: 'frontmatter' | 'mapping' | 'stored' | 'derived';
+  title: string;
+  module: string;
+  area: 'active' | 'archive';
+  relativeDirectory: string;
+  readme: string;
+  state: string | null;
+  rawState: string | null;
+  stateSource: 'frontmatter' | 'body' | 'unknown';
+  nextStep: string;
+  warnings: string[];
+  conflicts: string[];
+}
+
+export interface MaterialIssue {
+  path: string;
+  reason: string;
+  referencedBy?: string;
+}
+
+export interface Materials {
+  files: string[];
+  excluded: MaterialIssue[];
+  unresolved: MaterialIssue[];
+  completeSelection: boolean;
+}
+
+export interface IdentityLookup {
+  find(projectId: string, relativeDirectory: string): string | undefined;
+}

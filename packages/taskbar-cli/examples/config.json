@@ -1,0 +1,15 @@
+{
+  "statePath": "../../../.taskbar/state.sqlite",
+  "projects": [
+    {
+      "id": "taskbar",
+      "root": "../../..",
+      "docsRoot": "docs",
+      "materials": [
+        "docs/README.md",
+        "docs/整体架构与实施阶段_v0.4.md",
+        "docs/任务包格式与skill接入约定_v0.1.md"
+      ]
+    }
+  ]
+}

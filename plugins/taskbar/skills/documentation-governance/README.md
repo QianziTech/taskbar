@@ -1,0 +1,40 @@
+# documentation-governance
+
+任务文档收尾：机械预检 + 低成本模型实现一审 + 可选高级复检 + 安全归档。
+
+- [Skill 入口](SKILL.md)：范围路由、渐进文档、手工和 Hook 流程。
+- [生命周期](references/lifecycle.md)：状态、默认 advisory 策略、归档与历史兼容。
+- [审查协议](references/review-protocol.md)：实际源码输入、逐项验收、v2 结果与相关快照。
+- [配置与适配](references/harness-adapters.md)：显式选择实际可用模型、原生 Agent 工具、可选 Hook 安装。
+- [模板](references/task-document-templates.md)：仅生成当前阶段需要的材料。
+
+## 运行链
+
+```text
+docgov report-complete
+  → formal-review
+      → core.evidence.capture（任务范围快照）
+      → core.provider.assess（Codex / Claude Code 原生 Agent 工具）
+      → core.review.validate_result（唯一结果校验器）
+  → [用户选择 substantive-review --approved / 人工 record-review]
+  → 归档依据成立后 finalize（已审查实现 diff / 用户明确归档要求 → 锁内核验 → 移动 → 同步索引）
+```
+
+未配置模型、缺材料、调用失败或结果过期都不会降级成纯结构 pass。
+文档校验、局部修订和阶段审查不触发整包归档。正常完成须有已审查的实现 diff；用户明确要求归档时可用 `finalize --user-request "<原话>"`，已有验收要求仍适用。
+不再要求全仓库 HEAD/脏文件一致、全仓库空白检查或“无提炼”独立收据。
+保留任务身份、相关证据版本、事件去重、有限返工、路径安全、互斥与失败恢复。
+已归档 v1 历史可读；未归档任务必须补 v2 实现审查，不能重写历史冒充通过。
+
+## 验证
+
+```text
+python -m pytest skills/documentation-governance/tests -q
+```
+
+核心运行使用 Python 标准库；测试依赖 pytest，模型审查依赖当前 Harness 暴露的原生 Agent 工具。
+两端分别使用工作区 `.codex/reviewers.json` / `.claude/reviewers.json`；手工审查指定 `--harness`，Hook 自动选择当前端。待处理请求按 Harness 隔离，最终验收记录与任务状态共用。旧共享配置的只读兼容见配置与适配。
+自动测试使用测试 reviewer 与原生调用结果夹具，覆盖范围隔离、过期结果、实际输入传输、无 Provider 不放行及归档安全；不等于真实模型验收能力已验证。
+严格目录规范检查仍可单独运行 `scripts/validate_docs_structure.py`，不作为默认成果验收门禁。
+
+独立 docs 仓库与跨实现仓库任务使用 `review_repositories`，按仓库采集源码与起始提交 diff；原单仓库字段保留兼容。旧任务无法推导状态时使用 `adopt --state`，不默认猜状态。
