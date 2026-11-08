@@ -4,16 +4,23 @@
 
 ## 开发与调用
 
-在本组件目录执行：
+从仓库根安装本组件及共享开发工具；各 workspace 共用根 `package-lock.json`，本组件不单独维护锁文件：
 
 ```powershell
-npm ci
+npm ci --workspace packages/taskbar-cli --include-workspace-root
+```
+
+安装后在本组件目录执行：
+
+```powershell
 npm run build
 npm run typecheck
 npm run lint
 npm run format:check
 npm test
 ```
+
+也可在仓库根用 `npm run build --workspace packages/taskbar-cli`、`npm test --workspace packages/taskbar-cli` 选择本组件；根 `npm ci` 和批量检查命令覆盖全部已登记组件。Git hook 与 commitlint 由仓库根维护，不属于 CLI 的开发或运行依赖。
 
 从仓库根验证 TaskBar 自己的任务包：
 
@@ -24,7 +31,7 @@ node packages/taskbar-cli/dist/cli.js sync --dry-run --config packages/taskbar-c
 
 示例中的相对路径针对本仓库源码位置，复制到用户目录后需要修改。示例只选择三个公共材料；其他任务包及设计稿的引用会按实际情况报告为未选入或缺失，不自动扩展来源。list 的状态库放在仓库 `.taskbar/`，已被 Git 忽略；dry-run 不创建它。
 
-包名暂为 `taskbar-cli-local`，`private: true`，尚未发布 npm；命令名固定 `taskbar`。`npm pack` 先编译，仅打包 dist、包说明和无凭据的配置示例。安装该 tarball 后可在任意目录调用 `taskbar`，不依赖源码 checkout 或 Python。发布前另行确定 npm 名称并完成相应发布准备。
+包名暂为 `taskbar-cli-local`，`private: true`，尚未发布 npm；命令名固定 `taskbar`。在组件目录执行 `npm pack`，或在根执行 `npm pack --workspace packages/taskbar-cli`，会先编译，仅打包 dist、包说明和无凭据的配置示例。安装该 tarball 后可在任意目录调用 `taskbar`，不依赖源码 checkout、根开发工具、其他组件或 Python。发布前另行确定 npm 名称并完成相应发布准备。
 
 ## 配置
 

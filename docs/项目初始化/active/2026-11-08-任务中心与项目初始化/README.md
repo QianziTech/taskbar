@@ -8,7 +8,7 @@ review_scope:
   - AGENTS.MD
   - README.md
   - packages/taskbar-cli/package.json
-  - packages/taskbar-cli/package-lock.json
+  - package-lock.json
   - packages/taskbar-cli/tsconfig.json
   - packages/taskbar-cli/eslint.config.js
   - packages/taskbar-cli/.prettierrc.json

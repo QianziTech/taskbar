@@ -21,7 +21,6 @@
     "lint": "eslint src tests eslint.config.js",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "commitlint": "commitlint",
     "test": "npm run build && node --test tests/*.test.mjs",
     "prepack": "npm run build"
   },
@@ -30,8 +29,6 @@
     "yaml": "2.8.1"
   },
   "devDependencies": {
-    "@commitlint/cli": "21.2.4",
-    "@commitlint/config-conventional": "21.2.4",
     "@eslint/js": "9.39.1",
     "@types/node": "24.9.1",
     "eslint": "9.39.1",

@@ -8,7 +8,7 @@ CLI 位于 [packages/taskbar-cli](packages/taskbar-cli/README.md)，采用 Node.
 
 本工作区使用独立的 TaskBar 源码 Git 仓库，管理程序、开发配置和本项目任务包。`.gitignore` 已排除依赖、构建产物、本地配置、SQLite、日志和资料备份工作目录。跨项目任务原件后续保存在独立资料备份仓库；源码提交/推送、npm 发布及资料备份分别管理。
 
-仓库按多组件组织：首期 CLI 工程已建立；后续中枢和设备接入程序按实际实施放入独立组件目录。仓库根保留总体文档和规范，skill 源码放在 `plugins/`；具体设计对应关系见架构方案第 11 节。
+仓库采用 monorepo + npm workspaces：根目录是私有的仓库管理包，维护共享工具、统一锁文件和批量命令；`packages/` 中的组件分别维护自身代码、依赖、构建与分发入口。各组件可独立安装，也可按需组合使用；独立安装不要求拆成多个 Git 仓库。具体设计对应关系见架构方案第 11 节。
 
 - [整体架构与实施阶段 v0.4](docs/整体架构与实施阶段_v0.4.md)：当前范围、模块分工、数据流、实施顺序与验收。
 - [任务中心](docs/README.md)：正式任务入口、进展、设计要素去向。
@@ -17,6 +17,50 @@ CLI 位于 [packages/taskbar-cli](packages/taskbar-cli/README.md)，采用 Node.
 - [任务包格式与 skill 接入约定 v0.1](docs/任务包格式与skill接入约定_v0.1.md)：格式讨论与兼容背景。
 - [任务同步与多处存档设计 v0.3](docs/任务同步与多处存档设计_v0.3.md)：双向协作与多目的地的扩展设计。
 - [模块划分与现有能力复用 v0.2](docs/模块划分与现有能力复用_v0.2.md)、[任务中枢与多端执行设计 v0.2](docs/任务中枢与多端执行设计_v0.2.md)：后续中枢与执行接入参考。
+
+## 组件与组合方式
+
+| 位置 | 职责 | 安装或启用方式与状态 |
+| --- | --- | --- |
+| 根目录 | 共享开发工具、Git hook、workspace 登记和批量命令 | 仅用于源码开发，`private: true`，不发布产品包 |
+| `packages/taskbar-cli/` | 本地任务读取及后续同步能力 | 已有本地只读 CLI，可单独打包安装；npm 名称未定，尚未发布 |
+| `packages/taskbar-hub/` | 集中协调、查询 API 和渠道入口 | 规划，可独立部署；尚未创建 |
+| `packages/taskbar-host/` | 设备接入、Runtime 适配与执行交接 | 规划，可按设备安装；尚未创建 |
+| `plugins/taskbar/` | 任务包和后续同步 skill | 独立按需启用；不作为 CLI 的运行前提 |
+
+当前可以单独使用 CLI、单独启用任务包 skill，或同时使用两者。后续中枢、设备程序和 CLI 按明确配置连接，未选用的模块不成为其他模块基础功能的安装前提；需要远端服务的功能在各模块文档中说明。安装开发依赖不会自动启动服务、启用 skill 或注册定时任务；统一启动多个运行组件的入口将在相应组件实施后提供。
+
+根工具不依赖任何业务组件的 `node_modules`。Node.js 组件共用根 `package-lock.json`，各自声明依赖，按需单独构建和打包；非 Node.js 组件采用自身工具链，按需纳入根入口。实际出现共享代码需求后再提取共享包。
+
+工具分层参考 [Changesets 的私有根包与公共脚本](https://github.com/changesets/changesets/blob/main/package.json) 和 [commitlint 的根级工具配置](https://github.com/conventional-changelog/commitlint/blob/master/package.json)。本项目沿用 npm，通过其原生 workspaces 实现组件登记、统一安装和按模块执行。
+
+## 源码开发
+
+需要 Node.js >=24.9.0、npm >=11。从仓库根安装共享工具和全部已登记的 Node.js 组件，并执行批量检查：
+
+```powershell
+npm ci
+npm run hooks:install
+npm run build
+npm run typecheck
+npm run lint
+npm run format:check
+npm test
+```
+
+只开发一个组件时，可选择安装和检查该 workspace；`--include-workspace-root` 同时安装根提交检查工具：
+
+```powershell
+npm ci --workspace packages/taskbar-cli --include-workspace-root
+npm run build --workspace packages/taskbar-cli
+npm test --workspace packages/taskbar-cli
+```
+
+只维护文档或插件时，可仅安装根工具：`npm ci --workspaces=false`。所有安装方式均使用根锁文件；在组件目录仍可运行其 `npm run build` 等脚本。当前根批量命令仅汇总已登记的 CLI，后续新增 Node.js 组件时显式加入根 `workspaces`。
+
+CLI 的独立打包方式为 `npm pack --workspace packages/taskbar-cli`；包内保留其 `files` 声明的产物与必要包元数据，安装时按自身声明获取运行依赖。得到 tarball 后可用 `npm install -g <tarball 路径>` 独立安装，不要求 clone 本仓库或安装根开发工具。
+
+## 可选 skill
 
 任务包 skill 的唯一源码位于 `plugins/taskbar/skills/documentation-governance/`，沿用引入时采用的 Warehousing 版本。它是可选能力；TaskBar CLI 读取既有任务包不依赖 skill 安装。`plugins/taskbar/` 已包含最小插件清单，尚未安装、注册 marketplace 或发布。
 
@@ -40,8 +84,8 @@ pwsh -File scripts/set-documentation-skill.ps1 -Harness codex -Disable
 在仓库根运行：
 
 ```powershell
-npm --prefix packages/taskbar-cli ci
-npm --prefix packages/taskbar-cli run build
+npm ci --workspace packages/taskbar-cli --include-workspace-root
+npm run build --workspace packages/taskbar-cli
 node packages/taskbar-cli/dist/cli.js tasks list --config packages/taskbar-cli/examples/config.json
 node packages/taskbar-cli/dist/cli.js sync --dry-run --config packages/taskbar-cli/examples/config.json --json
 ```
@@ -77,14 +121,14 @@ docs: clarify local development setup
 在仓库根安装开发依赖并启用本仓库的提交检查；每个新 checkout 均需执行：
 
 ```powershell
-npm --prefix packages/taskbar-cli ci
-git config --local core.hooksPath .githooks
+npm ci --workspaces=false
+npm run hooks:install
 ```
 
-`.githooks/commit-msg` 使用已安装的 `commitlint` 和 `packages/taskbar-cli/commitlint.config.mjs` 检查提交格式、类型与长度，失败时阻止提交。检查不会自动安装依赖；英文表达及类型是否准确仍需提交者结合实际改动核对。可在仓库根手动检查：
+`.githooks/commit-msg` 使用根开发依赖中的 `commitlint` 和根 `commitlint.config.mjs` 检查提交格式、类型与长度，失败时阻止提交；无需安装任何业务组件。若已通过 `npm ci` 安装全部依赖，无需再单独安装根工具。`hooks:install` 只设置当前仓库的 `core.hooksPath`。检查不会自动安装依赖；英文表达及类型是否准确仍需提交者结合实际改动核对。可在仓库根手动检查：
 
 ```powershell
-'feat(cli): support explicit config paths' | npm --prefix packages/taskbar-cli run commitlint
+'feat(cli): support explicit config paths' | npm run commitlint
 ```
 
 Agent 仅在用户明确要求时提交，提交前核对暂存区，不得跳过 hook；提交授权不包含推送或发布。

@@ -9,7 +9,7 @@ review_scope:
   - packages/taskbar-cli/examples
   - packages/taskbar-cli/README.md
   - packages/taskbar-cli/package.json
-  - packages/taskbar-cli/package-lock.json
+  - package-lock.json
   - packages/taskbar-cli/tsconfig.json
 ---
 # 本地任务包只读接入

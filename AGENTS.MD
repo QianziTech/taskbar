@@ -17,12 +17,35 @@
 - 同步程序读取任务包、复制原文件、维护平台映射和同步结果。定时机制调用同一程序，不依赖模型会话。
 - 同步或备份成功不能改变任务状态、触发审查或归档，也不能授权 Agent 执行任务内容。
 
+## 仓库与 package 模块规划
+
+- TaskBar 是统一管理多个可交付组件的 monorepo。根目录负责整体规范、模块登记、共享开发工具和跨组件命令；`packages/` 下每个目录是独立组件，不默认创建嵌套 Git 仓库或 submodule。
+- 根 `package.json` 设置 `private: true`，通过 npm workspaces 登记已实现的 Node.js 组件；根包不作为 TaskBar 产品发布，也不承载 CLI、中枢或设备接入的业务实现。
+- Git hook、commitlint 和未来实际共享的仓库工具放在根目录，其依赖声明在根包；不得让全仓库操作依赖某一个业务组件的安装目录。仅服务于单个组件的构建、测试和工具配置留在该组件。
+- 已登记的 npm workspace 共用根 `package-lock.json`，不维护子包锁文件。模块各自的 `package.json` 声明实际运行依赖、开发依赖、`bin`、`exports`、`files` 和脚本；不得依赖其他组件或根目录偶然安装的未声明运行依赖。
+- 新增 Node.js 组件时显式登记根 `workspaces`，提供适用的 build、typecheck、lint、format、format:check、test 脚本和本模块 README。非 Node.js 组件保留自己的构建及依赖管理方式，不因放在 `packages/` 就强制改成 npm 包。
+- 当前及后续组件归属如下；标为规划的目录只在对应实施获准后创建，不预建空包。
+
+| 位置 | 职责与交付边界 | 当前状态 |
+| --- | --- | --- |
+| 根目录 | 仓库规范、npm workspace、统一锁文件、Git hook、共享工具和批量命令 | 已建立 |
+| `packages/taskbar-cli/` | 本地任务读取、同步命令及相关适配器；作为独立 CLI 包分发 | 已有本地只读接入；备份、飞书和定时待实施 |
+| `packages/taskbar-hub/` | 任务登记、集中协调、查询 API 和渠道入口；可独立部署的中枢 | 规划，尚未创建 |
+| `packages/taskbar-host/` | 设备目录映射、Runtime 适配、执行与交接；可按设备安装的接入程序 | 规划，尚未创建 |
+| `plugins/taskbar/` | 按需启用的 skill 和插件物料，遵循对应宿主的安装方式 | 已有任务包 skill；同步 skill 待实施 |
+| `docs/`、`scripts/` | 项目任务与设计材料、实际需要的仓库辅助脚本 | 已建立 |
+
+- 各组件的分发产物应可独立安装，只携带自身实际依赖；也应支持按用户选择组合使用。CLI 的本地任务读取不依赖安装中枢、设备程序或 skill；可选集成只在明确配置和启用后生效。确需服务端连接的功能在其模块中明确要求。
+- 源码开发支持根目录统一安装与检查，也支持 `--workspace` 选定组件；安装开发依赖不自动启动服务、启用插件或注册定时任务。组合启动入口在实际存在多个可运行组件并实施相应任务后提供，不将 `npm ci` 描述为运行全部产品。
+- 组件之间通过明确声明的包依赖或公开协议协作，不跨目录导入其他组件内部源码。已有两个实际使用方时再提取最小共享模块；通知、存储、供应商等适配器先放在实际使用组件内部。
+- 修改组件布局时同步根 README、组件 README 和直接相关的设计引用，区分已实现能力与未来规划；保留每个组件独立构建、打包和安装的能力。
+
 ## 实现约定
 
 - TaskBar CLI 采用 Node.js + TypeScript，作为 npm 全局包分发，通过 `npm install -g <包名>` 安装，命令入口为 `taskbar`；npm 包名/作用域在发布前确定。日常使用、同步 skill 和定时机制均调用同一全局命令，不要求进入本项目或激活虚拟环境。
-- 本仓库容纳多个组件。CLI 工程放在 `packages/taskbar-cli/`，拥有自己的源码、测试、package.json、依赖锁、构建产物与工具配置；仓库根保留总体入口、AGENTS、docs，skill 源码放在 `plugins/`。未来中枢、设备接入等组件按实际实施范围放入各自目录，不将整个仓库当作 CLI npm 包发布。
+- CLI 工程放在 `packages/taskbar-cli/`，拥有自己的源码、测试、package.json、构建产物与组件工具配置；依赖版本统一锁定在仓库根。其分发产物只包含 CLI 自身需要的文件。
 - CLI 分发编译后的 JavaScript，用户运行不依赖 TypeScript 开发工具或 Python。已引入的 docgov 继续使用原有 Python 实现，作为任务包生命周期工具维护，不成为普通同步命令的运行依赖。
-- TypeScript 开启 strict，使用 Prettier 统一格式、ESLint 检查代码；首期开发依赖及配置放在 CLI 工程并锁定版本，提供 build、typecheck、lint、format、format:check 和 test 脚本。后续组件遵循同一约定；不自动重排引入的 skill 和初步设计物料。
+- TypeScript 开启 strict，使用 Prettier 统一格式、ESLint 检查代码；组件自己的开发依赖及配置由组件声明，仓库公共工具由根包声明，版本通过根锁文件固定。根命令汇总各 workspace 的 build、typecheck、lint、format、format:check 和 test；不自动重排引入的 skill 和初步设计物料。
 - Git、SQLite 和 Windows Task Scheduler 的模块职责保留；实施时按实际需要选择 Node.js 依赖和支持的运行版本，首期不预设常驻服务或自建前端。
 - CLI 默认读取用户目录 `~/.taskbar/config.json`，支持显式 `--config`；项目根目录均从登记配置解析，不随当前工作目录改变。SQLite、备份工作目录和凭据不存入全局 npm 包目录，升级包时保留用户数据。
 - 本工作区已有独立 TaskBar 源码 Git 仓库，管理源码、工程配置、规范与本项目 docs 任务包；跨项目任务原件进入独立资料备份仓库。源码 Git、npm 分发、资料备份分别管理；初始化仓库不代表授权提交、推送或 npm 发布。
@@ -55,4 +78,4 @@
 - `style` 仅用于不改变代码含义的格式调整；界面效果修改按实际目的选 `feat` 或 `fix`。
 - `scope` 可选，使用实际模块名，如 `cli`、`sync`；不兼容变更使用 `!`，并在正文说明影响和迁移方式。
 - 提交前检查暂存区，确保内容与用户授权及提交信息一致。不得为通过检查跳过 Git hook。
-- 仓库通过 `.githooks/commit-msg` 调用 CLI 工程中的 `commitlint`，检查提交格式、类型和长度；英文表达及类型是否符合实际改动由提交者核对。安装与启用方式见根目录 `README.md`。
+- 仓库通过根 `.githooks/commit-msg` 调用根开发依赖中的 `commitlint`，使用根 `commitlint.config.mjs` 检查提交格式、类型和长度；英文表达及类型是否符合实际改动由提交者核对。只安装根工具也能执行提交检查，无需安装 CLI 或其他组件；安装与启用方式见根目录 `README.md`。
