@@ -471,7 +471,12 @@ test('list uses the most specific registered root while tasks list and sync reta
   assert.equal(result.data.project.id, 'child');
   assert.equal(f.run(['list'], nested).data.tasks[0].projectId, 'child');
   assert.equal(f.run(['list'], f.root).data.tasks.length, 1);
-  assert.equal(f.run(['list']).data.tasks.length, 2);
+  const outside = f.run(['list']);
+  assert.equal(outside.data.mode, 'projects');
+  assert.deepEqual(
+    outside.data.projects.map((project) => project.id),
+    ['demo', 'child'],
+  );
   assert.equal(f.run(['list', '--all'], nested).data.tasks.length, 2);
   assert.equal(f.run(['tasks', 'list'], nested).data.tasks.length, 2);
   assert.equal(f.run(['sync', '--dry-run'], nested).data.tasks.length, 2);
@@ -485,6 +490,180 @@ test('list uses the most specific registered root while tasks list and sync reta
     f.run(['modules', 'set', 'module', '--project', 'demo']).code,
     0,
   );
+});
+
+test('outside list shows registered projects without scanning tasks or creating state', (t) => {
+  const f = fixture(t);
+  f.task('broken', '---\nstate: active\n# 未闭合');
+  const before = readFileSync(f.config);
+  const result = f.run(['list']);
+  assert.equal(result.code, 0);
+  assert.equal(result.data.mode, 'projects');
+  assert.equal(result.data.projects.length, 1);
+  assert.equal(result.data.projects[0].id, 'demo');
+  assert.equal(path.resolve(result.data.projects[0].root), f.root);
+  assert.equal(result.data.tasks, undefined);
+  assert.equal(existsSync(f.state), false);
+  const text = spawnSync(
+    process.execPath,
+    [cli, 'list', '--config', f.config],
+    {
+      cwd: f.directory,
+      encoding: 'utf8',
+    },
+  );
+  assert.equal(text.status, 0, text.stderr);
+  assert.match(text.stdout, /已登记项目：1 个项目/);
+  assert.match(text.stdout, /--project <id> --modules/);
+  assert.ok(text.stdout.includes(f.config.replaceAll('\\', '/')));
+  assert.doesNotMatch(text.stdout, /任务列表|选择编号/);
+  assert.equal(existsSync(f.state), false);
+  assert.deepEqual(readFileSync(f.config), before);
+  assert.equal(f.run(['list', '--all']).code, 1);
+});
+
+test('module navigation uses registered classifications and keeps unclassified and empty entries', (t) => {
+  const f = fixture(t);
+  f.task(
+    'base',
+    '---\ntask_id: B-1\nstate: active\n---\n# 共性问题\n',
+    'active',
+    '基础版',
+  );
+  f.task('legacy', '# 旧包\n> 状态：进行中\n', 'archive', '旧目录');
+  f.configure({
+    moduleDefinitions: {
+      基础版: { name: '公共功能', description: '客户共性问题' },
+      新客户: { name: '新客户' },
+    },
+  });
+  const before = sourceFiles(f.root);
+  const configBefore = readFileSync(f.config);
+  const result = f.run(['list', '--project', 'demo', '--modules']);
+  assert.equal(result.code, 0);
+  assert.equal(result.data.mode, 'modules');
+  assert.equal(result.data.projectId, 'demo');
+  assert.equal(result.data.taskCount, 2);
+  assert.deepEqual(result.data.modules, [
+    {
+      directory: '基础版',
+      name: '公共功能',
+      description: '客户共性问题',
+      taskCount: 1,
+    },
+    { directory: '新客户', name: '新客户', description: '', taskCount: 0 },
+    {
+      directory: null,
+      name: '未分类',
+      description: '尚未登记分类的任务，保留原模块目录',
+      taskCount: 1,
+    },
+  ]);
+  assert.deepEqual(sourceFiles(f.root), before);
+  assert.deepEqual(readFileSync(f.config), configBefore);
+  const text = spawnSync(
+    process.execPath,
+    [cli, 'list', '--project', 'demo', '--modules', '--config', f.config],
+    {
+      cwd: f.directory,
+      encoding: 'utf8',
+    },
+  );
+  assert.equal(text.status, 0, text.stderr);
+  assert.match(text.stdout, /公共功能 \[基础版\]（1）/);
+  assert.match(text.stdout, /未分类（1）/);
+  assert.match(text.stdout, /--module <目录>/);
+  assert.ok(text.stdout.includes(f.config.replaceAll('\\', '/')));
+  assert.doesNotMatch(text.stdout, /选择编号/);
+  f.configure({ modules: ['基础版'], tasks: [] });
+  const limited = f.run(['list', '--modules'], f.root);
+  assert.equal(limited.code, 0);
+  assert.equal(limited.data.taskCount, 0);
+  assert.deepEqual(
+    limited.data.modules.map((module) => module.directory),
+    ['基础版'],
+  );
+});
+
+test('module filters and cwd grouping preserve task identities and configured scope', (t) => {
+  const f = fixture(t);
+  f.task(
+    'base',
+    '---\ntask_id: B-1\nstate: active\n---\n# 共性问题\n',
+    'active',
+    '基础版',
+  );
+  f.task('legacy', '# 旧任务\n> 状态：进行中\n', 'active', '旧目录');
+  f.configure({
+    moduleDefinitions: {
+      基础版: { name: '公共功能' },
+      空模块: { name: '空模块' },
+    },
+  });
+  const nested = path.join(f.root, 'src');
+  mkdirSync(nested);
+  assert.equal(f.run(['list'], nested).data.taskCount, 2);
+  const filtered = f.run(['list', '--module', '基础版'], nested);
+  assert.equal(filtered.code, 0);
+  assert.deepEqual(
+    filtered.data.tasks.map((task) => task.taskId),
+    ['B-1'],
+  );
+  const unclassified = f.run(['list', '--unclassified'], nested);
+  assert.equal(unclassified.code, 0);
+  assert.equal(unclassified.data.tasks[0].module, '旧目录');
+  assert.equal(unclassified.data.tasks[0].classification, null);
+  assert.equal(f.run(['list', '--module', '旧目录'], nested).data.taskCount, 1);
+  assert.equal(f.run(['list', '--module', '空模块'], nested).data.taskCount, 0);
+  const text = spawnSync(
+    process.execPath,
+    [cli, 'list', '--config', f.config],
+    { cwd: nested, encoding: 'utf8' },
+  );
+  assert.equal(text.status, 0, text.stderr);
+  assert.match(text.stdout, /demo \/ 公共功能 \[基础版\]（1）/);
+  assert.match(text.stdout, /demo \/ 未分类 \[旧目录\]（1）/);
+  assert.doesNotMatch(text.stdout, /选择编号|已登记项目/);
+  assert.equal(f.run(['list', '--module', '公共功能'], nested).code, 2);
+  assert.equal(f.run(['list', '--module', '不存在'], nested).code, 2);
+  assert.equal(f.run(['list', '--module', '基础版']).code, 2);
+  assert.equal(f.run(['list', '--task', 'B-1']).code, 2);
+  assert.equal(
+    f.run(['list', '--project', 'demo', '--module', '基础版']).code,
+    0,
+  );
+  for (const args of [
+    ['list', '--all', '--modules'],
+    ['list', '--modules', '--task', 'B-1'],
+    ['list', '--module', '基础版', '--unclassified'],
+    ['tasks', 'list', '--module', '基础版'],
+    ['sync', '--dry-run', '--modules'],
+    ['init', '--unclassified'],
+  ])
+    assert.equal(f.run(args, nested).code, 2, args.join(' '));
+  f.configure({ modules: ['旧目录'] });
+  assert.equal(f.run(['list', '--module', '基础版'], nested).code, 2);
+  assert.equal(f.run(['list'], nested).data.taskCount, 1);
+});
+
+test('module filtering retains parse errors and cross-module identity conflicts', (t) => {
+  const f = fixture(t);
+  f.task('first', '---\ntask_id: duplicate\nstate: active\n---\n# 第一份\n');
+  f.task(
+    'second',
+    '---\ntask_id: duplicate\nstate: active\n---\n# 第二份\n',
+    'active',
+    'other',
+  );
+  f.task('broken', '---\nstate: active\n# 未闭合', 'active', 'other');
+  const result = f.run(['list', '--module', 'module'], f.root);
+  assert.equal(result.code, 1);
+  assert.equal(result.data.taskCount, 1);
+  assert.equal(result.data.tasks[0].conflicts.length, 2);
+  assert.equal(result.data.errors.length, 2);
+  const menu = f.run(['list', '--modules'], f.root);
+  assert.equal(menu.code, 1);
+  assert.equal(menu.data.errors.length, 2);
 });
 
 test('first-use guidance and default init work without writing project files', (t) => {

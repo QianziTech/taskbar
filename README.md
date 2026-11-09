@@ -4,7 +4,7 @@
 
 当前已进入首期实施。[任务中心](docs/README.md) 汇总 5 个正式任务包、依赖和下一步。项目初始化及 P1 本地只读接入已有实现与验证；首期后续路径是：**本地任务包 → GitHub 等资料备份端 + 飞书多维表格看板**。
 
-CLI 位于 [packages/taskbar-cli](packages/taskbar-cli/README.md)，采用 Node.js >=24.9.0 + TypeScript strict、Prettier 和 ESLint；运行时为编译后的 JavaScript，SQLite 使用 Node.js 内置实现。0.2.0 新增 `init` 当前目录登记、`modules set` 分类登记和目录感知的 `list`；保留 `tasks list` 和 `sync --dry-run` 的汇总范围，发现任务、保存本机身份映射、展示字段和材料缺口。正式 npm 名称尚未确定，开发包 `taskbar-cli-local` 设为 private，通过本地 tarball 更新本机安装，未发布 npm。
+CLI 位于 [packages/taskbar-cli](packages/taskbar-cli/README.md)，采用 Node.js >=24.9.0 + TypeScript strict、Prettier 和 ESLint；运行时为编译后的 JavaScript，SQLite 使用 Node.js 内置实现。当前 0.3.0 支持 `init` 当前目录登记、`modules set` 分类登记和目录感知的 `list`：项目内直接按分类列任务，项目外先选项目再选模块；`--all` 显式汇总任务，`--modules`、`--module` 和 `--unclassified` 提供分类入口及筛选。保留 `tasks list` 和 `sync --dry-run` 的汇总范围，发现任务、保存本机身份映射、展示字段和材料缺口。正式 npm 名称尚未确定，开发包 `taskbar-cli-local` 设为 private，通过本地 tarball 更新本机安装，未发布 npm。
 
 安装后在项目目录运行 `taskbar init`，再运行 `taskbar list`。项目根可包含多个仓库；分类与建包由 Agent 使用对应 skill 维护，CLI 不自动按客户、功能或前后端替项目决定分类。具体命令、配置和兼容规则见 [CLI 说明](packages/taskbar-cli/README.md#首次使用与登记)。
 

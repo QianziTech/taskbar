@@ -1,6 +1,6 @@
 # TaskBar CLI
 
-当前版本 0.2.0：支持项目初始化登记、分类登记、目录感知列表，以及首期 P1 的任务发现、SQLite 身份映射、字段和材料预览。运行需要 Node.js >=24.9.0；使用内置 `node:sqlite`，部分 Node.js 版本会输出实验性提示。实际备份、飞书发布、状态查询、取回和定时执行尚未实现。
+当前版本 0.3.0：支持项目初始化登记、分类登记、按目录归属或项目/模块菜单浏览任务，以及首期 P1 的任务发现、SQLite 身份映射、字段和材料预览。运行需要 Node.js >=24.9.0；使用内置 `node:sqlite`，部分 Node.js 版本会输出实验性提示。实际备份、飞书发布、状态查询、取回和定时执行尚未实现。
 
 ## 首次使用与登记
 
@@ -24,7 +24,26 @@ taskbar init . --project my-project --docs-root documents --config C:\TaskBar\co
 
 登记后扫描已选范围中的现有任务，沿用原 ID、状态与 SQLite 映射。单包错误和重复 ID 返回退出码 1，同时保留健康任务的结果；项目登记已经保存。空项目可先登记，`init` 和列表显示暂无任务，不创建 `docs` 或空任务模板；同步预览仍报告文档根缺失。新任务、正文、分类决策和生命周期由 Agent 使用对应 skill 维护。
 
-`taskbar list` 在已登记项目及其子目录选择最具体的匹配根；项目外查看全部项目，`--all` 显式查看全部，`--project` 指定项目。同一目录历史上登记了多个 ID 时要求明确选择。原有 `taskbar tasks list` 和 `sync --dry-run` 保持全部已配置项目范围，避免改变脚本调用行为。
+`taskbar list` 在已登记项目及其子目录选择最具体的匹配根，直接按模块分类列出所属项目的任务；即使当前位于某个模块子目录，默认范围仍是所属项目。同一目录历史上登记了多个 ID 时要求用 `--project` 明确选择。
+
+在未登记路径运行时，先显示所有已登记项目（ID 与路径），输入编号选择项目后，再显示模块分类、用途说明和任务数；选择模块或“全部任务”后输出任务列表。输入 `q`、空行或 Ctrl+C 退出。即使只有一个项目，也先展示项目入口。查看项目列表时不扫描任务或打开 SQLite；选择项目后才读取其已配置范围并更新本机索引。
+
+```powershell
+# 从任意路径直接看某个项目的分类菜单
+taskbar list --project warehousing --modules
+# 按原模块目录筛选，展示名称可与目录名不同
+taskbar list --project warehousing --module 基础版
+taskbar list --project warehousing --unclassified
+# 指定项目全部任务，或显式汇总所有项目任务
+taskbar list --project warehousing
+taskbar list --all
+```
+
+分类菜单复用 `moduleDefinitions`，包括已登记但没有任务的分类；未登记分类的任务进入“未分类”，原目录名仍可见。`--module` 使用目录名，支持查询已有未分类任务所在目录；不更改配置中的 `modules`/`tasks` 范围。解析错误与重复 ID 仍在项目已选范围内报告，不因列表筛选隐藏。
+
+`--json` 或输入/输出不是交互终端时不等待选择。项目外的 `list --json` 返回 `mode: "projects"` 和 `projects`；用 `--project <id> --modules --json` 获取 `mode: "modules"`、分类目录/名称/说明/任务数，未分类入口的 `directory` 为 `null`。随后用 `--project <id> --module <目录> --json` 或 `--unclassified` 获取任务。非交互文本输出提供相同的后续命令，并保留显式 `--config`。
+
+`--modules`、`--module`、`--unclassified` 互斥且仅用于 `list`，不能与 `--all` 同用；`--modules` 不与 `--task` 同用。在项目外直接按任务/模块筛选时须指定项目。原有 `taskbar tasks list` 和 `sync --dry-run` 保持全部已配置项目范围。原先依赖项目外 `list` 汇总任务的脚本请改为 `list --all` 或 `tasks list`；显式 `--project ... --json` 的任务结果格式不变。
 
 ## Agent 维护分类
 

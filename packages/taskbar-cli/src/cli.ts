@@ -10,20 +10,30 @@ import { discover } from './packages.js';
 import { collectMaterials } from './materials.js';
 import { Store } from './store.js';
 import { message } from './paths.js';
+import {
+  choose,
+  moduleChoices,
+  printModules,
+  printProjects,
+  printTasks,
+  projectChoices,
+} from './browse.js';
 
-const help = `TaskBar 0.2.0 — 本地任务包接入
+const help = `TaskBar 0.3.0 — 本地任务包接入
 
 taskbar init [路径] [--project <id>] [--docs-root <目录>] [--config <file>] [--json]
 taskbar modules set <模块目录> [--name <分类名称>] [--description <说明>] [--project <id>] [--config <file>] [--json]
-taskbar list [--all | --project <id>] [--task <id>] [--config <file>] [--json]
+taskbar list [--all | --project <id>] [--modules | --module <目录> | --unclassified] [--task <id>] [--config <file>] [--json]
 taskbar tasks list [--project <id>] [--task <id>] [--config <file>] [--json]
 taskbar sync --dry-run [--project <id>] [--task <id>] [--config <file>] [--json]
 
 默认配置 ~/.taskbar/config.json；项目路径相对于配置文件解析。
 首次使用：在项目目录运行 taskbar init，默认登记当前目录，不要求 Git 仓库。
 分类与建包由 Agent/任务包 skill 维护；modules set 只登记分类，不创建目录或任务。
-list 默认选择当前目录所属的最具体项目，项目外或 --all 查看全部；tasks list 保留汇总行为。
-tasks list 保存本机身份映射；dry-run 不写数据库、源文件或外部目的地。
+list 在项目内默认按分类列出所属项目任务；项目外先选项目，再选模块分类。
+--modules 查看分类入口；--module 按原目录筛选；--unclassified 查看未分类任务。
+--json 或非交互终端不等待选择；--all 与 tasks list 显式汇总全部任务。
+list 读取任务与 tasks list 保存本机身份映射；dry-run 不写数据库、源文件或外部目的地。
 退出码：0 成功读取/预览；1 包冲突、解析或材料缺口；2 参数/配置错误或尚未实现的命令。
 真实备份、飞书写入、restore、status 与定时同步尚未实施。`;
 
@@ -36,6 +46,9 @@ async function main(): Promise<void> {
       name: { type: 'string' },
       description: { type: 'string' },
       all: { type: 'boolean', default: false },
+      modules: { type: 'boolean', default: false },
+      module: { type: 'string' },
+      unclassified: { type: 'boolean', default: false },
       task: { type: 'string' },
       json: { type: 'boolean', default: false },
       'dry-run': { type: 'boolean', default: false },
@@ -50,10 +63,24 @@ async function main(): Promise<void> {
     return;
   }
   if (values.version) {
-    console.log('0.2.0');
+    console.log('0.3.0');
     return;
   }
   const command = positionals.join(' ');
+  const moduleOptions =
+    Number(values.modules) +
+    Number(values.module !== undefined) +
+    Number(values.unclassified);
+  if (moduleOptions && command !== 'list')
+    throw new Error('--modules、--module 和 --unclassified 仅用于 list');
+  if (
+    moduleOptions > 1 ||
+    (moduleOptions && values.all) ||
+    (values.modules && values.task !== undefined)
+  )
+    throw new Error(
+      '--modules、--module、--unclassified 不能互相组合或与 --all 同用；--modules 不能与 --task 同用',
+    );
   if (positionals[0] === 'init') {
     if (
       positionals.length > 2 ||
@@ -165,12 +192,12 @@ async function main(): Promise<void> {
   if (command !== 'sync' && values['dry-run'])
     throw new Error('tasks list 不支持 --dry-run；只读预览请用 sync --dry-run');
   const config = loadConfig(values.config);
-  const projects = selectProjects(
+  let projects = selectProjects(
     config,
     values.project,
     command === 'list' && !values.all,
   );
-  if (!projects.length) {
+  if (!config.projects.length) {
     const hint = `尚未登记项目；请在项目目录运行 taskbar init --config "${config.path}"`;
     if (values.task !== undefined) throw new Error(hint);
     if (values.json)
@@ -187,23 +214,126 @@ async function main(): Promise<void> {
     else console.log(hint);
     return;
   }
+  const interactive =
+    !values.json && process.stdin.isTTY && process.stdout.isTTY;
+  let browseModules = values.modules;
+  if (!projects.length) {
+    if (
+      values.task !== undefined ||
+      values.module !== undefined ||
+      values.unclassified
+    )
+      throw new Error('当前目录不在已登记项目内；请用 --project 指定项目');
+    const choices = projectChoices(config);
+    if (values.json) {
+      console.log(
+        JSON.stringify(
+          { ok: true, mode: 'projects', projects: choices },
+          null,
+          2,
+        ),
+      );
+      return;
+    }
+    printProjects(choices);
+    if (!interactive) {
+      console.log(
+        '选择项目后查看分类：taskbar list --project <id> --modules' +
+          (values.config === undefined ? '' : ` --config "${config.path}"`),
+      );
+      return;
+    }
+    const selected = await choose(choices.length);
+    if (selected === undefined) return;
+    const project = config.projects[selected];
+    if (!project) return;
+    projects = [project];
+    browseModules = true;
+  }
   const dryRun = command === 'sync';
   const store = await Store.open(config.statePath, dryRun);
   try {
     const discovered = projects.map((p) => discover(p, store, !dryRun));
     const errors = discovered.flatMap((result) => result.errors);
     const allTasks = discovered.flatMap((result) => result.tasks);
+    let module = values.module;
+    let unclassified = values.unclassified;
+    if (browseModules) {
+      const project = projects[0];
+      if (!project) throw new Error('请先选择项目');
+      const modules = moduleChoices(project, allTasks);
+      store.save(allTasks);
+      if (values.json) {
+        console.log(
+          JSON.stringify(
+            {
+              ok: errors.length === 0,
+              mode: 'modules',
+              projectId: project.id,
+              taskCount: allTasks.length,
+              modules,
+              errors,
+            },
+            null,
+            2,
+          ),
+        );
+        process.exitCode = errors.length ? 1 : 0;
+        return;
+      }
+      printModules(project, modules, allTasks.length);
+      if (!interactive) {
+        const options = ` --project "${project.id}"${values.config === undefined ? '' : ` --config "${config.path}"`}`;
+        console.log(
+          `查看模块：taskbar list${options} --module <目录>\n查看未分类：taskbar list${options} --unclassified\n查看全部：taskbar list${options}`,
+        );
+        for (const error of errors)
+          console.error(`${error.projectId}/${error.path}: ${error.message}`);
+        process.exitCode = errors.length ? 1 : 0;
+        return;
+      }
+      const selected = await choose(modules.length + 1);
+      if (selected === undefined) {
+        for (const error of errors)
+          console.error(`${error.projectId}/${error.path}: ${error.message}`);
+        process.exitCode = errors.length ? 1 : 0;
+        return;
+      }
+      if (selected > 0) {
+        const selection = modules[selected - 1];
+        module = selection?.directory ?? undefined;
+        unclassified = selection?.directory === null;
+      }
+    }
+    if (module !== undefined) {
+      const project = projects[0];
+      if (
+        !project ||
+        (project.modules !== undefined && !project.modules.includes(module))
+      )
+        throw new Error(`模块不在配置选定范围内: ${module}`);
+      if (
+        !project.moduleDefinitions?.[module] &&
+        !allTasks.some((task) => task.module === module)
+      )
+        throw new Error(`未找到模块: ${module}`);
+    }
+    const filtered = allTasks.filter(
+      (task) =>
+        (module === undefined || task.module === module) &&
+        (!unclassified || task.classification === null),
+    );
     const tasks =
       values.task === undefined
-        ? allTasks
-        : allTasks.filter((task) => task.taskId === values.task);
+        ? filtered
+        : filtered.filter((task) => task.taskId === values.task);
     if (values.task !== undefined && !tasks.length)
       errors.push({
         projectId: values.project ?? '*',
         path: '',
         message: `未找到选定任务: ${values.task}`,
       });
-    if (!dryRun) store.save(tasks);
+    if (!dryRun && !browseModules) store.save(tasks);
     const plans = dryRun
       ? tasks.map((task) => {
           const project = projects.find((p) => p.id === task.projectId);
@@ -252,10 +382,12 @@ async function main(): Promise<void> {
       );
       if (!tasks.length)
         console.log('暂无任务；可由 Agent 使用任务包 skill 创建任务包。');
-      for (const task of tasks)
-        console.log(
-          `[${task.classification ?? '未分类'}] ${task.projectId}/${task.taskId}  ${task.state ?? '待确认'}  ${task.title}\n  ${task.readme}${task.conflicts.length ? '\n  身份冲突，禁止发布' : ''}`,
-        );
+      if (command === 'list') printTasks(tasks);
+      else
+        for (const task of tasks)
+          console.log(
+            `[${task.classification ?? '未分类'}] ${task.projectId}/${task.taskId}  ${task.state ?? '待确认'}  ${task.title}\n  ${task.readme}${task.conflicts.length ? '\n  身份冲突，禁止发布' : ''}`,
+          );
       for (const plan of plans ?? []) {
         console.log(
           `\n${plan.task.taskId}：${plan.materials.files.length} 个选定文件`,

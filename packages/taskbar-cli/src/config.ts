@@ -250,6 +250,7 @@ export function selectProjects(
         throw new Error('当前目录对应多个已登记项目；请用 --project 指定');
       return [closest];
     }
+    return [];
   }
   return config.projects;
 }
