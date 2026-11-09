@@ -49,3 +49,16 @@ Node.js 24.9.0 的 SQLite 实验性提示及 npm 既有 allow-scripts 配置提�
 - TaskBar 源码和 Warehousing `.agents/skills/documentation-governance`、`.claude/skills/documentation-governance` 均通过 skill-creator 的 quick_validate；实际文档引用与 agents/openai.yaml 校验通过。
 - 使用已安装 0.2.0 CLI 在隔离目录按说明验证：登记不创建源目录，新旧任务保留原内容和状态，未分类任务可见，旧包改名配合 taskIdMappings 保持原 ID，分类更新不扩大 modules 选择。验证通过；这是文档命令与文件行为验证，未启动另一 Agent 或模型审查。
 - 仅同步本次 5 个 skill 文件到 Warehousing 两端，逐文件核对与源一致；Claude 副本原有 scripts/_tmp_input.json 保留。两个目标均不在 Git 仓库内，版本提交在 TaskBar 源码仓库完成。未修改 Warehousing 业务源码、真实任务、用户 TaskBar 配置或全局 skill。
+
+## 0.3.0 项目选择与模块浏览
+
+2026-11-08 接续用户对 list 的反馈，实施 [浏览方案](init-plan.md#030-项目与模块浏览)。
+
+- `npm test`：19/19 通过，含原有回归与项目入口、分类菜单、模块筛选、未分类、空分类、范围限制和冲突报告。测试中构建通过；`npm run typecheck`、`npm run lint`、`npm run format:check`、`git diff --check` 均通过。
+- 未登记路径的文本/JSON 调用只返回已登记项目，不扫描损坏任务或创建 SQLite；非交互输出提供继续查询的参数，保留显式 config。项目根、子目录与嵌套根选择、旧 tasks list/sync 范围仍通过回归。
+- 分类以登记定义为依据，显示名称可不同于目录；零任务分类保留，未分类任务可查询。筛选不扩大 modules/tasks 配置，重复 ID 与其他模块的解析错误仍报告。测试确认配置与源文件内容不因浏览而改写。
+- 真实 Windows 终端：从 `D:\Programing` 运行 list，显示 warehousing/taskbar 两个登记项目；输入无效编号会重新提示，选择 Warehousing 后显示 10 个分类与全部任务入口，选择台湾返回 2 个任务；`q` 可正常退出。
+- 打包 `taskbar-cli-local-0.3.0.tgz`，包含 12 个分发文件（新增 dist/browse.js），无新增运行依赖。按此前授权更新 `C:\Program Files\nodejs` 的全局安装；`taskbar --version` 与 `npm list -g taskbar-cli-local --depth=0` 确认 0.3.0，安装前后用户 config.json 内容相同。
+- 已安装命令验证：项目外 JSON 返回项目列表；Warehousing 分类列表为 10 类、86 个任务、0 个解析错误；台湾模块为 2 个任务；在 `D:\Warehousing\docs\基础版` 直接 list 仍显示所属项目的 86 个任务。已安装版本的交互流程选择泉州，正确显示 0 个任务。
+
+本轮按已有登记读取 Warehousing，未修改业务源文件、任务包或分类配置；读取任务时按 CLI 原有约定更新本机 SQLite 索引。SQLite 实验性提示与 npm allow-scripts 提示仍存在。完整 TUI/Web、状态筛选等继续保留后续范围，任务包保持 active，不触发生命周期审查或归档。
