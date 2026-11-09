@@ -64,7 +64,7 @@ CLI 的独立打包方式为 `npm pack --workspace packages/taskbar-cli`；包�
 
 ## 可选 skill
 
-任务包 skill 的唯一源码位于 `plugins/taskbar/skills/documentation-governance/`，沿用引入时采用的 Warehousing 版本。它是可选能力；TaskBar CLI 读取既有任务包不依赖 skill 安装。`plugins/taskbar/` 已包含最小插件清单，尚未安装、注册 marketplace 或发布。
+任务包 skill 的唯一源码位于 `plugins/taskbar/skills/documentation-governance/`，以引入时采用的 Warehousing 版本为基础，已补充 [TaskBar 分类与任务包联动](plugins/taskbar/skills/documentation-governance/references/taskbar-integration.md)：手动和 Agent 使用相同登记入口，建包、分类调整和任务移动时维护索引与稳定身份。它是可选能力；TaskBar CLI 读取既有任务包不依赖 skill 安装。`plugins/taskbar/` 已包含最小插件清单，尚未安装、注册 marketplace 或发布。
 
 需要在本仓库使用 skill 时，通过 PowerShell 7 手动创建对应入口；命令从仓库根运行：
 

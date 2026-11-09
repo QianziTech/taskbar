@@ -63,7 +63,7 @@ P1 已实现：显式配置和默认用户配置、任务发现、SQLite 映射�
 
 - 用户反馈：一个任务包主目录下按文件夹分为多个模块，模块定义不明确，实际依赖首次使用时自动生成，接入后的分类表现也不理想。
 - 用户已明确：Warehousing 是多项目、多客户分支工作区，docs 主要按客户定制项目分类，基础版处理客户共性问题；其他项目可按功能点、前后端等分类，由 Agent 使用对应 skill 决定和维护。
-- 0.2.0 已实现：继续按 `docsRoot/<模块>/active|archive/<任务>/README.md` 发现任务，`module` 保留目录名；`modules` 只筛选扫描范围，新增 `moduleDefinitions` 与 `modules set` 明确登记分类名称和说明。未登记分类的任务仍可见，名称调整不改变任务身份。skill 的自动联动说明待补齐，不批量移动或重命名原任务包。
+- 0.2.0 已实现：继续按 `docsRoot/<模块>/active|archive/<任务>/README.md` 发现任务，`module` 保留目录名；`modules` 只筛选扫描范围，新增 `moduleDefinitions` 与 `modules set` 明确登记分类名称和说明。未登记分类的任务仍可见，名称调整不改变任务身份。同日已补齐 skill 的 TaskBar 联动说明并同步 Warehousing 两端副本，由 Agent 在已授权维护中调用 CLI，不批量移动或重命名原任务包。
 
 ### 3. Node.js SQLite 实验性警告
 

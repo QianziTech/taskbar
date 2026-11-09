@@ -7,6 +7,7 @@
 - [审查协议](references/review-protocol.md)：实际源码输入、逐项验收、v2 结果与相关快照。
 - [配置与适配](references/harness-adapters.md)：显式选择实际可用模型、原生 Agent 工具、可选 Hook 安装。
 - [模板](references/task-document-templates.md)：仅生成当前阶段需要的材料。
+- [TaskBar 联动](references/taskbar-integration.md)：可选的项目/分类登记、建包索引与路径调整配套；任务文档维护不依赖 TaskBar 安装。
 
 ## 运行链
 

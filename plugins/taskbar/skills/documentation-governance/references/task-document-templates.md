@@ -27,6 +27,8 @@ docs/<模块>/
 
 `YYYY-MM-DD` 为任务立项日期；归档不重命名目录，只更新 README 记录完成/替代日期。`reviews/` 与 `assets/` 是推荐子目录；额外说明文件属于规范提示，不因文件名而否决实现验收。
 
+模块分类依据项目约定，可按客户、功能、技术端等组织；建包时优先复用适合的已有模块，并维护相关入口。已接入 TaskBar 时按 [联动说明](taskbar-integration.md)登记相关分类，新任务写入稳定 task_id；无 TaskBar 时仍使用本模板，不要求先登记或安装 CLI。
+
 ## `README.md`
 
 ```markdown

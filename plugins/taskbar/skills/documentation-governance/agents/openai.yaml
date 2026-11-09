@@ -1,4 +1,4 @@
 interface:
   display_name: "项目文档治理"
-  short_description: "统一项目 docs 任务文档的目录、生命周期、两级审查、归档、证据与链接校验（docgov）"
-  default_prompt: "Use the documentation-governance skill to organize project documentation, run lifecycle gates (report-complete / formal-review / record-review / finalize), and validate structure."
+  short_description: "维护项目任务包、分类、验收与归档，并在已接入 TaskBar 时联动分类登记和索引"
+  default_prompt: "使用 $documentation-governance 按项目约定维护任务包；已接入 TaskBar 时配套分类登记与索引，按当前请求处理实施或验收。"

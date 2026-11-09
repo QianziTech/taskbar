@@ -41,3 +41,11 @@ TaskBar 自身试用：list 返回全部 5 个任务，无解析或身份冲突�
 - Warehousing 试接入使用独立临时配置：init 读取 `D:\Warehousing` 的 86 个任务、0 个解析错误；从 `D:\Warehousing\docs\基础版` 调用 list 仍返回同一项目的 86 个任务。未登记分类时 classification 均为空，任务没有被隐藏；未修改 Warehousing 源文件或用户已有项目登记范围。
 
 Node.js 24.9.0 的 SQLite 实验性提示及 npm 既有 allow-scripts 配置提示仍会出现，本轮未屏蔽或改全局配置。首次安装验证命令因自动审批检查返回 blocked by policy 而未执行；移除递归清理步骤后的验证通过，临时验证目录保留在 `%TEMP%/taskbar-installed-70bc43d4d33b44b68641356ac9853e13`。本轮没有触发模型审查、归档、远端发布或推送，任务继续 active。
+
+## TaskBar skill 配套说明
+
+2026-11-08 按用户要求补充 documentation-governance 的可选联动：分类依据、手动配置、Agent 接入与建包、名称调整、旧包移动身份映射、只读和失败处理。现有生命周期脚本、Hook 与 reviewer 配置未改。
+
+- TaskBar 源码和 Warehousing `.agents/skills/documentation-governance`、`.claude/skills/documentation-governance` 均通过 skill-creator 的 quick_validate；实际文档引用与 agents/openai.yaml 校验通过。
+- 使用已安装 0.2.0 CLI 在隔离目录按说明验证：登记不创建源目录，新旧任务保留原内容和状态，未分类任务可见，旧包改名配合 taskIdMappings 保持原 ID，分类更新不扩大 modules 选择。验证通过；这是文档命令与文件行为验证，未启动另一 Agent 或模型审查。
+- 仅同步本次 5 个 skill 文件到 Warehousing 两端，逐文件核对与源一致；Claude 副本原有 scripts/_tmp_input.json 保留。两个目标均不在 Git 仓库内，版本提交在 TaskBar 源码仓库完成。未修改 Warehousing 业务源码、真实任务、用户 TaskBar 配置或全局 skill。
