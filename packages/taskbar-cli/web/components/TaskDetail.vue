@@ -1,0 +1,204 @@
+<script setup lang="ts">
+import { ref, watch } from 'vue';
+import type { TaskDetail } from '../api/types';
+import { stateLabel } from '../utils/format';
+import MaterialReader from './MaterialReader.vue';
+import TaskMaterials from './TaskMaterials.vue';
+import SyncPreviewPanel from './SyncPreviewPanel.vue';
+const props = defineProps<{
+  detail: TaskDetail | undefined;
+  reading: boolean;
+}>();
+const tab = ref<'reader' | 'materials' | 'sync'>('reader');
+const currentPath = ref('');
+watch(
+  () => props.detail,
+  (detail) => {
+    tab.value = 'reader';
+    currentPath.value = detail?.task.readme ?? '';
+  },
+  { immediate: true },
+);
+function readMaterial(path: string) {
+  currentPath.value = path;
+  tab.value = 'reader';
+}
+</script>
+<template>
+  <section class="detail-pane" aria-label="任务详情" :aria-busy="reading">
+    <template v-if="detail">
+      <header class="detail-header">
+        <div class="eyebrow">
+          {{ detail.task.projectId }} / {{ detail.task.module }}
+        </div>
+        <h2>{{ detail.task.title }}</h2>
+        <div class="detail-meta">
+          <span class="status">{{ stateLabel(detail.task.state) }}</span
+          ><code>{{ detail.task.taskId }}</code
+          ><span>原状态：{{ detail.task.rawState ?? '未填写' }}</span>
+        </div>
+        <p v-if="detail.task.nextStep" class="next-step">
+          <span>下一步</span>{{ detail.task.nextStep }}
+        </p>
+      </header>
+      <div class="tabs" role="tablist" aria-label="详情视图">
+        <button
+          role="tab"
+          :aria-selected="tab === 'reader'"
+          @click="tab = 'reader'"
+        >
+          正文阅读</button
+        ><button
+          role="tab"
+          :aria-selected="tab === 'materials'"
+          @click="tab = 'materials'"
+        >
+          材料 <span>{{ detail.materials.files.length }}</span
+          ><span v-if="detail.materials.unresolved.length" class="issue-count">
+            · {{ detail.materials.unresolved.length }} 项缺口</span
+          ></button
+        ><button
+          role="tab"
+          :aria-selected="tab === 'sync'"
+          @click="tab = 'sync'"
+        >
+          同步预览
+        </button>
+      </div>
+      <MaterialReader
+        v-if="tab === 'reader'"
+        :detail="detail"
+        :path="currentPath"
+        @select="readMaterial"
+      />
+      <TaskMaterials
+        v-else-if="tab === 'materials'"
+        :detail="detail"
+        @select="readMaterial"
+      />
+      <SyncPreviewPanel v-else :detail="detail" />
+    </template>
+    <div v-else class="empty reader-empty">
+      <div class="document-mark" aria-hidden="true">T<span>↳</span></div>
+      <h2>{{ reading ? '正在读取任务' : '从任务开始，查看完整材料' }}</h2>
+      <p>选择左侧任务，阅读正文、附件与下一步。</p>
+      <p class="small muted">原文件与正式状态保持在本地项目中。</p>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.detail-pane {
+  background: var(--paper);
+  min-width: 0;
+}
+.detail-header {
+  padding: 27px 32px 22px;
+}
+.detail-meta {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  flex-wrap: wrap;
+  color: var(--muted);
+  font-size: 11px;
+}
+.next-step {
+  margin: 19px 0 0;
+  padding: 11px 13px;
+  background: #f5f8fa;
+  font-size: 12px;
+  line-height: 1.8;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.next-step span {
+  display: block;
+  font-size: 10px;
+  color: var(--accent);
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.tabs {
+  display: flex;
+  gap: 21px;
+  padding: 0 32px;
+  border-bottom: 1px solid var(--line);
+}
+.tabs button {
+  border: 0;
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+  padding: 12px 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.tabs button[aria-selected='true'] {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+  font-weight: 600;
+}
+.tabs button:hover:not(:disabled) {
+  background: transparent;
+  color: var(--accent);
+}
+.tabs span {
+  font-size: 10px;
+}
+.reader-empty {
+  padding-top: 130px;
+}
+.reader-empty h2 {
+  font-size: 19px;
+  margin-top: 26px;
+}
+.reader-empty p {
+  font-size: 13px;
+}
+.document-mark {
+  width: 68px;
+  height: 88px;
+  margin: auto;
+  background: #edf3f6;
+  border: 1px solid #bfd1dc;
+  border-radius: 3px 18px 3px 3px;
+  font:
+    36px Georgia,
+    serif;
+  text-align: left;
+  padding: 11px 13px;
+  color: #5d8599;
+}
+.document-mark span {
+  display: block;
+  font: 23px monospace;
+  margin-top: -2px;
+}
+@media (max-width: 1100px) {
+  .detail-header {
+    padding-left: 22px;
+    padding-right: 22px;
+  }
+  .tabs {
+    padding: 0 22px;
+    gap: 15px;
+  }
+}
+@media (max-width: 620px) {
+  .detail-header {
+    padding-top: 24px;
+  }
+  .detail-header h2 {
+    font-size: 20px;
+  }
+  .tabs {
+    gap: 18px;
+  }
+  .tabs button {
+    font-size: 11px;
+  }
+  .reader-empty {
+    padding: 60px 20px;
+  }
+}
+</style>

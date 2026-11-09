@@ -1,0 +1,141 @@
+:root {
+  font-family: 'Segoe UI', 'Microsoft YaHei UI', sans-serif;
+  color: #243c4b;
+  background: #edf3f6;
+  font-synthesis: none;
+  --ink: #243c4b;
+  --muted: #687b88;
+  --accent: #286d85;
+  --line: #d9e3e9;
+  --paper: #fff;
+  --warning: #a65836;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+button,
+select {
+  cursor: pointer;
+}
+button {
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 8px 13px;
+}
+button:hover:not(:disabled) {
+  background: #e9f2f6;
+}
+button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+a {
+  color: var(--accent);
+  text-underline-offset: 3px;
+}
+select,
+input {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 9px 10px;
+  background: white;
+}
+code,
+pre {
+  font-family: Consolas, 'Cascadia Code', monospace;
+}
+.section-label {
+  font-size: 11px;
+  color: var(--muted);
+  letter-spacing: 1px;
+  margin-bottom: 9px;
+}
+.eyebrow {
+  font-size: 11px;
+  color: var(--muted);
+  letter-spacing: 0.8px;
+  overflow-wrap: anywhere;
+}
+h1 {
+  margin: 9px 0 0;
+  font-size: 23px;
+  font-weight: 600;
+  letter-spacing: 1px;
+}
+.status {
+  display: inline-block;
+  font:
+    11px 'Segoe UI',
+    'Microsoft YaHei UI',
+    sans-serif;
+  background: #e8f0f5;
+  color: #37617b;
+  padding: 4px 7px;
+  border-radius: 4px;
+}
+.status.complete {
+  background: #e6f0ed;
+  color: #3c6e60;
+}
+.issue-count {
+  color: var(--warning);
+  font-size: 11px;
+}
+h2 {
+  font-size: 22px;
+  line-height: 1.55;
+  margin: 12px 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.primary,
+.primary-link {
+  background: var(--accent);
+  color: white;
+  border: 0;
+  padding: 10px 16px;
+  border-radius: 5px;
+  text-decoration: none;
+}
+.primary:hover:not(:disabled) {
+  background: #205a70;
+}
+.alert,
+.diagnostics {
+  background: #fbf1e9;
+  color: #884628;
+  padding: 12px 22px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  line-height: 1.7;
+}
+.diagnostics summary {
+  cursor: pointer;
+}
+.muted {
+  color: var(--muted);
+}
+.small {
+  font-size: 11px;
+  line-height: 1.8;
+}
+.empty {
+  text-align: center;
+  padding: 50px 25px;
+  line-height: 1.8;
+}

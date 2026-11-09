@@ -1,0 +1,215 @@
+<script setup lang="ts">
+import type { Task } from '../api/types';
+import { stateLabel } from '../utils/format';
+defineProps<{
+  tasks: Task[];
+  states: string[];
+  selected: Task | undefined;
+  busy: boolean;
+  hasProjects: boolean;
+}>();
+const search = defineModel<string>('search', { required: true });
+const state = defineModel<string>('state', { required: true });
+const area = defineModel<'' | 'active' | 'archive'>('area', { required: true });
+const emit = defineEmits<{ filter: []; select: [task: Task] }>();
+</script>
+<template>
+  <section class="task-pane" aria-label="任务列表">
+    <div class="filters">
+      <input
+        v-model="search"
+        aria-label="搜索标题或任务 ID"
+        placeholder="搜索标题或任务 ID"
+        type="search"
+      />
+      <div class="filter-row">
+        <select v-model="state" aria-label="任务状态" @change="emit('filter')">
+          <option value="">全部状态</option>
+          <option v-for="item in states" :key="item" :value="item">
+            {{ stateLabel(item) }}
+          </option></select
+        ><select v-model="area" aria-label="任务位置" @change="emit('filter')">
+          <option value="">全部位置</option>
+          <option value="active">active</option>
+          <option value="archive">archive</option>
+        </select>
+      </div>
+      <label class="sync-filter"
+        >同步结果<select aria-label="同步结果" disabled>
+          <option>尚未接入</option>
+        </select></label
+      >
+    </div>
+    <div class="list-caption">
+      <span>{{ tasks.length }} 个任务</span><span>正式状态以原文件为准</span>
+    </div>
+    <div class="task-list">
+      <button
+        v-for="task in tasks"
+        :key="`${task.projectId}/${task.taskId}/${task.relativeDirectory}`"
+        class="task-card"
+        :class="{
+          selected:
+            selected?.projectId === task.projectId &&
+            selected.taskId === task.taskId,
+        }"
+        @click="emit('select', task)"
+      >
+        <span class="task-meta"
+          ><span
+            class="status"
+            :class="{
+              complete: ['accepted', 'archived'].includes(task.state ?? ''),
+            }"
+            >{{ stateLabel(task.state) }}</span
+          ><span>{{ task.area }}</span></span
+        ><strong>{{ task.title }}</strong
+        ><span class="task-id">{{ task.taskId }}</span
+        ><span class="task-classification"
+          >{{ task.projectId }} / {{ task.classification ?? '未分类'
+          }}<span v-if="!task.classification"> · {{ task.module }}</span></span
+        ><span v-if="task.conflicts.length" class="conflict"
+          >身份冲突 · 请检查源任务</span
+        >
+      </button>
+      <div v-if="!busy && !tasks.length" class="empty small">
+        <strong>此范围暂无任务</strong>
+        <p>
+          {{
+            hasProjects
+              ? '调整状态或分类，或刷新已更新的任务包。'
+              : '先在项目目录运行 taskbar init，再刷新页面。'
+          }}
+        </p>
+      </div>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.task-id {
+  font-family: Consolas, 'Cascadia Code', monospace;
+}
+.task-pane {
+  border-right: 1px solid var(--line);
+  background: #f8fafb;
+  min-width: 0;
+}
+.filters {
+  padding: 20px 17px 14px;
+}
+.filters input {
+  width: 100%;
+  font-size: 12px;
+}
+.filter-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 10px;
+}
+.filter-row select {
+  font-size: 12px;
+  padding: 7px;
+}
+.sync-filter {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: var(--muted);
+  font-size: 11px;
+  margin-top: 10px;
+}
+.sync-filter select {
+  border: 0;
+  font-size: 11px;
+  background: transparent;
+  padding: 4px;
+}
+.list-caption {
+  padding: 0 18px 13px;
+  display: flex;
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.task-list {
+  max-height: calc(100vh - 303px);
+  overflow: auto;
+}
+.task-card {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  width: 100%;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-left: 3px solid transparent;
+  border-radius: 0;
+  padding: 17px 17px 18px 15px;
+  background: transparent;
+  gap: 9px;
+}
+.task-card.selected {
+  background: white;
+  border-left-color: var(--accent);
+}
+.task-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font:
+    10px Consolas,
+    monospace;
+  color: var(--muted);
+}
+.task-card strong {
+  font-size: 14px;
+  line-height: 1.6;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.task-id {
+  color: var(--muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.task-classification {
+  font-size: 10px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.conflict {
+  color: var(--warning);
+  font-size: 11px;
+}
+@media (max-width: 620px) {
+  .task-pane {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .task-list {
+    max-height: 300px;
+  }
+  .task-card {
+    padding: 14px 20px;
+  }
+  .task-card strong {
+    font-size: 13px;
+  }
+  .task-id,
+  .task-classification {
+    display: none;
+  }
+  .filters {
+    padding: 14px 20px 10px;
+  }
+  .sync-filter {
+    display: none;
+  }
+  .list-caption {
+    padding: 0 20px 10px;
+  }
+}
+</style>

@@ -1,0 +1,242 @@
+import { readFileSync } from 'node:fs';
+import { loadConfig, selectProjects } from '../config.js';
+import { discover } from '../packages.js';
+import { collectMaterials } from '../materials.js';
+import { sourcePath } from '../paths.js';
+import { Store } from '../store.js';
+import { moduleChoices, projectChoices } from '../browse.js';
+import type { Config, ProjectConfig, Task } from '../types.js';
+import type {
+  Selection,
+  DestinationResult,
+  TaskList,
+  TaskDetail,
+  SyncPreview,
+} from '../contracts.js';
+
+function configuredProjects(config: Config, projectId?: string) {
+  try {
+    return selectProjects(config, projectId, false);
+  } catch (error) {
+    throw new ApplicationError(
+      error instanceof Error ? error.message : String(error),
+    );
+  }
+}
+
+function readConfig(file: string) {
+  try {
+    return loadConfig(file);
+  } catch (error) {
+    throw new ApplicationError(
+      error instanceof Error ? error.message : String(error),
+    );
+  }
+}
+
+export class ApplicationError extends Error {
+  constructor(
+    message: string,
+    public readonly status = 400,
+  ) {
+    super(message);
+  }
+}
+
+export function filterTasks(
+  projects: ProjectConfig[],
+  tasks: Task[],
+  selection: Selection,
+): Task[] {
+  const { module, unclassified, state, area, taskId } = selection;
+  if (
+    module !== undefined &&
+    !projects.some(
+      (project) =>
+        (project.modules === undefined || project.modules.includes(module)) &&
+        (project.moduleDefinitions?.[module] ||
+          tasks.some(
+            (task) => task.projectId === project.id && task.module === module,
+          )),
+    )
+  )
+    throw new ApplicationError(`未找到模块或模块不在配置选定范围内: ${module}`);
+  return tasks.filter(
+    (task) =>
+      (module === undefined || task.module === module) &&
+      (!unclassified || task.classification === null) &&
+      (state === undefined ||
+        (state === 'unknown' ? task.state === null : task.state === state)) &&
+      (area === undefined || task.area === area) &&
+      (taskId === undefined || task.taskId === taskId),
+  );
+}
+
+export async function queryTasks(
+  config: Config,
+  projects: ProjectConfig[],
+  selection: Selection = {},
+  dryRun = false,
+): Promise<TaskList> {
+  const store = await Store.open(config.statePath, dryRun);
+  try {
+    const found = projects.map((project) => discover(project, store, !dryRun));
+    const errors = found.flatMap((result) => result.errors);
+    const allTasks = found.flatMap((result) => result.tasks);
+    const tasks = filterTasks(projects, allTasks, selection);
+    if (selection.taskId !== undefined && !tasks.length)
+      errors.push({
+        projectId: selection.projectId ?? '*',
+        path: '',
+        message: `未找到选定任务: ${selection.taskId}`,
+      });
+    if (!dryRun) store.save(tasks);
+    return {
+      ok: errors.length === 0,
+      mode: 'list' as const,
+      taskCount: tasks.length,
+      tasks,
+      errors,
+    };
+  } finally {
+    store.close();
+  }
+}
+
+export function syncPlans(
+  projects: ProjectConfig[],
+  tasks: Task[],
+): SyncPreview['plans'] {
+  return tasks.map((task) => {
+    const project = projects.find((p) => p.id === task.projectId);
+    if (!project) throw new ApplicationError('任务项目未登记');
+    return {
+      task,
+      publishable: task.conflicts.length === 0,
+      fields: {
+        project_id: task.projectId,
+        task_id: task.taskId,
+        title: task.title,
+        module: task.module,
+        classification: task.classification,
+        state: task.state ?? '待确认',
+        next_step: task.nextStep,
+      },
+      materials: collectMaterials(project, task),
+      // Keep the original CLI JSON keys until the destination implementations land.
+      destinations: {
+        backup: {
+          status: 'not_configured',
+          message: '待选择专用资料仓库；备份执行尚未实施',
+        },
+        feishu: {
+          status: 'not_configured',
+          message: '待选择 Base、字段和身份；看板写入尚未实施',
+        },
+      },
+    };
+  });
+}
+
+export function destinationResults(): DestinationResult[] {
+  return ['git', 'feishu'].map((destination) => ({
+    destination: destination as 'git' | 'feishu',
+    status: 'not_configured',
+    lastSuccessAt: null,
+    version: null,
+    url: null,
+    message:
+      destination === 'git' ? 'Git 备份执行尚未接入' : '飞书发布尚未接入',
+  }));
+}
+
+export class TaskApplication {
+  constructor(public readonly configPath: string) {}
+
+  projects() {
+    return projectChoices(readConfig(this.configPath));
+  }
+
+  async tasks(selection: Selection = {}, dryRun = false) {
+    const config = readConfig(this.configPath);
+    return queryTasks(
+      config,
+      configuredProjects(config, selection.projectId),
+      selection,
+      dryRun,
+    );
+  }
+
+  async modules(projectId: string) {
+    const config = readConfig(this.configPath);
+    const projects = configuredProjects(config, projectId);
+    const project = projects[0];
+    if (!project) throw new ApplicationError('未找到项目', 404);
+    const result = await queryTasks(config, projects);
+    return { ...result, modules: moduleChoices(project, result.tasks) };
+  }
+
+  async detail(projectId: string, taskId: string): Promise<TaskDetail> {
+    const config = readConfig(this.configPath);
+    const projects = configuredProjects(config, projectId);
+    const result = await queryTasks(config, projects, { projectId, taskId });
+    const task = result.tasks[0];
+    if (!task) throw new ApplicationError(`未找到选定任务: ${taskId}`, 404);
+    if (task.conflicts.length)
+      throw new ApplicationError(`任务身份冲突: ${taskId}`, 409);
+    const project = projects[0];
+    if (!project) throw new ApplicationError('未找到项目', 404);
+    return {
+      task,
+      materials: collectMaterials(project, task),
+      errors: result.errors,
+      destinations: destinationResults(),
+    };
+  }
+
+  async materialPath(projectId: string, taskId: string, relative: string) {
+    const detail = await this.detail(projectId, taskId);
+    if (!detail.materials.files.includes(relative))
+      throw new ApplicationError('材料不在该任务允许清单内', 404);
+    const project = readConfig(this.configPath).projects.find(
+      (p) => p.id === projectId,
+    );
+    if (!project) throw new ApplicationError('未找到项目', 404);
+    return sourcePath(project.root, relative);
+  }
+
+  async material(projectId: string, taskId: string, relative: string) {
+    return readFileSync(await this.materialPath(projectId, taskId, relative));
+  }
+
+  async preview(selection: Selection = {}): Promise<SyncPreview> {
+    const config = readConfig(this.configPath);
+    const projects = configuredProjects(config, selection.projectId);
+    const result = await queryTasks(config, projects, selection, true);
+    const plans = syncPlans(projects, result.tasks);
+    const selectedPlans = plans.map((plan) => ({
+      ...plan,
+      destinations:
+        selection.destination === 'git'
+          ? { backup: plan.destinations.backup }
+          : selection.destination === 'feishu'
+            ? { feishu: plan.destinations.feishu }
+            : plan.destinations,
+    }));
+    return {
+      ...result,
+      mode: 'dry-run' as const,
+      ok: result.ok && plans.every((plan) => plan.materials.completeSelection),
+      plans: selectedPlans,
+    };
+  }
+
+  syncStatus() {
+    return {
+      running: false,
+      available: false,
+      destinations: destinationResults(),
+      message: '同步执行待 TB-BACKUP-001 / TB-BOARD-001 接入；当前仅可预览。',
+    };
+  }
+}

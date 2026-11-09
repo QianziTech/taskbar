@@ -7,7 +7,10 @@ import {
   selectProjects,
 } from './config.js';
 import { discover } from './packages.js';
-import { collectMaterials } from './materials.js';
+import { queryTasks, filterTasks, syncPlans } from './application/tasks.js';
+import { startWeb } from './server/http.js';
+import { openTarget } from './open.js';
+import { runTui } from './tui.js';
 import { Store } from './store.js';
 import { message } from './paths.js';
 import {
@@ -19,14 +22,17 @@ import {
   projectChoices,
 } from './browse.js';
 
-const help = `TaskBar 0.3.0 — 本地任务包接入
+const help = `TaskBar 0.4.0 — 本地任务看板
 
 taskbar init [路径] [--project <id>] [--docs-root <目录>] [--config <file>] [--json]
 taskbar modules set <模块目录> [--name <分类名称>] [--description <说明>] [--project <id>] [--config <file>] [--json]
 taskbar list [--all | --project <id>] [--modules | --module <目录> | --unclassified] [--task <id>] [--config <file>] [--json]
 taskbar tasks list [--project <id>] [--task <id>] [--config <file>] [--json]
+taskbar web [--config <file>] [--port <0..65535>] [--open]
+taskbar tui [--project <id>] [--module <目录>] [--state <状态>] [--task <id>] [--config <file>]
 taskbar sync --dry-run [--project <id>] [--task <id>] [--config <file>] [--json]
 
+任务列表和预览支持 --state <机器状态>，unknown 表示待确认。
 默认配置 ~/.taskbar/config.json；项目路径相对于配置文件解析。
 首次使用：在项目目录运行 taskbar init，默认登记当前目录，不要求 Git 仓库。
 分类与建包由 Agent/任务包 skill 维护；modules set 只登记分类，不创建目录或任务。
@@ -50,6 +56,9 @@ async function main(): Promise<void> {
       module: { type: 'string' },
       unclassified: { type: 'boolean', default: false },
       task: { type: 'string' },
+      state: { type: 'string' },
+      port: { type: 'string' },
+      open: { type: 'boolean', default: false },
       json: { type: 'boolean', default: false },
       'dry-run': { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h' },
@@ -63,10 +72,82 @@ async function main(): Promise<void> {
     return;
   }
   if (values.version) {
-    console.log('0.3.0');
+    console.log('0.4.0');
     return;
   }
   const command = positionals.join(' ');
+  if (command === 'web') {
+    if (
+      values.project ||
+      values.task ||
+      values.module ||
+      values.modules ||
+      values.unclassified ||
+      values.all ||
+      values.state ||
+      values['dry-run'] ||
+      values['docs-root'] ||
+      values.name ||
+      values.description
+    )
+      throw new Error('web 仅支持 --config、--port、--open、--json');
+    if (values.port !== undefined && !/^\d+$/.test(values.port))
+      throw new Error('端口必须为 0..65535 的整数');
+    const web = await startWeb(
+      loadConfig(values.config).path,
+      values.port === undefined ? 0 : Number(values.port),
+    );
+    console.log(
+      values.json
+        ? JSON.stringify({ ok: true, mode: 'web', url: web.url })
+        : `TaskBar 本地看板：${web.url}\nCtrl+C 关闭服务。`,
+    );
+    const stop = () => {
+      void web.close().catch((error: unknown) => {
+        console.error(message(error));
+        process.exitCode = 2;
+      });
+    };
+    process.once('SIGINT', stop);
+    process.once('SIGTERM', stop);
+    if (values.open) {
+      try {
+        await openTarget(web.url);
+      } catch (error) {
+        console.error(message(error));
+      }
+    }
+    return;
+  }
+  if (values.port !== undefined || values.open)
+    throw new Error('--port 和 --open 仅用于 web');
+  if (command === 'tui') {
+    if (
+      values.json ||
+      values.all ||
+      values.modules ||
+      values.unclassified ||
+      values['dry-run'] ||
+      values['docs-root'] ||
+      values.name ||
+      values.description
+    )
+      throw new Error(
+        'tui 仅支持 --config、--project、--module、--state、--task',
+      );
+    await runTui(loadConfig(values.config).path, {
+      ...(values.project === undefined ? {} : { projectId: values.project }),
+      ...(values.module === undefined ? {} : { module: values.module }),
+      ...(values.state === undefined ? {} : { state: values.state }),
+      ...(values.task === undefined ? {} : { taskId: values.task }),
+    });
+    return;
+  }
+  if (
+    values.state !== undefined &&
+    !['list', 'tasks list', 'sync'].includes(command)
+  )
+    throw new Error('--state 仅用于任务查询或预览');
   const moduleOptions =
     Number(values.modules) +
     Number(values.module !== undefined) +
@@ -251,18 +332,28 @@ async function main(): Promise<void> {
     browseModules = true;
   }
   const dryRun = command === 'sync';
-  const store = await Store.open(config.statePath, dryRun);
-  try {
-    const discovered = projects.map((p) => discover(p, store, !dryRun));
-    const errors = discovered.flatMap((result) => result.errors);
-    const allTasks = discovered.flatMap((result) => result.tasks);
+  {
+    const querySelection = {
+      ...(values.project === undefined ? {} : { projectId: values.project }),
+      ...(values.module === undefined ? {} : { module: values.module }),
+      unclassified: values.unclassified,
+      ...(values.task === undefined ? {} : { taskId: values.task }),
+      ...(values.state === undefined ? {} : { state: values.state }),
+    };
+    const found = await queryTasks(
+      config,
+      projects,
+      browseModules ? {} : querySelection,
+      dryRun,
+    );
+    const errors = found.errors;
+    const allTasks = found.tasks;
     let module = values.module;
     let unclassified = values.unclassified;
     if (browseModules) {
       const project = projects[0];
       if (!project) throw new Error('请先选择项目');
       const modules = moduleChoices(project, allTasks);
-      store.save(allTasks);
       if (values.json) {
         console.log(
           JSON.stringify(
@@ -305,65 +396,21 @@ async function main(): Promise<void> {
         unclassified = selection?.directory === null;
       }
     }
-    if (module !== undefined) {
-      const project = projects[0];
-      if (
-        !project ||
-        (project.modules !== undefined && !project.modules.includes(module))
-      )
-        throw new Error(`模块不在配置选定范围内: ${module}`);
-      if (
-        !project.moduleDefinitions?.[module] &&
-        !allTasks.some((task) => task.module === module)
-      )
-        throw new Error(`未找到模块: ${module}`);
-    }
-    const filtered = allTasks.filter(
-      (task) =>
-        (module === undefined || task.module === module) &&
-        (!unclassified || task.classification === null),
-    );
-    const tasks =
-      values.task === undefined
-        ? filtered
-        : filtered.filter((task) => task.taskId === values.task);
-    if (values.task !== undefined && !tasks.length)
+    const tasks = browseModules
+      ? filterTasks(projects, allTasks, {
+          ...(module === undefined ? {} : { module }),
+          unclassified,
+          ...(values.task === undefined ? {} : { taskId: values.task }),
+          ...(values.state === undefined ? {} : { state: values.state }),
+        })
+      : allTasks;
+    if (browseModules && values.task !== undefined && !tasks.length)
       errors.push({
         projectId: values.project ?? '*',
         path: '',
         message: `未找到选定任务: ${values.task}`,
       });
-    if (!dryRun && !browseModules) store.save(tasks);
-    const plans = dryRun
-      ? tasks.map((task) => {
-          const project = projects.find((p) => p.id === task.projectId);
-          if (!project) throw new Error('任务项目未登记');
-          return {
-            task,
-            publishable: task.conflicts.length === 0,
-            fields: {
-              project_id: task.projectId,
-              task_id: task.taskId,
-              title: task.title,
-              module: task.module,
-              classification: task.classification,
-              state: task.state ?? '待确认',
-              next_step: task.nextStep,
-            },
-            materials: collectMaterials(project, task),
-            destinations: {
-              backup: {
-                status: 'not_configured',
-                message: '待选择专用资料仓库；备份执行尚未实施',
-              },
-              feishu: {
-                status: 'not_configured',
-                message: '待选择 Base、字段和身份；看板写入尚未实施',
-              },
-            },
-          };
-        })
-      : undefined;
+    const plans = dryRun ? syncPlans(projects, tasks) : undefined;
     const incomplete =
       plans?.some((plan) => !plan.materials.completeSelection) ?? false;
     const ok = errors.length === 0 && !incomplete;
@@ -396,6 +443,8 @@ async function main(): Promise<void> {
         console.log(`  拟发布字段：${JSON.stringify(plan.fields)}`);
         for (const issue of plan.materials.unresolved)
           console.log(`  未包含：${issue.path} — ${issue.reason}`);
+        for (const issue of plan.materials.references)
+          console.log(`  引用提示：${issue.path} — ${issue.reason}`);
         for (const issue of plan.materials.excluded)
           console.log(`  排除：${issue.path} — ${issue.reason}`);
       }
@@ -405,8 +454,6 @@ async function main(): Promise<void> {
         console.error(`${error.projectId}/${error.path}: ${error.message}`);
     }
     process.exitCode = ok ? 0 : 1;
-  } finally {
-    store.close();
   }
 }
 

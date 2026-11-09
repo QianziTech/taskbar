@@ -1,6 +1,6 @@
 {
   "name": "taskbar-cli-local",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "description": "TaskBar local task package discovery and sync planning",
   "type": "module",
@@ -16,25 +16,38 @@
     "examples/config.json"
   ],
   "scripts": {
-    "build": "tsc",
-    "typecheck": "tsc --noEmit",
-    "lint": "eslint src tests eslint.config.js",
+    "build": "npm run openapi && vite build --config web/vite.config.ts",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.tools.json && vue-tsc --noEmit -p web/tsconfig.json",
+    "lint": "eslint src web scripts tests eslint.config.js",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "npm run build && node --test tests/*.test.mjs",
-    "prepack": "npm run build"
+    "prepack": "npm run build",
+    "dev:web": "vite --config web/vite.config.ts",
+    "openapi": "tsc && node scripts/openapi.mjs"
   },
   "dependencies": {
     "mdast-util-from-markdown": "2.0.2",
-    "yaml": "2.8.1"
+    "yaml": "2.8.1",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@eslint/js": "9.39.1",
+    "@types/markdown-it": "14.2.0",
     "@types/node": "24.9.1",
+    "@vitejs/plugin-vue": "6.0.10",
     "eslint": "9.39.1",
+    "eslint-plugin-vue": "10.12.0",
     "globals": "16.4.0",
+    "markdown-it": "15.0.3",
+    "openapi-fetch": "0.17.0",
+    "openapi-typescript": "7.13.0",
     "prettier": "3.6.2",
+    "swagger-ui-dist": "5.34.1",
     "typescript": "5.9.3",
-    "typescript-eslint": "8.46.4"
+    "typescript-eslint": "8.46.4",
+    "vite": "8.3.7",
+    "vue": "3.5.45",
+    "vue-tsc": "3.3.14"
   }
 }

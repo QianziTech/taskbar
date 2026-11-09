@@ -1,0 +1,149 @@
+import { computed, onMounted, ref } from 'vue';
+import { api } from '../api/client';
+import type {
+  Task,
+  TaskList,
+  TaskDetail,
+  Selection,
+  ProjectSummary,
+  ModuleSummary,
+} from '../api/types';
+
+export function useTaskBrowser() {
+  const initial = new URLSearchParams(location.search);
+  const projects = ref<ProjectSummary[]>([]);
+  const projectId = ref(initial.get('projectId') ?? '');
+  const module = ref('');
+  const state = ref('');
+  const area = ref<'' | 'active' | 'archive'>('');
+  const modules = ref<ModuleSummary[]>([]);
+  const overview = ref<Task[]>([]);
+  const tasks = ref<Task[]>([]);
+  const diagnostics = ref<TaskList['errors']>([]);
+  const detail = ref<TaskDetail>();
+  const error = ref('');
+  const busy = ref(false);
+  const reading = ref(false);
+  const search = ref('');
+  let scopeRequest = 0;
+  let detailRequest = 0;
+  let initialTaskId = initial.get('taskId') ?? undefined;
+  const states = computed(() => [
+    ...new Set(overview.value.map((task) => task.state ?? 'unknown')),
+  ]);
+  const visibleTasks = computed(() =>
+    tasks.value.filter((task) =>
+      `${task.title} ${task.taskId}`
+        .toLocaleLowerCase()
+        .includes(search.value.toLocaleLowerCase()),
+    ),
+  );
+  function selection(): Selection {
+    return {
+      ...(projectId.value ? { projectId: projectId.value } : {}),
+      ...(module.value === '__unclassified'
+        ? { unclassified: true }
+        : module.value
+          ? { module: module.value }
+          : {}),
+      ...(state.value ? { state: state.value } : {}),
+      ...(area.value ? { area: area.value } : {}),
+    };
+  }
+
+  async function refresh(reset = false) {
+    const request = ++scopeRequest;
+    ++detailRequest;
+    busy.value = true;
+    error.value = '';
+    const previous = reset ? undefined : detail.value?.task;
+    const linkedTask = reset ? undefined : initialTaskId;
+    initialTaskId = undefined;
+    detail.value = undefined;
+    reading.value = false;
+    if (reset) {
+      module.value = '';
+      state.value = '';
+      area.value = '';
+      search.value = '';
+    }
+    try {
+      const registered = await api.projects();
+      if (request !== scopeRequest) return;
+      projects.value = registered.projects;
+      const [all, category] = await Promise.all([
+        api.tasks(projectId.value ? { projectId: projectId.value } : {}),
+        projectId.value
+          ? api.modules(projectId.value)
+          : Promise.resolve({ modules: [] }),
+      ]);
+      if (request !== scopeRequest) return;
+      overview.value = all.tasks;
+      modules.value = category.modules;
+      const result = await api.tasks(selection());
+      if (request !== scopeRequest) return;
+      tasks.value = result.tasks;
+      diagnostics.value = result.errors;
+      const chosen = result.tasks.find((task) =>
+        previous
+          ? task.projectId === previous.projectId &&
+            task.taskId === previous.taskId
+          : linkedTask === task.taskId &&
+            initial.get('projectId') === task.projectId,
+      );
+      if (chosen) await selectTask(chosen);
+      else if (linkedTask) error.value = '链接中的任务不存在或已不在所选范围。';
+    } catch (reason) {
+      if (request === scopeRequest) {
+        error.value = String(reason);
+        tasks.value = [];
+      }
+    } finally {
+      if (request === scopeRequest) busy.value = false;
+    }
+  }
+
+  async function selectTask(task: Task) {
+    const request = ++detailRequest;
+    detail.value = undefined;
+    error.value = '';
+    reading.value = true;
+    try {
+      const result = await api.task(task.projectId, task.taskId);
+      if (request !== detailRequest) return;
+      detail.value = result;
+      history.replaceState(
+        null,
+        '',
+        `/?${new URLSearchParams({ projectId: task.projectId, taskId: task.taskId })}`,
+      );
+    } catch (reason) {
+      if (request === detailRequest) error.value = String(reason);
+    } finally {
+      if (request === detailRequest) reading.value = false;
+    }
+  }
+
+  onMounted(() => {
+    void refresh();
+  });
+  return {
+    projects,
+    projectId,
+    module,
+    state,
+    area,
+    modules,
+    overview,
+    diagnostics,
+    detail,
+    error,
+    busy,
+    reading,
+    search,
+    states,
+    visibleTasks,
+    refresh,
+    selectTask,
+  };
+}
