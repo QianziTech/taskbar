@@ -1,10 +1,24 @@
 # TaskBar CLI
 
-当前版本 0.3.0：支持项目初始化登记、分类登记、按目录归属或项目/模块菜单浏览任务，以及首期 P1 的任务发现、SQLite 身份映射、字段和材料预览。运行需要 Node.js >=24.9.0；使用内置 `node:sqlite`，部分 Node.js 版本会输出实验性提示。实际备份、飞书发布、状态查询、取回和定时执行尚未实现。
+当前本地试用版本为 0.4.0，包含 Web、TUI、OpenAPI/Swagger 和材料诊断区分；支持项目初始化登记、分类登记、按目录归属或项目/模块菜单浏览任务，以及首期 P1 的任务发现、SQLite 身份映射、字段和材料预览。运行需要 Node.js >=24.9.0；使用内置 `node:sqlite`，部分 Node.js 版本会输出实验性提示。实际备份、飞书发布、状态查询、取回和定时执行尚未实现。
 
 ## 首次使用与登记
 
-本地 Web 的规划见 [TB-ARCH-001](../../docs/任务包接入/active/2026-11-08-本地看板与同步架构收敛/README.md)：页面独立组织，HTTP 服务和 CLI 共用本组件业务层，拟以 `taskbar web` 按需启动、只监听 `127.0.0.1`。当前 0.3.0 尚无该命令。
+本地 Web 已按 [TB-ARCH-001](../../docs/任务包接入/active/2026-11-08-本地看板与同步架构收敛/README.md) 实施：页面独立组织，HTTP 与 CLI 共用查询层；同步执行等待 Git/飞书任务交付。
+
+```powershell
+taskbar web --config C:\TaskBar\config.json --open
+taskbar tui --config C:\TaskBar\config.json
+taskbar list --project my-project --state active
+```
+
+`web` 默认使用系统分配的空闲端口，打印准确 URL，前台运行并只绑定 `127.0.0.1`；Ctrl+C 关闭。可显式 `--port 4317`，占用时直接报错。只有 `--open` 才自动打开浏览器；`--json` 返回启动 URL。页面默认汇总已配置项目，支持模块、机器状态、active/archive 筛选、标题/ID 搜索和手动刷新。使用 `/?projectId=<id>&taskId=<id>` 定位任务。
+
+材料仅从所选任务的允许清单读取：Markdown 禁用内嵌 HTML，已选本地链接可切换阅读，PNG/JPEG/GIF/WebP/AVIF 可预览，其他附件下载；HTML/SVG 不执行。外部图片不自动请求，Mermaid 显示源码，不声明图表渲染。正文、原始状态、下一步与材料诊断来自同一查询层。页面初次打开与手动刷新重新读源，不使用文件 watcher 或常驻推送。
+
+`同步预览` 明示项目、任务和目的地，只检查字段与材料；不联网、不写数据库。当前 Git/飞书适配器未接入，执行按钮和同步结果筛选停用，不显示虚构成功记录或持续轮询。HTTP 查询与材料 API 已可用；`POST /api/sync` 返回 501，状态接口返回 `available: false`。
+
+`tui` 提供项目、分类、状态与任务菜单，可打开原 Markdown 或按需启动 Web 并跳转选中任务。TUI 退出时关闭它启动的 Web；普通终端浏览不依赖 Web。输入 q、空行或 Ctrl+C 退出；非交互终端只输出列表。可用 `--project`、`--module`、`--state`、`--task` 预设范围。`list`、`tasks list` 和 `sync --dry-run` 同样支持 `--state <机器状态>`，`unknown` 表示无法确认的状态。
 
 在需要接入的项目目录运行：
 
@@ -89,7 +103,48 @@ node packages/taskbar-cli/dist/cli.js sync --dry-run --config packages/taskbar-c
 
 示例中的相对路径针对本仓库源码位置，复制到用户目录后需要修改。示例只选择三个公共材料；其他任务包及设计稿的引用会按实际情况报告为未选入或缺失，不自动扩展来源。list 的状态库放在仓库 `.taskbar/`，已被 Git 忽略；dry-run 不创建它。
 
-包名暂为 `taskbar-cli-local`，`private: true`，尚未发布 npm；命令名固定 `taskbar`。在组件目录执行 `npm pack`，或在根执行 `npm pack --workspace packages/taskbar-cli`，会先编译，仅打包 dist、包说明和无凭据的配置示例。安装该 tarball 后可在任意目录调用 `taskbar`，不依赖源码 checkout、根开发工具、其他组件或 Python。发布前另行确定 npm 名称并完成相应发布准备。
+开发页面使用 Vite + Vue 3 + TypeScript，`npm run build` 同时构建 Node.js 和 `dist/web`，`typecheck` 包含 `vue-tsc`，`lint` 包含页面源码。前端开发依赖编译后进入静态资源，不增加安装包的 Node.js 运行依赖。
+
+开发时先构建并启动 API，再在另一终端运行页面：
+
+```powershell
+node dist/cli.js web --config C:\TaskBar\config.json --port 4317
+npm run dev:web
+```
+
+Vite 固定监听 `127.0.0.1:5173`，把 `/api` 代理到 `127.0.0.1:4317`；可通过进程环境变量 `TASKBAR_API_URL` 指向另一回环端口。正式运行由 `taskbar web` 提供同源页面，不需要 Vite。
+
+包名暂为 `taskbar-cli-local`，`private: true`，尚未发布 npm；命令名固定 `taskbar`。在组件目录执行 `npm pack`，或在根执行 `npm pack --workspace packages/taskbar-cli`，会先编译，仅打包 dist（含 web 静态资源）、包说明和无凭据的配置示例。安装该 tarball 后可在任意目录调用 `taskbar`，不依赖源码 checkout、根开发工具、其他组件或 Python。发布前另行确定 npm 名称并完成相应发布准备。
+
+## API 与页面维护
+
+`src/api/schemas.ts` 是请求校验、HTTP DTO 和接口定义的维护来源；后端返回类型由 schema 推导。`src/server/http.ts` 管监听/访问边界/静态资源，`src/server/routes.ts` 管路由及输入校验，`src/application/` 管业务查询与预览。普通 CLI 直接调用应用层。
+
+```powershell
+npm run openapi --workspace packages/taskbar-cli
+```
+
+该命令离线生成 `dist/openapi.json`、`web/api/schema.d.ts` 和本地 Swagger UI 资源；`build` 自动调用它。不手改生成类型。服务提供 `/api/openapi.json` 和 `/api-docs`，页面右上角可打开文档；Swagger 资源随 npm 包分发，不从 CDN 加载，在线校验器关闭。未接入的执行 API 如实标为 501，不文档化虚构的成功响应。
+
+前端通过 `web/api/client.ts` 的 `openapi-fetch` 使用生成的 `paths`，请求参数、body 和返回类型来自同一 OpenAPI。`web/api/types.ts` 只导出生成类型的别名；不再在 Vue 中用 `api<T>()` 断言响应。运行时入参由 Zod 校验；响应不逐请求增加重复校验，应用返回类型和接口测试核对实际数据。
+
+页面分工：
+
+| 位置                                                     | 职责                             |
+| -------------------------------------------------------- | -------------------------------- |
+| `web/App.vue`                                            | 挂载工作区页面                   |
+| `web/pages/TaskWorkspace.vue`                            | 布局和组件事件连接               |
+| `web/components/ProjectSidebar.vue`、`TaskList.vue`      | 项目/模块导航、筛选和列表        |
+| `web/components/TaskDetail.vue`                          | 详情头和阅读/材料/预览切换       |
+| `web/components/MaterialReader.vue`                      | 正文与附件读取、阅读链接         |
+| `web/components/TaskMaterials.vue`、`MaterialIssues.vue` | 选定文件、必要缺口和普通引用来源 |
+| `web/components/SyncPreviewPanel.vue`                    | 预览范围、调用与结果             |
+| `web/composables/useTaskBrowser.ts`                      | 查询、筛选和异步页面状态         |
+| `web/api/`                                               | 生成类型及统一请求入口           |
+
+组件样式放在各自 `style scoped`；全局 token/基础样式留在 `web/style.css`，Markdown 生成内容样式单独放 `web/styles/markdown.css`。不因拆组件引入全局状态库或多页面路由。
+
+Node.js、浏览器和 Vite 工具分别由 `tsconfig.json`、`web/tsconfig.json`、`tsconfig.tools.json` 检查。浏览器仅使用生成契约，ESLint 禁止它导入后端 `src` 或 `node:*`。修改接口时先改 schema/路由，再运行 `npm run openapi`，最后更新 client 和需要该能力的组件；工程检查使用既有 typecheck/lint/test。
 
 ## 配置
 
@@ -120,7 +175,7 @@ node packages/taskbar-cli/dist/cli.js sync --dry-run --config packages/taskbar-c
 - `modules` 可省略，表示已登记文档根下全部模块；空数组表示不选模块。
 - `moduleDefinitions` 为明确登记的分类及说明，与 `modules` 筛选独立；不填写时任务显示为未分类，仍保留原模块目录。名称变更不改变任务 ID。
 - `tasks` 可选，列出选定任务 ID；空数组表示不选任务。`--project`、`--task` 进一步收窄配置范围。重复 ID 在已选模块内检查，不通过 `--task` 隐藏冲突。
-- `materials` 为项目根下显式选择的文件或目录，递归纳入；任务包内文件默认纳入。Markdown 链接（含图片、引用式链接和编码路径）中的本地依赖未选入、缺失、越界或为符号链接时，会列出原因。不会跟随链接自动扩展到其他项目。
+- `materials` 为项目根下显式选择的文件或目录，递归纳入；任务包内文件默认纳入。Markdown 链接（含图片、引用式链接和编码路径）按必要附件缺口与普通引用提示分开报告。不会跟随链接自动扩大文件选择范围。
 - `taskIdMappings` 的键相对于 docsRoot，格式为 `模块/active|archive/任务目录`；值为需要接续的 ID。不能覆盖 README 已有的不同 ID。
 - `statePath` 默认 `~/.taskbar/state.sqlite`，不得放在源文档根内；它属于机器数据，不随 npm 包升级覆盖。
 - 只接受当前支持的配置字段，拼错选定范围时直接报错。备份与飞书配置留待对应实现，不在 P1 接受无效的目的地配置。
@@ -132,7 +187,14 @@ node packages/taskbar-cli/dist/cli.js sync --dry-run --config packages/taskbar-c
 
 优先读取合法 frontmatter 状态；旧包只按 docgov 明确的正文状态词映射。非法 frontmatter 状态保留原值并显示“待确认”，不以正文或 archive 位置冒充确认。原位置单独展示，源文件不被改写。
 
-`sync --dry-run` 输出文件相对路径、拟发布字段、缺失材料和未配置的目的地。`completeSelection` 仅表示选定材料及可识别的 Markdown 本地链接没有已知缺口，不表示已备份；不会解析 Word/PDF 内部链接、源码 import 或 Markdown HTML 标签。缓存、构建输出、SQLite、日志、`.env`、`*.local.json` 明确排除；选定范围不应包含其他形式的凭据文件。
+`sync --dry-run` 输出文件相对路径、拟发布字段、必要材料缺口、普通引用提示和未配置的目的地。`completeSelection` 仅表示选定材料及可识别的必要附件没有已知缺口，不表示已备份；不会解析 Word/PDF 内部链接、源码 import 或 Markdown HTML 标签。缓存、构建输出、SQLite、日志、`.env`、`*.local.json` 明确排除；选定范围不应包含其他形式的凭据文件。
+
+材料诊断分为两类：
+
+- `unresolved`：显式选定材料读取失败、必要图片/附件缺失或未选入、越界、符号链接等。影响 `completeSelection` 与 dry-run 退出码。
+- `references`：未选入或缺失的普通文档/源码引用，只提示，不改变材料完整性。普通引用按 `.md` / `.markdown` / `.txt` / `.html`、常见源码后缀和已存在目录识别；图片语法始终按必要材料处理，其他附件默认保留为必要依赖。需要把某份文档作为必需原件时，显式加入 `materials`。
+
+越界或不安全路径始终属于缺口。诊断按目标路径合并，保留首个 `referencedBy` 和完整 `referencedByAll`；同一文件不同锚点不重复计数。公共材料仍会附在每个选中任务下，因此跨任务统计按任务分别计数。普通引用不会自动开放文件读取或被复制上传。
 
 重复 ID 的所有候选均标记不可发布，不保存其新映射；其他正常任务仍返回。单包语法错误按包报告，不把整体结果写成成功。
 

@@ -3,26 +3,36 @@ task_id: TB-ARCH-001
 state: active
 complexity: complex
 review_policy: advisory
-review_scope: []
+review_scope:
+  - packages/taskbar-cli/src
+  - packages/taskbar-cli/web
+  - packages/taskbar-cli/tests
+  - packages/taskbar-cli/scripts
+  - packages/taskbar-cli/package.json
+  - packages/taskbar-cli/tsconfig.json
+  - packages/taskbar-cli/tsconfig.tools.json
+  - packages/taskbar-cli/eslint.config.js
+  - package-lock.json
+review_base: 6804c7edb575ef1ad89c451abbf180ce6b9f2a61
 ---
 # 本地看板与同步架构收敛
 
-> 状态：计划中
+> 状态：进行中
 > 立项日期：2026-11-08
-> 最近更新：2026-11-08
+> 最近更新：2026-11-09
 > 关联任务：TB-INGEST-001、TB-BACKUP-001、TB-BOARD-001、TB-SCHEDULE-001
-> 当前阶段：方案已形成，代码待实施；review_scope 当前为文档阶段，实施审查前补入实际源码与测试。
+> 当前阶段：2026-11-09 已授权并实施 A/B 的共享查询、本地只读 Web、同步预览和 TUI；手动同步及结果联动等待 C/D，整包继续 active。
 
 ## 目标
 
-在现有本地任务归类与查看 CLI 之上，确定本地 Web 页面、回环 HTTP 服务、CLI、原件备份和飞书看板的职责与同步边界，为后续实施提供单一架构结论和可执行任务顺序。
+在现有本地任务归类与查看 CLI 之上，确定本地 Web 页面、回环 HTTP 服务、CLI、原件备份和飞书看板的职责与同步边界，为后续实施提供单一架构结论和可执行任务顺序，并落实本包承接的共享查询层、本地 Web 与 TUI。
 
 ## 依据
 
 - [整体架构与实施阶段 v0.4](../../../整体架构与实施阶段_v0.4.md) §3、§4、§6～§12。
 - [任务同步与多处存档设计 v0.3](../../../任务同步与多处存档设计_v0.3.md) §3～§10。
 - [跨项目任务中枢与多层镜像同步台设计稿 v0.1](../../../跨项目任务中枢与多层镜像同步台｜设计稿_v0.1.docx) §1、§2、§5、§6、§8。
-- 当前 [TaskBar CLI](../../../../packages/taskbar-cli/README.md) 0.3.0 及 `packages/taskbar-cli/src` 的项目登记、任务发现、身份映射、材料扫描和 `sync --dry-run` 实现。
+- 方案起点为 [TaskBar CLI](../../../../packages/taskbar-cli/README.md) 0.3.0 及 `packages/taskbar-cli/src` 的项目登记、任务发现、身份映射、材料扫描和 `sync --dry-run` 实现。
 - [调研与方案比较](research.md)、[关键取舍](decisions.md)、[接口及实施计划](plan.md)。
 
 ## 需求依据
@@ -36,9 +46,18 @@ review_scope: []
 
 - 可以改变：本地 Web 的进程组织、CLI 内的模块边界、同步执行顺序、目的地适配器和任务依赖顺序。
 - 不得改变：本地任务包是正文与正式状态维护来源；任务身份继续使用 `(project_id, task_id)`；同步不自动修改源任务、正式状态、任务生命周期或人工备注。
-- 本轮授权仅为架构、计划和任务包文档。后续本包承接共享查询层、本地 Web 与 TUI；Git、飞书和定时实现仍由已有对应任务包承接，不重复立项或验收。代码实施及外部资源操作尚未发生。
+- 2026-11-09 用户授权执行本包；本轮落实共享查询层、本地 Web 与 TUI。Git、飞书和定时实现仍由已有对应任务包承接，不重复立项或验收；未执行真实上传、建表或定时注册。
 
 ## 当前结论
+
+### 本轮实施进度（2026-11-09）
+
+- CLI、HTTP 和 TUI 共用应用查询、筛选、详情、材料检查与同步预览；原 CLI JSON 字段与身份规则保留。
+- `taskbar web` 默认分配端口并仅监听 `127.0.0.1`；支持 `--config`、`--port`、`--open`。页面可查看多项目、分类、机器状态、active/archive、正文、图片和可下载附件。
+- `taskbar tui` 提供项目/分类/状态菜单、打开原 Markdown、启动同包 Web 并跳转任务；非交互终端只输出列表。`list` / `tasks list` / `sync --dry-run` 新增 `--state`。
+- A 仅定义目的地结果类型；未新增 SQLite 目的地表。Web 同步结果筛选和执行按钮明确停用，`POST /api/sync` 返回 501，`GET /api/sync/status` 返回 `available: false`；没有伪造同步成功或进度。
+- 用户确认后已将普通文档引用与必要材料缺口分开；Vue 按组件/composable 拆分，API 使用 schema → OpenAPI → 前端生成类型，提供本地 Swagger UI。
+- 验证与剩余项见 [verification](verification.md)。以下三端及同步架构结论继续作为 C/D/E 的接口依据。
 
 ### 1. 三端职责分离，服务与页面随 CLI 包交付
 
@@ -48,7 +67,7 @@ review_scope: []
 2. **本地 Web 服务端**：由 CLI 包内的 HTTP 适配器提供 JSON API 和静态资源服务；通过 `taskbar web` 按需启动，不随普通 CLI 命令常驻。
 3. **Web 页面端**：在浏览器中运行，使用本地 HTTP API 获取项目、模块、任务、正文、附件和同步结果；不直接读取 SQLite 或本机文件系统。
 
-交付上暂不拆出独立 `taskbar-web-server` 或 `taskbar-hub` 包。CLI 与服务端共用一个 npm 包和应用服务层，页面作为该包的静态资源或构建产物分发。开发时可以使用独立前端开发入口，产品运行仍由 `taskbar web` 提供本地服务。
+交付上暂不拆出独立 `taskbar-web-server` 或 `taskbar-hub` 包。CLI 与服务端共用一个 npm 包和应用服务层，页面采用 Vite + Vue 3 + TypeScript，静态产物随 CLI 包分发。开发时使用 Vite dev server，产品运行仍由 `taskbar web` 提供本地服务。
 
 ```mermaid
 flowchart LR
@@ -110,7 +129,7 @@ Git 和飞书各自保存成功、失败、旧版本和待补项。Git 失败不
 
 ## 当前限制与待输入
 
-- 本地 Web、HTTP 服务、Git 备份执行和飞书写入尚未实施。
+- 本地 Web、HTTP、TUI 和只读预览已实施；Git 备份、飞书写入、真实目的地结果筛选及执行期间轮询仍待关联任务交付后接通。
 - 真实备份需要专用资料仓库、分支、允许范围和运行凭据。
 - 真实飞书联调需要 Base 或建表位置、查看者、发布范围、字段权限和长期运行身份。
 - 本会话前一轮只读核对发现 91 个任务、0 个解析错误/身份冲突，74 个任务报告材料或引用缺口（TaskBar 5、Warehousing 69）；这是当次扫描结果。正文与附件必须据实际样本落实，不能把缺口任务算完整同步。
@@ -118,6 +137,6 @@ Git 和飞书各自保存成功、失败、旧版本和待补项。Git 失败不
 
 ## 下一步
 
-本轮文档核对：修改范围内相对文件链接可达；现有 CLI 的发现函数在只读数据库模式下识别到 6 个 TaskBar 任务，新任务 `TB-ARCH-001` 为 active，解析错误和身份冲突为 0。当前本机 TaskBar 未登记“任务包接入”分类，任务仍按现有规则可见；遵守工作区不改全局配置的边界，本轮未修改该登记。此次为文档与发现结果检查，不是 Web/同步实现验收。
+按已有 TB-BACKUP-001 / TB-BOARD-001 的范围交付共用同步执行、目的地存储与适配器后，本包接通 Web 执行、真实同步结果筛选和运行期间轮询；TB-SCHEDULE-001 再复用同一执行入口。本轮没有把这些依赖替换为虚拟实现，也未进行整包完成申报或归档。
 
-下一次明确代码实施请求到来后，按 [实施计划](plan.md) A/B 开始共享查询层、本地 Web 与 TUI。C/D/E 是已有备份、飞书和定时任务的联动计划。本轮方案形成后保留 active，不报告整包实现完成。
+开发验证阶段使用仓库示例配置和隔离的临时安装目录。用户后续授权的代码分组提交及 0.4.0 本机安装试用已落实，结果见 verification；全局项目配置和其他业务项目不在修改范围。
