@@ -48,12 +48,14 @@ export interface MaterialIssue {
   path: string;
   reason: string;
   referencedBy?: string;
+  referencedByAll?: string[];
 }
 
 export interface Materials {
   files: string[];
   excluded: MaterialIssue[];
   unresolved: MaterialIssue[];
+  references: MaterialIssue[];
   completeSelection: boolean;
 }
 

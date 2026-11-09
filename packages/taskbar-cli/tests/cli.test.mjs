@@ -246,7 +246,8 @@ test('attachments and explicit dependencies are listed and missing or unselected
     false,
   );
   assert.equal(material.excluded.length, 1);
-  assert.equal(material.unresolved.length, 2);
+  assert.equal(material.unresolved.length, 1);
+  assert.equal(material.references.length, 1);
   f.configure({ materials: ['docs/reference/guide.md'] });
   f.file('docs/module/active/links/assets/missing.pdf', 'pdf example');
   result = f.run(['sync', '--dry-run']);

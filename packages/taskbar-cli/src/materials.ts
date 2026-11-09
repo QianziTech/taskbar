@@ -1,8 +1,8 @@
 import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { localLinks } from './markdown.js';
+import { localReferences } from './markdown.js';
 import { message, posix, sourcePath, within } from './paths.js';
-import type { Materials, ProjectConfig, Task } from './types.js';
+import type { MaterialIssue, Materials, ProjectConfig, Task } from './types.js';
 
 const ignoredDirectories = new Set([
   '.git',
@@ -33,6 +33,7 @@ export function collectMaterials(
     files: [],
     excluded: [],
     unresolved: [],
+    references: [],
     completeSelection: true,
   };
   function collect(relative: string): void {
@@ -64,12 +65,14 @@ export function collectMaterials(
   for (const material of project.materials) collect(material);
   for (const relative of files) {
     if (!/\.md$/i.test(relative)) continue;
-    for (const link of localLinks(
+    for (const link of localReferences(
       readFileSync(path.join(project.root, relative), 'utf8'),
     )) {
+      let target = link.url;
+      let referenceOnly = false;
       try {
         const decoded = decodeURIComponent(
-          link.split(/[?#]/)[0] ?? '',
+          link.url.split(/[?#]/)[0] ?? '',
         ).replaceAll('\\', '/');
         if (!decoded) continue;
         const absolute = path.resolve(
@@ -77,32 +80,72 @@ export function collectMaterials(
           path.dirname(relative),
           decoded,
         );
+        target = within(project.root, absolute)
+          ? posix(path.relative(project.root, absolute))
+          : posix(absolute);
         if (
           /^[a-z][a-z\d+.-]*:/i.test(decoded) ||
           !within(project.root, absolute)
         )
           throw new Error('引用超出已配置项目来源');
-        const target = posix(path.relative(project.root, absolute));
+        // Ordinary documents and source-code citations do not imply backup selection.
+        referenceOnly =
+          !link.image &&
+          /\.(md|markdown|txt|html?|[cm]?[jt]sx?|vue|py|java|rs|go|cs|cpp|c|h|sh|ps1)$/i.test(
+            target,
+          );
         const resolved = sourcePath(project.root, target);
         const stat = lstatSync(resolved);
+        if (!link.image && stat.isDirectory()) referenceOnly = true;
         const selected = stat.isDirectory()
           ? [...files].some((file) => file.startsWith(`${target}/`))
           : files.has(target);
         if (!selected)
-          result.unresolved.push({
+          (referenceOnly ? result.references : result.unresolved).push({
             path: target,
             referencedBy: relative,
-            reason: '依赖未选入 materials',
+            reason: referenceOnly
+              ? '引用未选入材料范围'
+              : '必要图片或附件未选入 materials',
           });
       } catch (error) {
-        result.unresolved.push({
-          path: link,
-          referencedBy: relative,
-          reason: message(error),
-        });
+        // Missing ordinary references are informational; unsafe paths remain blocking.
+        const missing = (error as NodeJS.ErrnoException).code === 'ENOENT';
+        (referenceOnly && missing ? result.references : result.unresolved).push(
+          {
+            path: target,
+            referencedBy: relative,
+            reason: message(error),
+          },
+        );
       }
     }
   }
+  function merge(issues: MaterialIssue[]): MaterialIssue[] {
+    const unique = new Map<string, MaterialIssue>();
+    for (const issue of issues) {
+      const key = issue.path;
+      const previous = unique.get(key);
+      const sources = new Set([
+        ...(previous?.referencedByAll ?? []),
+        ...(issue.referencedBy ? [issue.referencedBy] : []),
+      ]);
+      unique.set(key, {
+        ...(previous ?? issue),
+        ...(sources.size ? { referencedByAll: [...sources] } : {}),
+      });
+    }
+    return [...unique.values()];
+  }
+  result.unresolved = merge(result.unresolved);
+  const required = new Set(result.unresolved.map((issue) => issue.path));
+  result.unresolved = merge([
+    ...result.unresolved,
+    ...result.references.filter((issue) => required.has(issue.path)),
+  ]);
+  result.references = merge(result.references).filter(
+    (issue) => !required.has(issue.path),
+  );
   result.files = [...files].sort();
   result.completeSelection = result.unresolved.length === 0;
   return result;

@@ -108,7 +108,9 @@ export function parseTaskMarkdown(raw: string) {
   };
 }
 
-export function localLinks(markdown: string): string[] {
+export function localReferences(
+  markdown: string,
+): { url: string; image: boolean }[] {
   const root: MarkdownNode = fromMarkdown(markdown);
   const definitions = new Map<string, string>();
   const nodes: MarkdownNode[] = [];
@@ -119,7 +121,7 @@ export function localLinks(markdown: string): string[] {
     node.children?.forEach(visit);
   }
   visit(root);
-  const links: string[] = [];
+  const links: { url: string; image: boolean }[] = [];
   for (const node of nodes) {
     const url =
       node.type === 'linkReference' || node.type === 'imageReference'
@@ -132,7 +134,16 @@ export function localLinks(markdown: string): string[] {
       !url.startsWith('#') &&
       !/^https?:|^mailto:|^data:|^\/\//i.test(url)
     )
-      links.push(url);
+      links.push({
+        url,
+        image: node.type === 'image' || node.type === 'imageReference',
+      });
   }
-  return [...new Set(links)];
+  return [
+    ...new Map(links.map((link) => [JSON.stringify(link), link])).values(),
+  ];
+}
+
+export function localLinks(markdown: string): string[] {
+  return [...new Set(localReferences(markdown).map((link) => link.url))];
 }
