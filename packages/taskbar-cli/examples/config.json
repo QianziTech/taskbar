@@ -5,6 +5,13 @@
       "id": "taskbar",
       "root": "../../..",
       "docsRoot": "docs",
+      "moduleDefinitions": {
+        "项目初始化": { "name": "项目初始化", "description": "工程与任务中心" },
+        "任务包接入": { "name": "任务包接入", "description": "按功能范围分类" },
+        "同步备份": { "name": "同步备份" },
+        "飞书看板": { "name": "飞书看板" },
+        "定时同步": { "name": "定时同步" }
+      },
       "materials": [
         "docs/README.md",
         "docs/整体架构与实施阶段_v0.4.md",

@@ -324,3 +324,228 @@ test('project identities are separate and default config is independent of the c
   assert.equal(JSON.parse(child.stdout).tasks[0].projectId, 'default');
   assert.equal(existsSync(path.join(userDir, '.taskbar/state.sqlite')), false);
 });
+
+test('init registers cwd without Git or docs and repeated init preserves existing configuration', (t) => {
+  const f = fixture(t);
+  rmSync(f.config);
+  let result = f.run(['init'], f.root);
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.data.registration, 'created');
+  assert.equal(result.data.project.id, 'project');
+  assert.equal(path.resolve(result.data.project.root), f.root);
+  assert.equal(result.data.taskCount, 0);
+  assert.deepEqual(readdirSync(f.root), []);
+  const raw = JSON.parse(readFileSync(f.config, 'utf8'));
+  raw.projects[0].materials = ['docs/reference.md'];
+  raw.projects[0].tasks = [];
+  raw.projects[0].taskIdMappings = { 'module/active/renamed': 'old-id' };
+  writeFileSync(f.config, JSON.stringify(raw));
+  const before = readFileSync(f.config);
+  result = f.run(['init'], f.root);
+  assert.equal(result.code, 0);
+  assert.equal(result.data.registration, 'existing');
+  assert.deepEqual(readFileSync(f.config), before);
+  assert.equal(f.run(['list'], f.root).data.taskCount, 0);
+  assert.equal(f.run(['sync', '--dry-run'], f.root).code, 1);
+  result = f.run(['init', '--docs-root', 'different'], f.root);
+  assert.equal(result.code, 2);
+  assert.deepEqual(readFileSync(f.config), before);
+});
+
+test('init indexes existing packages without changing source and modules are explicitly classified', (t) => {
+  const f = fixture(t);
+  const readme = f.task(
+    'legacy',
+    '# 客户任务\n> 状态：进行中\n',
+    'active',
+    '客户甲',
+  );
+  f.task(
+    'common',
+    '---\ntask_id: common-id\nstate: active\n---\n# 共性问题\n',
+    'active',
+    '基础版',
+  );
+  f.file('docs/其他资料/info.md', '# 资料');
+  const sourceBefore = sourceFiles(f.root);
+  let result = f.run(['init'], f.root);
+  assert.equal(result.code, 0);
+  assert.equal(result.data.project.id, 'demo');
+  assert.equal(result.data.taskCount, 2);
+  assert.equal(
+    result.data.tasks.every((task) => task.classification === null),
+    true,
+  );
+  result = f.run(
+    [
+      'modules',
+      'set',
+      '客户甲',
+      '--name',
+      '客户甲定制',
+      '--description',
+      '客户定制项目',
+    ],
+    f.root,
+  );
+  assert.equal(result.code, 0);
+  assert.equal(result.data.definition.description, '客户定制项目');
+  assert.equal(
+    f.run(['modules', 'set', '前端', '--description', '按技术端分类'], f.root)
+      .code,
+    0,
+  );
+  assert.equal(existsSync(path.join(f.root, 'docs/前端')), false);
+  result = f.run(['list'], f.root);
+  assert.equal(result.data.tasks.length, 2);
+  const customer = result.data.tasks.find((task) => task.module === '客户甲');
+  assert.equal(customer.classification, '客户甲定制');
+  assert.equal(customer.taskId, '客户甲-legacy');
+  assert.equal(
+    result.data.tasks.find((task) => task.module === '基础版').classification,
+    null,
+  );
+  assert.deepEqual(sourceFiles(f.root), sourceBefore);
+  assert.equal(
+    f.run(['modules', 'set', '客户甲', '--name', '客户甲新版'], f.root).code,
+    0,
+  );
+  mkdirSync(path.join(f.root, 'docs/客户甲/archive'));
+  renameSync(
+    path.dirname(readme),
+    path.join(f.root, 'docs/客户甲/archive/legacy'),
+  );
+  result = f.run(['init'], f.root);
+  const archived = result.data.tasks.find((task) => task.module === '客户甲');
+  assert.equal(archived.taskId, customer.taskId);
+  assert.equal(archived.classification, '客户甲新版');
+  const db = new DatabaseSync(f.state, { readOnly: true });
+  assert.equal(db.prepare('SELECT count(*) AS n FROM tasks').get().n, 2);
+  db.close();
+});
+
+test('init accepts an explicit path and docs root and preserves config-relative paths of other projects', (t) => {
+  const f = fixture(t);
+  const other = path.join(f.directory, '中文 项目');
+  mkdirSync(path.join(other, '资料/前端/active/example'), { recursive: true });
+  writeFileSync(
+    path.join(other, '资料/前端/active/example/README.md'),
+    '# 前端\n> 状态：进行中\n',
+  );
+  let result = f.run([
+    'init',
+    '中文 项目',
+    '--project',
+    'other',
+    '--docs-root',
+    '资料',
+  ]);
+  assert.equal(result.code, 0);
+  assert.equal(result.data.taskCount, 1);
+  const raw = JSON.parse(readFileSync(f.config, 'utf8'));
+  assert.deepEqual(raw.projects[0], f.settings.projects[0]);
+  assert.equal(raw.statePath, f.settings.statePath);
+  assert.equal(raw.projects[1].docsRoot, '资料');
+  const before = readFileSync(f.config);
+  result = f.run(['init', f.root, '--project', 'other']);
+  assert.equal(result.code, 2);
+  const third = path.join(f.directory, 'third');
+  mkdirSync(third);
+  assert.equal(f.run(['init', third, '--project', 'other']).code, 2);
+  assert.equal(f.run(['init', third, '--docs-root', '../outside']).code, 2);
+  assert.deepEqual(readFileSync(f.config), before);
+});
+
+test('list uses the most specific registered root while tasks list and sync retain configured scope', (t) => {
+  const f = fixture(t);
+  f.task('parent', '# 父项目\n> 状态：进行中\n');
+  f.file(
+    'child/docs/module/active/child/README.md',
+    '# 子项目\n> 状态：进行中\n',
+  );
+  const child = path.join(f.root, 'child');
+  const nested = path.join(child, 'src');
+  mkdirSync(nested);
+  const result = f.run(['init'], child);
+  assert.equal(result.code, 0);
+  assert.equal(result.data.project.id, 'child');
+  assert.equal(f.run(['list'], nested).data.tasks[0].projectId, 'child');
+  assert.equal(f.run(['list'], f.root).data.tasks.length, 1);
+  assert.equal(f.run(['list']).data.tasks.length, 2);
+  assert.equal(f.run(['list', '--all'], nested).data.tasks.length, 2);
+  assert.equal(f.run(['tasks', 'list'], nested).data.tasks.length, 2);
+  assert.equal(f.run(['sync', '--dry-run'], nested).data.tasks.length, 2);
+  assert.equal(
+    f.run(['list', '--project', 'demo'], nested).data.tasks[0].projectId,
+    'demo',
+  );
+  assert.equal(f.run(['list', '--all', '--project', 'demo'], nested).code, 2);
+  assert.equal(f.run(['modules', 'set', 'module']).code, 2);
+  assert.equal(
+    f.run(['modules', 'set', 'module', '--project', 'demo']).code,
+    0,
+  );
+});
+
+test('first-use guidance and default init work without writing project files', (t) => {
+  const f = fixture(t);
+  rmSync(f.config);
+  let result = f.run(['list']);
+  assert.equal(result.code, 2);
+  assert.match(result.data.error, /taskbar init/);
+  assert.equal(existsSync(f.config), false);
+  writeFileSync(f.config, JSON.stringify({ projects: [] }));
+  result = f.run(['list']);
+  assert.equal(result.code, 0);
+  assert.equal(result.data.taskCount, 0);
+  assert.match(result.data.message, /taskbar init/);
+  const userDir = path.join(f.directory, 'user');
+  mkdirSync(userDir);
+  const env = { ...process.env, HOME: userDir, USERPROFILE: userDir };
+  const help = spawnSync(process.execPath, [cli], {
+    cwd: f.root,
+    env,
+    encoding: 'utf8',
+  });
+  assert.equal(help.status, 0);
+  assert.match(help.stdout, /taskbar init/);
+  assert.equal(existsSync(path.join(userDir, '.taskbar')), false);
+  const init = spawnSync(process.execPath, [cli, 'init', '--json'], {
+    cwd: f.root,
+    env,
+    encoding: 'utf8',
+  });
+  assert.equal(init.status, 0, init.stderr);
+  const data = JSON.parse(init.stdout);
+  assert.equal(
+    path.resolve(data.configPath),
+    path.join(userDir, '.taskbar/config.json'),
+  );
+  assert.equal(existsSync(path.join(userDir, '.taskbar/state.sqlite')), true);
+  assert.deepEqual(readdirSync(f.root), []);
+});
+
+test('registration validates errors and preserves selection while reporting broken packages', (t) => {
+  const f = fixture(t);
+  f.task('healthy', '---\ntask_id: good\nstate: active\n---\n# 正常\n');
+  f.task('broken', '---\nstate: active\n# 未闭合');
+  f.task('not-selected', '# 另一个模块\n> 状态：进行中\n', 'active', 'other');
+  f.configure({ modules: ['module'] });
+  const result = f.run(['init'], f.root);
+  assert.equal(result.code, 1);
+  assert.equal(result.data.registration, 'existing');
+  assert.equal(result.data.taskCount, 1);
+  assert.equal(result.data.errors.length, 1);
+  assert.equal(f.run(['modules', 'set', 'other'], f.root).code, 0);
+  assert.equal(f.run(['list'], f.root).data.taskCount, 1);
+  const before = readFileSync(f.config);
+  assert.equal(f.run(['modules', 'set', '../outside'], f.root).code, 2);
+  assert.equal(f.run(['init', '--dry-run'], f.root).code, 2);
+  assert.equal(f.run(['init', 'a', 'b'], f.root).code, 2);
+  assert.equal(f.run(['list', '--name', 'ignored']).code, 2);
+  assert.deepEqual(readFileSync(f.config), before);
+  writeFileSync(f.config, '{invalid');
+  const invalid = readFileSync(f.config);
+  assert.equal(f.run(['init'], f.root).code, 2);
+  assert.deepEqual(readFileSync(f.config), invalid);
+});

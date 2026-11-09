@@ -25,3 +25,19 @@ TaskBar 自身试用：list 返回全部 5 个任务，无解析或身份冲突�
 - Markdown 本地链接用于依赖提示，不分析 Word/PDF 内部链接、源码 import 或 HTML 标签；相关材料需显式配置。
 - 外部来源绝对路径与符号链接不自动读取；跨项目资料接入及实际上传在后续授权范围内处理。
 - 本包 P1 实施与验证完成，按工作区要求未自动启动独立审查/归档，保留 active。
+
+## 0.2.0 首次登记与分类接入
+
+日期：2026-11-08（America/Los_Angeles）。范围见 [init 方案](init-plan.md)。上述原 P1 结果保留为历史，本轮在其基础上新增能力。
+
+- `npm test`：15/15 通过，包含原 9 项回归及 6 项初始化/分类/目录选择测试；测试中构建通过。
+- 根命令 `npm run typecheck`、`npm run lint`、`npm run format:check` 全部通过；`git diff --check` 无空白错误。
+- 初始化覆盖默认 cwd、显式含中文/空格路径、自定义文档根、默认用户配置、非 Git 空目录、重复执行保留原配置、不同目录 ID 冲突、无效配置不覆盖。
+- 分类验证覆盖名称与说明登记、分类改名、未分类任务保留、登记与扫描范围互不替代，以及归档后旧 ID 和数据库行数不变；源文件按原字节比较保持不变。
+- 查询验证覆盖项目子目录、嵌套项目最具体根、项目外汇总、--all/--project，以及旧 tasks list/sync 范围不变。没有 docs 时 init/list 可为空，sync 返回缺失错误。
+- `npm pack --workspace packages/taskbar-cli --pack-destination .` 生成 `taskbar-cli-local-0.2.0.tgz`，11 个分发文件，仅编译产物、包说明、示例配置和 package.json。
+- 已按用户授权执行 `npm install --global D:\Programing\TaskBar\taskbar-cli-local-0.2.0.tgz`，`npm list -g taskbar-cli-local --depth=0` 与 `taskbar --version` 均确认 0.2.0；实际入口为 `C:\Program Files\nodejs\taskbar.ps1`。安装前后用户现有 config.json 内容相同。
+- 全局入口实测：在临时空项目运行 init，返回 created/0 个任务；写入测试任务、登记“前端”分类后 list 返回 1 个任务及正确分类；重复 init 返回 existing/1 个任务。
+- Warehousing 试接入使用独立临时配置：init 读取 `D:\Warehousing` 的 86 个任务、0 个解析错误；从 `D:\Warehousing\docs\基础版` 调用 list 仍返回同一项目的 86 个任务。未登记分类时 classification 均为空，任务没有被隐藏；未修改 Warehousing 源文件或用户已有项目登记范围。
+
+Node.js 24.9.0 的 SQLite 实验性提示及 npm 既有 allow-scripts 配置提示仍会出现，本轮未屏蔽或改全局配置。首次安装验证命令因自动审批检查返回 blocked by policy 而未执行；移除递归清理步骤后的验证通过，临时验证目录保留在 `%TEMP%/taskbar-installed-70bc43d4d33b44b68641356ac9853e13`。本轮没有触发模型审查、归档、远端发布或推送，任务继续 active。

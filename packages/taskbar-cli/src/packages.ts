@@ -12,10 +12,22 @@ import { parseTaskMarkdown } from './markdown.js';
 export function discover(
   project: ProjectConfig,
   store: IdentityLookup,
+  allowMissingDocs = false,
 ): { tasks: Task[]; errors: Diagnostic[] } {
   const tasks: Task[] = [];
   const errors: Diagnostic[] = [];
   try {
+    // Registration may precede the first task created by an Agent.
+    if (
+      allowMissingDocs &&
+      !existsSync(path.join(project.root, project.docsRoot))
+    ) {
+      if (project.modules?.length || project.tasks?.length)
+        throw new Error(
+          `文档根不存在，无法读取已选定范围: ${project.docsRoot}`,
+        );
+      return { tasks, errors };
+    }
     const docs = sourcePath(project.root, project.docsRoot);
     const modules =
       project.modules ??
@@ -71,6 +83,8 @@ export function discover(
                       : 'derived',
                 title: parsed.title || entry.name,
                 module,
+                classification:
+                  project.moduleDefinitions?.[module]?.name ?? null,
                 area,
                 relativeDirectory,
                 readme,

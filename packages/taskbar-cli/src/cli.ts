@@ -1,17 +1,28 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
-import { loadConfig } from './config.js';
+import {
+  loadConfig,
+  registerModule,
+  registerProject,
+  selectProjects,
+} from './config.js';
 import { discover } from './packages.js';
 import { collectMaterials } from './materials.js';
 import { Store } from './store.js';
 import { message } from './paths.js';
 
-const help = `TaskBar 0.1.0 — 本地任务包接入
+const help = `TaskBar 0.2.0 — 本地任务包接入
 
+taskbar init [路径] [--project <id>] [--docs-root <目录>] [--config <file>] [--json]
+taskbar modules set <模块目录> [--name <分类名称>] [--description <说明>] [--project <id>] [--config <file>] [--json]
+taskbar list [--all | --project <id>] [--task <id>] [--config <file>] [--json]
 taskbar tasks list [--project <id>] [--task <id>] [--config <file>] [--json]
 taskbar sync --dry-run [--project <id>] [--task <id>] [--config <file>] [--json]
 
 默认配置 ~/.taskbar/config.json；项目路径相对于配置文件解析。
+首次使用：在项目目录运行 taskbar init，默认登记当前目录，不要求 Git 仓库。
+分类与建包由 Agent/任务包 skill 维护；modules set 只登记分类，不创建目录或任务。
+list 默认选择当前目录所属的最具体项目，项目外或 --all 查看全部；tasks list 保留汇总行为。
 tasks list 保存本机身份映射；dry-run 不写数据库、源文件或外部目的地。
 退出码：0 成功读取/预览；1 包冲突、解析或材料缺口；2 参数/配置错误或尚未实现的命令。
 真实备份、飞书写入、restore、status 与定时同步尚未实施。`;
@@ -21,6 +32,10 @@ async function main(): Promise<void> {
     options: {
       config: { type: 'string' },
       project: { type: 'string' },
+      'docs-root': { type: 'string' },
+      name: { type: 'string' },
+      description: { type: 'string' },
+      all: { type: 'boolean', default: false },
       task: { type: 'string' },
       json: { type: 'boolean', default: false },
       'dry-run': { type: 'boolean', default: false },
@@ -30,31 +45,152 @@ async function main(): Promise<void> {
     allowPositionals: true,
     strict: true,
   });
-  if (values.help) {
-    console.log(help);
+  if (values.help || (!positionals.length && !values.version)) {
+    console.log(values.json ? JSON.stringify({ ok: true, help }) : help);
     return;
   }
   if (values.version) {
-    console.log('0.1.0');
+    console.log('0.2.0');
     return;
   }
   const command = positionals.join(' ');
-  if (command !== 'tasks list' && command !== 'sync')
+  if (positionals[0] === 'init') {
+    if (
+      positionals.length > 2 ||
+      values.task !== undefined ||
+      values['dry-run'] ||
+      values.all ||
+      values.name !== undefined ||
+      values.description !== undefined
+    )
+      throw new Error(
+        'init 只支持一个路径及 --project、--docs-root、--config、--json',
+      );
+    const registration = registerProject({
+      ...(positionals[1] === undefined ? {} : { directory: positionals[1] }),
+      ...(values.project === undefined ? {} : { projectId: values.project }),
+      ...(values['docs-root'] === undefined
+        ? {}
+        : { docsRoot: values['docs-root'] }),
+      ...(values.config === undefined ? {} : { config: values.config }),
+    });
+    const store = await Store.open(registration.config.statePath, false);
+    try {
+      const found = discover(registration.project, store, true);
+      store.save(found.tasks);
+      const result = {
+        ok: found.errors.length === 0,
+        mode: 'init',
+        registration: registration.created ? 'created' : 'existing',
+        configPath: registration.config.path,
+        project: registration.project,
+        taskCount: found.tasks.length,
+        tasks: found.tasks,
+        errors: found.errors,
+      };
+      if (values.json) console.log(JSON.stringify(result, null, 2));
+      else {
+        console.log(
+          `${registration.created ? '已登记' : '已登记，复用原配置'}：${registration.project.id}\n项目目录：${registration.project.root}\n配置：${registration.config.path}\n发现 ${found.tasks.length} 个任务；分类与新任务由 Agent 使用任务包 skill 维护。`,
+        );
+        console.log(
+          found.tasks.length
+            ? '运行 taskbar list 查看任务；未登记分类的任务显示为未分类。'
+            : '暂无任务，可由 Agent 在文档根下创建首个任务包。',
+        );
+        for (const error of found.errors)
+          console.error(`${error.path}: ${error.message}`);
+      }
+      process.exitCode = result.ok ? 0 : 1;
+    } finally {
+      store.close();
+    }
+    return;
+  }
+  if (positionals[0] === 'modules' && positionals[1] === 'set') {
+    const directory = positionals[2];
+    if (
+      positionals.length !== 3 ||
+      directory === undefined ||
+      values.task !== undefined ||
+      values['dry-run'] ||
+      values.all ||
+      values['docs-root'] !== undefined
+    )
+      throw new Error(
+        '用法：taskbar modules set <模块目录> [--name <分类名称>] [--description <说明>] [--project <id>] [--config <file>] [--json]',
+      );
+    const result = registerModule({
+      directory,
+      ...(values.name === undefined ? {} : { name: values.name }),
+      ...(values.description === undefined
+        ? {}
+        : { description: values.description }),
+      ...(values.project === undefined ? {} : { projectId: values.project }),
+      ...(values.config === undefined ? {} : { config: values.config }),
+    });
+    if (values.json)
+      console.log(
+        JSON.stringify(
+          {
+            ok: true,
+            mode: 'module',
+            projectId: result.projectId,
+            directory,
+            definition: result.definition,
+            configPath: result.config.path,
+          },
+          null,
+          2,
+        ),
+      );
+    else
+      console.log(
+        `已登记分类：${result.projectId}/${directory} → ${result.definition.name}\n配置：${result.config.path}`,
+      );
+    return;
+  }
+  if (command !== 'tasks list' && command !== 'list' && command !== 'sync')
     throw new Error(`不支持的命令: ${command || '(空)'}\n${help}`);
+  if (
+    values['docs-root'] !== undefined ||
+    values.name !== undefined ||
+    values.description !== undefined
+  )
+    throw new Error('此命令不支持 --docs-root、--name 或 --description');
+  if (values.all && (command !== 'list' || values.project !== undefined))
+    throw new Error('--all 仅用于 list，且不能与 --project 同用');
   if (command === 'sync' && !values['dry-run'])
     throw new Error('同步执行尚未实施；当前只支持 sync --dry-run');
-  if (command === 'tasks list' && values['dry-run'])
+  if (command !== 'sync' && values['dry-run'])
     throw new Error('tasks list 不支持 --dry-run；只读预览请用 sync --dry-run');
   const config = loadConfig(values.config);
-  const projects =
-    values.project === undefined
-      ? config.projects
-      : config.projects.filter((p) => p.id === values.project);
-  if (!projects.length) throw new Error(`未登记项目: ${values.project}`);
+  const projects = selectProjects(
+    config,
+    values.project,
+    command === 'list' && !values.all,
+  );
+  if (!projects.length) {
+    const hint = `尚未登记项目；请在项目目录运行 taskbar init --config "${config.path}"`;
+    if (values.task !== undefined) throw new Error(hint);
+    if (values.json)
+      console.log(
+        JSON.stringify({
+          ok: true,
+          mode: command === 'sync' ? 'dry-run' : 'list',
+          taskCount: 0,
+          tasks: [],
+          errors: [],
+          message: hint,
+        }),
+      );
+    else console.log(hint);
+    return;
+  }
   const dryRun = command === 'sync';
   const store = await Store.open(config.statePath, dryRun);
   try {
-    const discovered = projects.map((p) => discover(p, store));
+    const discovered = projects.map((p) => discover(p, store, !dryRun));
     const errors = discovered.flatMap((result) => result.errors);
     const allTasks = discovered.flatMap((result) => result.tasks);
     const tasks =
@@ -80,6 +216,7 @@ async function main(): Promise<void> {
               task_id: task.taskId,
               title: task.title,
               module: task.module,
+              classification: task.classification,
               state: task.state ?? '待确认',
               next_step: task.nextStep,
             },
@@ -113,9 +250,11 @@ async function main(): Promise<void> {
       console.log(
         `${dryRun ? '同步预览' : '任务列表'}：${tasks.length} 个任务`,
       );
+      if (!tasks.length)
+        console.log('暂无任务；可由 Agent 使用任务包 skill 创建任务包。');
       for (const task of tasks)
         console.log(
-          `${task.projectId}/${task.taskId}  ${task.state ?? '待确认'}  ${task.title}\n  ${task.readme}${task.conflicts.length ? '\n  身份冲突，禁止发布' : ''}`,
+          `[${task.classification ?? '未分类'}] ${task.projectId}/${task.taskId}  ${task.state ?? '待确认'}  ${task.title}\n  ${task.readme}${task.conflicts.length ? '\n  身份冲突，禁止发布' : ''}`,
         );
       for (const plan of plans ?? []) {
         console.log(

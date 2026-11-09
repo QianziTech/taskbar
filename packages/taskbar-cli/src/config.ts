@@ -1,7 +1,13 @@
-import { readFileSync, realpathSync, statSync } from 'node:fs';
+import {
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
-import type { Config, ProjectConfig } from './types.js';
+import type { Config, ModuleDefinition, ProjectConfig } from './types.js';
 import { posix, within } from './paths.js';
 
 function object(value: unknown, label: string): Record<string, unknown> {
@@ -44,19 +50,42 @@ function knownKeys(
   }
 }
 
-export function loadConfig(explicit?: string): Config {
-  const configPath = path.resolve(
+export function configFile(explicit?: string): string {
+  return path.resolve(
     explicit ?? path.join(homedir(), '.taskbar', 'config.json'),
   );
-  const raw = object(
-    JSON.parse(
-      readFileSync(configPath, 'utf8').replace(/^\uFEFF/, ''),
-    ) as unknown,
+}
+
+function readConfig(
+  file: string,
+  allowMissing = false,
+): Record<string, unknown> {
+  let content: string;
+  try {
+    content = readFileSync(file, 'utf8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    if (allowMissing) return { projects: [], statePath: 'state.sqlite' };
+    throw new Error(
+      `未找到配置: ${file}；请在项目目录运行 taskbar init${file === configFile() ? '' : ` --config "${file}"`}`,
+    );
+  }
+  return object(
+    JSON.parse(content.replace(/^\uFEFF/, '')) as unknown,
     'config',
   );
+}
+
+function moduleDirectory(value: unknown): string {
+  const name = string(value, '模块目录');
+  if (name === '.' || name === '..' || /[/\\:]/.test(name))
+    throw new Error('模块目录必须是 docsRoot 下的单层目录名');
+  return name;
+}
+
+function parseConfig(raw: Record<string, unknown>, configPath: string): Config {
   knownKeys(raw, ['projects', 'statePath'], 'config');
-  if (!Array.isArray(raw.projects) || raw.projects.length === 0)
-    throw new Error('projects 至少包含一个项目');
+  if (!Array.isArray(raw.projects)) throw new Error('projects 必须是数组');
   const base = path.dirname(configPath);
   const projects: ProjectConfig[] = raw.projects.map((value, index) => {
     const item = object(value, `projects[${index}]`);
@@ -67,6 +96,7 @@ export function loadConfig(explicit?: string): Config {
         'root',
         'docsRoot',
         'modules',
+        'moduleDefinitions',
         'tasks',
         'materials',
         'taskIdMappings',
@@ -76,13 +106,27 @@ export function loadConfig(explicit?: string): Config {
     const root = realpathSync(path.resolve(base, string(item.root, 'root')));
     if (!statSync(root).isDirectory())
       throw new Error(`项目根不是目录: ${root}`);
-    const modules = strings(item.modules, 'modules');
-    if (
-      modules?.some(
-        (name) => name === '.' || name === '..' || /[/\\]/.test(name),
-      )
-    )
-      throw new Error('modules 必须为模块目录名');
+    const modules = strings(item.modules, 'modules')?.map(moduleDirectory);
+    const moduleDefinitions: Record<string, ModuleDefinition> = Object.create(
+      null,
+    ) as Record<string, ModuleDefinition>;
+    for (const [directory, value] of Object.entries(
+      object(item.moduleDefinitions ?? {}, 'moduleDefinitions'),
+    )) {
+      moduleDirectory(directory);
+      const definition = object(value, `moduleDefinitions.${directory}`);
+      knownKeys(
+        definition,
+        ['name', 'description'],
+        `moduleDefinitions.${directory}`,
+      );
+      moduleDefinitions[directory] = {
+        name: string(definition.name, '分类名称').trim(),
+        ...(definition.description === undefined
+          ? {}
+          : { description: string(definition.description, '分类说明').trim() }),
+      };
+    }
     const tasks = strings(item.tasks, 'tasks');
     const mappings: Record<string, string> = {};
     for (const [key, id] of Object.entries(
@@ -99,6 +143,7 @@ export function loadConfig(explicit?: string): Config {
       root,
       docsRoot: relative(item.docsRoot ?? 'docs', 'docsRoot'),
       ...(modules === undefined ? {} : { modules }),
+      ...(item.moduleDefinitions === undefined ? {} : { moduleDefinitions }),
       ...(tasks === undefined ? {} : { tasks }),
       materials: (strings(item.materials, 'materials') ?? []).map((v) =>
         relative(v, 'materials'),
@@ -117,4 +162,146 @@ export function loadConfig(explicit?: string): Config {
       throw new Error('statePath 不得位于源文档根内');
   }
   return { path: posix(configPath), statePath, projects };
+}
+
+export function loadConfig(explicit?: string): Config {
+  const file = configFile(explicit);
+  return parseConfig(readConfig(file), file);
+}
+
+function writeConfig(raw: Record<string, unknown>, file: string): Config {
+  const config = parseConfig(raw, file);
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, `${JSON.stringify(raw, null, 2)}\n`, 'utf8');
+  return config;
+}
+
+export function registerProject(options: {
+  directory?: string;
+  projectId?: string;
+  docsRoot?: string;
+  config?: string;
+}): { config: Config; project: ProjectConfig; created: boolean } {
+  const file = configFile(options.config);
+  const raw = readConfig(file, true);
+  const config = parseConfig(raw, file);
+  const root = realpathSync(path.resolve(options.directory ?? process.cwd()));
+  if (!statSync(root).isDirectory()) throw new Error(`项目根不是目录: ${root}`);
+  const matches = config.projects.filter(
+    (project) => path.relative(project.root, root) === '',
+  );
+  const existing =
+    options.projectId === undefined
+      ? matches[0]
+      : matches.find((project) => project.id === options.projectId);
+  if (matches.length) {
+    if (!existing || (matches.length > 1 && options.projectId === undefined))
+      throw new Error(
+        `此目录已登记为 ${matches.map((p) => p.id).join(', ')}；请用 --project 指定已有 ID`,
+      );
+    if (
+      options.docsRoot !== undefined &&
+      relative(options.docsRoot, 'docsRoot') !== existing.docsRoot
+    )
+      throw new Error(
+        `项目 ${existing.id} 已使用文档根 ${existing.docsRoot}；init 不覆盖已有配置`,
+      );
+    return { config, project: existing, created: false };
+  }
+  const id = string(
+    options.projectId ?? path.basename(root).toLowerCase(),
+    'project id（可用 --project 指定）',
+  ).trim();
+  if (config.projects.some((project) => project.id === id))
+    throw new Error(
+      `项目 ID 已被其他目录使用: ${id}；请用 --project 指定其他 ID`,
+    );
+  const item = {
+    id,
+    root: posix(root),
+    docsRoot: relative(options.docsRoot ?? 'docs', 'docsRoot'),
+    moduleDefinitions: {},
+  };
+  (raw.projects as unknown[]).push(item);
+  const updated = writeConfig(raw, file);
+  const project = updated.projects.find((p) => p.id === id);
+  if (!project) throw new Error(`配置中未找到刚登记的项目: ${id}`);
+  return { config: updated, project, created: true };
+}
+
+export function selectProjects(
+  config: Config,
+  id?: string,
+  useCwd = false,
+): ProjectConfig[] {
+  if (id !== undefined) {
+    const project = config.projects.find((p) => p.id === id);
+    if (!project) throw new Error(`未登记项目: ${id}`);
+    return [project];
+  }
+  if (useCwd) {
+    const cwd = realpathSync(process.cwd());
+    const matches = config.projects
+      .filter((p) => within(p.root, cwd))
+      .sort((a, b) => b.root.length - a.root.length);
+    const closest = matches[0];
+    if (closest) {
+      if (matches[1] && path.relative(closest.root, matches[1].root) === '')
+        throw new Error('当前目录对应多个已登记项目；请用 --project 指定');
+      return [closest];
+    }
+  }
+  return config.projects;
+}
+
+export function registerModule(options: {
+  directory: string;
+  name?: string;
+  description?: string;
+  projectId?: string;
+  config?: string;
+}): {
+  config: Config;
+  projectId: string;
+  directory: string;
+  definition: ModuleDefinition;
+} {
+  const file = configFile(options.config);
+  const raw = readConfig(file);
+  const config = parseConfig(raw, file);
+  const selected = selectProjects(config, options.projectId, true);
+  const project = selected[0];
+  if (!project || selected.length !== 1)
+    throw new Error('请在已登记项目目录运行，或用 --project 指定项目');
+  if (
+    options.projectId === undefined &&
+    !within(project.root, realpathSync(process.cwd()))
+  )
+    throw new Error('当前目录不在已登记项目内；请用 --project 指定项目');
+  const directory = moduleDirectory(options.directory);
+  const previous = project.moduleDefinitions?.[directory];
+  const description = options.description ?? previous?.description;
+  const definition: ModuleDefinition = {
+    name: string(
+      options.name ?? previous?.name ?? directory,
+      '分类名称',
+    ).trim(),
+    ...(description === undefined
+      ? {}
+      : { description: string(description, '分类说明').trim() }),
+  };
+  const item = object(
+    (raw.projects as unknown[])[config.projects.indexOf(project)],
+    'project',
+  );
+  item.moduleDefinitions = {
+    ...object(item.moduleDefinitions ?? {}, 'moduleDefinitions'),
+    [directory]: definition,
+  };
+  return {
+    config: writeConfig(raw, file),
+    projectId: project.id,
+    directory,
+    definition,
+  };
 }

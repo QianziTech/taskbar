@@ -1,8 +1,14 @@
+export interface ModuleDefinition {
+  name: string;
+  description?: string;
+}
+
 export interface ProjectConfig {
   id: string;
   root: string;
   docsRoot: string;
   modules?: string[];
+  moduleDefinitions?: Record<string, ModuleDefinition>;
   tasks?: string[];
   materials: string[];
   taskIdMappings: Record<string, string>;
@@ -26,6 +32,7 @@ export interface Task {
   identitySource: 'frontmatter' | 'mapping' | 'stored' | 'derived';
   title: string;
   module: string;
+  classification: string | null;
   area: 'active' | 'archive';
   relativeDirectory: string;
   readme: string;
