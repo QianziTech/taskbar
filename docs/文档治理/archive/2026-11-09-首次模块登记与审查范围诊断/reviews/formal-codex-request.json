@@ -1,0 +1,17 @@
+{
+  "request_id": "32189a8a093649d18aca907ff7d6f0a7",
+  "status": "completed",
+  "task_id": "TB-DOCGOV-001",
+  "review_kind": "formal",
+  "reviewed_baseline": {
+    "input_sha": "87c66990ccb12f2e385dd03cb149357af7b1b182df2639f0f707d852c322f8c4"
+  },
+  "automatic": false,
+  "user_confirmed": false,
+  "preference": {
+    "model": null,
+    "harness": "codex"
+  },
+  "input_path": "D:\\Programing\\TaskBar\\docs\\文档治理\\active\\2026-11-09-首次模块登记与审查范围诊断\\reviews\\formal-codex-input.json",
+  "agent_id": "/root/formal_review"
+}

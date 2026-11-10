@@ -16,7 +16,7 @@ taskbar list --project my-project --state active
 
 查询按更新时间从新到旧：优先读取 frontmatter 的 `updated_at`（YYYY-MM-DD 或带时区 ISO 时间），其次正文“最近更新/最后更新”，缺失或无效时回退 README 文件修改时间，并返回 `updatedAtSource`。文件时间可能受 clone/复制影响，需跨机器一致时维护声明日期。`priority: P0|P1|P2|P3` 为可选标识（紧急/高/普通/低），也兼容正文“优先级：P1”；缺失显示未标注，不改变时间排序。非法字段通过任务 warnings 提示，源文件不被改写。
 
-卡片合并状态和位置展示，详情保留原状态；API 仍返回原始 state/area，CLI/API/同步默认选择范围保持兼容，页面的归档过滤不改源生命周期。项目路径、分类与旧 ID 映射仍只在本机配置/SQLite，换机与多人协作局限及后续方案见 [TB-BROWSE-001](../../docs/任务包接入/active/2026-11-09-任务排序筛选与登记边界/README.md)。
+卡片合并状态和位置展示，详情保留原状态；API 仍返回原始 state/area，CLI/API/同步默认选择范围保持兼容，页面的归档过滤不改源生命周期。项目路径、分类与旧 ID 映射仍只在本机配置/SQLite，换机与多人协作局限及后续方案见 [TB-BROWSE-001](../../docs/任务包接入/archive/2026-11-09-任务排序筛选与登记边界/README.md)。
 
 材料仅从所选任务的允许清单读取：Markdown 禁用内嵌 HTML，已选本地链接可切换阅读，PNG/JPEG/GIF/WebP/AVIF 可预览，其他附件下载；HTML/SVG 不执行。外部图片不自动请求，Mermaid 显示源码，不声明图表渲染。正文、原始状态、下一步与材料诊断来自同一查询层。页面初次打开与手动刷新重新读源，不使用文件 watcher 或常驻推送。
 

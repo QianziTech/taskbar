@@ -1,0 +1,17 @@
+{
+  "request_id": "fa902c73936d4baaa8e86e3b43281d2e",
+  "status": "completed",
+  "task_id": "TB-BROWSE-001",
+  "review_kind": "formal",
+  "reviewed_baseline": {
+    "input_sha": "44e6f7f147f01f7eb90c72405146e4d35ab5037924064a600dbb6e639160574f"
+  },
+  "automatic": false,
+  "user_confirmed": false,
+  "preference": {
+    "model": null,
+    "harness": "codex"
+  },
+  "input_path": "D:\\Programing\\TaskBar\\docs\\任务包接入\\active\\2026-11-09-任务排序筛选与登记边界\\reviews\\formal-codex-input.json",
+  "agent_id": "/root/formal_review"
+}

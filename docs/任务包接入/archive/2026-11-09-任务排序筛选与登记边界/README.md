@@ -1,9 +1,9 @@
 ---
 task_id: TB-BROWSE-001
-state: active
-priority: P1
+state: archived
 complexity: simple
 review_policy: advisory
+priority: P1
 review_base: 979137141a616dfd9de490eee688e3c200a64535
 review_scope:
   - packages/taskbar-cli/src/markdown.ts
@@ -17,10 +17,12 @@ review_scope:
   - packages/taskbar-cli/web/utils/format.ts
   - packages/taskbar-cli/tests/cli.test.mjs
   - packages/taskbar-cli/tests/web.test.mjs
+archived_on: 2026-11-10
 ---
+
 # 任务排序筛选与登记边界
 
-> 状态：进行中
+> 状态：已完成
 > 立项日期：2026-11-09
 > 最近更新：2026-11-09
 
@@ -44,6 +46,11 @@ review_scope:
 4. 初次、刷新和筛选读取均有加载遮盖，阻止旧内容交互，成功/失败后撤销；快速切换仍以最新请求为准。
 5. 本机登记局限及共享声明候选有记录；存储架构不变。完成相关测试、0.5.0 提交及本机安装/页面验证。
 
-## 下一步
+## 完成记录
 
-完成直接验证、提交及本机部署，回填验证并按 skill 审查。
+实现、33 项测试、浏览器验证和修正后的 0.5.0 本机部署已完成；首次一审的正文非法优先级缺口已修复，同一 reviewer 复核通过。详见 verification.md 和 reviews/formal.json。
+
+## 归档说明
+
+- 归档日期：2026-11-10
+- 状态：accepted
