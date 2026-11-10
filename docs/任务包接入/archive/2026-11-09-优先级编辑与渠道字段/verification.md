@@ -16,4 +16,14 @@
 
 ## 交付
 
-本轮以 0.6.0 提交和安装；部署结果在安装后补充。飞书仅更新既有规划任务及同步预览字段，未调用飞书、建表或执行远端回写。
+- 实现提交 `2e18e95`，commit-msg hook 正常通过；`npm pack --workspace packages/taskbar-cli` 构建 0.6.0 tarball，随后通过现有全局 npm 前缀安装。
+- `taskbar --version` 和 `npm ls -g taskbar-cli-local --depth=0` 确认为 0.6.0；原回环端口 1151 已重启为新安装服务，首页 200，OpenAPI 为 0.6.0 且含 `/api/task/priority`。
+- 安装后的真实页面仅对本轮 TB-PRIORITY-001 操作：P1→P2→P1，逐次核对 API，再刷新页面确认 P1 保留；原 README 恢复原值，SQLite priority=P1、state=active，读取本项目 9 项正常。该操作同时验证用户已有 DB 增列，未更改其他任务优先级。
+- 两端 Warehousing skill 与维护源码的全部有效文件逐字节一致，目标独有临时文件保留；没有改 Hook、reviewer 或业务仓库。
+- 飞书仅更新既有规划任务及同步预览字段，未调用飞书、建表或执行远端回写。
+
+## 一审缺口修复
+
+- 一审发现末尾 YAML `|+` 多行标量的尾部换行可能被截短，违反无关字段内容保留。修复解析时包含分隔符前的换行，输出仅去掉由关闭分隔符补回的最后一个换行；移除无条件 trimEnd。对应提交 `eac97d8`。
+- 新增 LF/CRLF 两种任务样本，比较保存前后所有元数据值（仅 priority 改变）和原正文；目标回归 5 项通过，全部 Node 测试 38 项通过，build/typecheck/lint/format:check 通过。
+- 修复后重新打包安装 0.6.0 并重启原端口。直接使用全局安装的 writePriorityMetadata 验证 `custom: |+` 仍为两个尾部换行；首页 200，OpenAPI 0.6.0。页面实现未变化，前述浏览器证据仍适用。

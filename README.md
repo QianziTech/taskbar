@@ -24,14 +24,14 @@ CLI 位于 [packages/taskbar-cli](packages/taskbar-cli/README.md)，采用 Node.
 
 ## 组件与组合方式
 
-0.6.0 新增 TaskBar 详情中的优先级编辑：保存到原 README 和 SQLite，同步预览携带 priority；飞书编辑仅纳入后续字段与回传规划。见 [TB-PRIORITY-001](docs/任务包接入/active/2026-11-09-优先级编辑与渠道字段/README.md)。其他源正文和正式状态继续只读。
+0.6.0 新增 TaskBar 详情中的优先级编辑：保存到原 README 和 SQLite，同步预览携带 priority；飞书编辑仅纳入后续字段与回传规划。见 [TB-PRIORITY-001](docs/任务包接入/archive/2026-11-09-优先级编辑与渠道字段/README.md)。其他源正文和正式状态继续只读。
 
-本机试用版本已更新为 0.5.0：任务按更新时间倒序，增加可选 P0–P3 优先级；Web 默认隐藏归档，通过全部状态查看，筛选读取期间显示遮盖。任务包 skill 增加首次模块登记核对和 `prepare-review --check-size --json` 只读范围诊断；本机登记存储保持现状。见 [TB-BROWSE-001](docs/任务包接入/archive/2026-11-09-任务排序筛选与登记边界/README.md) 与 [TB-DOCGOV-001](docs/文档治理/archive/2026-11-09-首次模块登记与审查范围诊断/README.md)。
+0.5.0 已增加：任务按更新时间倒序，增加可选 P0–P3 优先级；Web 默认隐藏归档，通过全部状态查看，筛选读取期间显示遮盖。任务包 skill 增加首次模块登记核对和 `prepare-review --check-size --json` 只读范围诊断；本机登记存储保持现状。见 [TB-BROWSE-001](docs/任务包接入/archive/2026-11-09-任务排序筛选与登记边界/README.md) 与 [TB-DOCGOV-001](docs/文档治理/archive/2026-11-09-首次模块登记与审查范围诊断/README.md)。
 
 | 位置 | 职责 | 安装或启用方式与状态 |
 | --- | --- | --- |
 | 根目录 | 共享开发工具、Git hook、workspace 登记和批量命令 | 仅用于源码开发，`private: true`，不发布产品包 |
-| `packages/taskbar-cli/` | 本地读取、CLI/TUI、内置回环 HTTP 服务/页面及同步适配 | 已有本地只读 CLI、Web 和 TUI；实际同步待实施；npm 名称未定 |
+| `packages/taskbar-cli/` | 本地读取、CLI/TUI、内置回环 HTTP 服务/页面及同步适配 | 已有本地 CLI、Web 和 TUI，Web 可编辑优先级；实际同步待实施；npm 名称未定 |
 | `packages/taskbar-hub/` | 集中协调、查询 API 和渠道入口 | 规划，可独立部署；尚未创建 |
 | `packages/taskbar-host/` | 设备接入、Runtime 适配与执行交接 | 规划，可按设备安装；尚未创建 |
 | `plugins/taskbar/` | 任务包和后续同步 skill | 独立按需启用；不作为 CLI 的运行前提 |

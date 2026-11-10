@@ -1,14 +1,18 @@
 ---
 task_id: TB-PRIORITY-001
-state: active
-priority: P1
+state: archived
 complexity: simple
 review_policy: advisory
+predecessors:
+  - docs/任务包接入/archive/2026-11-09-任务排序筛选与登记边界
+priority: P1
 review_base: d51622cf01a86dd460cf283fb6ce664b8cf6bf6a
 review_scope:
   - packages/taskbar-cli/src/priority.ts
   - packages/taskbar-cli/src/markdown.ts
   - packages/taskbar-cli/src/store.ts
+  - packages/taskbar-cli/src/packages.ts
+  - packages/taskbar-cli/src/paths.ts
   - packages/taskbar-cli/src/application/tasks.ts
   - packages/taskbar-cli/src/api/schemas.ts
   - packages/taskbar-cli/src/server/routes.ts
@@ -22,12 +26,12 @@ review_scope:
   - plugins/taskbar/skills/documentation-governance/references/taskbar-integration.md
   - plugins/taskbar/skills/documentation-governance/references/task-document-templates.md
   - docs/飞书看板/active/2026-11-08-飞书单向任务看板/README.md
-predecessors:
-  - docs/任务包接入/archive/2026-11-09-任务排序筛选与登记边界
+archived_on: 2026-11-10
 ---
+
 # 优先级编辑与渠道字段
 
-> 状态：进行中
+> 状态：已完成
 > 立项日期：2026-11-09
 > 最近更新：2026-11-09
 
@@ -52,6 +56,11 @@ predecessors:
 
 priority 是任务排期属性，本次授权允许从 TaskBar 修改；任务身份、正式状态和生命周期仍由原任务包及 docgov 维护。归档任务亦可调整优先级，明确只改该字段，不重写历史审查结论。原件与 SQLite 是两个存储，没有跨文件事务；出现部分失败时保留真实结果并通过既有刷新修复索引，不新增恢复框架。
 
-## 下一步
+## 完成记录
 
-完成验证并回填本机安装与 skill 同步结果。
+实现、38 项测试、页面验证、Warehousing 两端 skill 更新及 0.6.0 本机部署均已完成。一审发现的 YAML 多行标量保留缺口已修复，并由同一 reviewer 复核通过，详见 verification.md 和 reviews/formal.json。
+
+## 归档说明
+
+- 归档日期：2026-11-10
+- 状态：accepted

@@ -1,0 +1,86 @@
+{
+  "verdict": "fail",
+  "criteria": [
+    {
+      "requirement": "1. Warehousing 两端 documentation-governance 更新为维护版本，保留目标独有文件、Hook 和 reviewer 配置并验证新命令。",
+      "verdict": "pass",
+      "evidence": [
+        "task:verification.md",
+        "source:plugins/taskbar/skills/documentation-governance/references/task-document-templates.md",
+        "source:plugins/taskbar/skills/documentation-governance/references/taskbar-integration.md",
+        "changes:diff"
+      ],
+      "reason": "维护源码已补充优先级交互及 null 清空约定。执行记录提供了更新前差异核对、两端有效文件逐字节一致、独有文件保留、prepare-review --check-size 和 30 项测试结果。本审查依据这些操作记录，未重新执行同步或测试。"
+    },
+    {
+      "requirement": "2. TaskBar 详情可修改 P0–P3 或未标注，显示保存过程、成功与错误，列表、详情及重新打开页面值一致。",
+      "verdict": "pass",
+      "evidence": [
+        "source:packages/taskbar-cli/web/components/TaskDetail.vue",
+        "source:packages/taskbar-cli/web/composables/useTaskBrowser.ts",
+        "source:packages/taskbar-cli/web/pages/TaskWorkspace.vue",
+        "source:packages/taskbar-cli/web/api/client.ts",
+        "task:verification.md",
+        "changes:diff"
+      ],
+      "reason": "表单提供五种取值及保存中、成功、错误提示；保存成功按双重身份更新列表和详情。执行记录覆盖真实浏览器保存、清空、刷新、延迟保存和失败后重试。"
+    },
+    {
+      "requirement": "3. 写回 README priority 并更新 SQLite，兼容旧数据库和旧任务包，保留正文、身份、正式状态及其他内容；null 明确清空。",
+      "verdict": "fail",
+      "evidence": [
+        "source:packages/taskbar-cli/src/priority.ts",
+        "source:packages/taskbar-cli/src/markdown.ts",
+        "source:packages/taskbar-cli/src/application/tasks.ts",
+        "source:packages/taskbar-cli/src/store.ts",
+        "source:packages/taskbar-cli/tests/priority.test.mjs",
+        "changes:diff"
+      ],
+      "reason": "SQLite 按需增列、源文件与索引更新、旧包补 frontmatter 和 null 覆盖正文旧值均有对应实现。但 writePriorityMetadata 对 YAML 序列化结果调用 trimEnd()，会改变末尾使用 |+ 的多行标量内容。例如已有 priority 位于 custom: |+ 之前，custom 原值为 \"keep trailing lines\\n\\n\" 时，保存优先级后变为 \"keep trailing lines\\n\"。已通过仅在内存运行的同算法片段复现，无文件写入。这超出了允许的格式规范化，违反其他内容保持不变的验收。"
+    },
+    {
+      "requirement": "4. 写入限定配置选定项目与任务，拒绝非法值、额外路径和重复身份，保持回环同源 JSON 保护并准确报告写入失败。",
+      "verdict": "pass",
+      "evidence": [
+        "source:packages/taskbar-cli/src/api/schemas.ts",
+        "source:packages/taskbar-cli/src/application/tasks.ts",
+        "source:packages/taskbar-cli/src/packages.ts",
+        "source:packages/taskbar-cli/src/paths.ts",
+        "source:packages/taskbar-cli/src/server/http.ts",
+        "source:packages/taskbar-cli/src/server/routes.ts",
+        "source:packages/taskbar-cli/tests/priority.test.mjs",
+        "source:packages/taskbar-cli/tests/web.test.mjs",
+        "changes:diff"
+      ],
+      "reason": "严格请求 schema 限定身份与优先级字段，实际路径由配置和任务发现结果解析；冲突身份拒绝写入，HTTP 沿用回环、Host、Origin 和 JSON 校验。原件写入异常向外传播，索引失败明确说明原件已保存；测试覆盖拒绝场景及普通刷新修复索引。"
+    },
+    {
+      "requirement": "5. 读取以源文件为准，手工修改后刷新更新 DB；priority 加入同步预览和飞书规划，远端编辑留待适配实施。",
+      "verdict": "pass",
+      "evidence": [
+        "source:packages/taskbar-cli/src/application/tasks.ts",
+        "source:packages/taskbar-cli/src/packages.ts",
+        "source:packages/taskbar-cli/src/api/schemas.ts",
+        "source:packages/taskbar-cli/tests/priority.test.mjs",
+        "source:docs/飞书看板/active/2026-11-08-飞书单向任务看板/README.md",
+        "changes:diff"
+      ],
+      "reason": "查询重新发现源文件并保存索引，测试覆盖手工修改 priority 后刷新及预览字段。飞书规划明确字段映射、null 清空和后续编辑边界，没有把远端回写描述为已实现。"
+    },
+    {
+      "requirement": "6. 完成相关回归、真实浏览器保存验证、0.6.0 本机安装和提交。",
+      "verdict": "pass",
+      "evidence": [
+        "source:packages/taskbar-cli/tests/priority.test.mjs",
+        "source:packages/taskbar-cli/tests/web.test.mjs",
+        "task:verification.md",
+        "changes:diff"
+      ],
+      "reason": "执行记录列明 37 项测试及工程检查通过、临时项目浏览器验证、实现提交 2e18e95、0.6.0 打包安装、服务版本检查和安装后 P1→P2→P1 保存验证。源码测试与记录中的主要场景对应；本审查未独立重跑测试、操作交付页面或安装程序。该记录不能消除第 3 项新发现的内容保留缺口。"
+    }
+  ],
+  "acceptance_gaps": [
+    "第 3 项：移除或调整 priority.ts 中对 YAML 序列化结果的无条件 trimEnd()，避免修改末尾 |+ 多行标量的语义内容；用包含既有 priority 和末尾保留多换行标量的任务验证，保存前后除 priority 外的元数据值及正文保持一致。"
+  ],
+  "followup_candidates": []
+}

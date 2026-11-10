@@ -1,0 +1,124 @@
+{
+  "protocol_version": "2",
+  "task_id": "TB-PRIORITY-001",
+  "review_kind": "formal",
+  "verdict": "pass",
+  "criteria": [
+    {
+      "requirement": "1. Warehousing 两端 documentation-governance 更新为维护版本，保留目标独有文件、Hook 和 reviewer 配置并验证新命令。",
+      "verdict": "pass",
+      "evidence": [
+        "task:verification.md",
+        "source:plugins/taskbar/skills/documentation-governance/references/task-document-templates.md",
+        "source:plugins/taskbar/skills/documentation-governance/references/taskbar-integration.md",
+        "changes:diff"
+      ],
+      "reason": "保留前次通过结论。维护源码已补充优先级交互及 null 清空约定；执行记录包含更新前差异核对、两端有效文件比对、独有文件保留、新命令及 30 项测试结果。本次未重新执行同步或测试。"
+    },
+    {
+      "requirement": "2. TaskBar 详情可修改 P0–P3 或未标注，显示保存过程、成功与错误，列表、详情及重新打开页面值一致。",
+      "verdict": "pass",
+      "evidence": [
+        "source:packages/taskbar-cli/web/components/TaskDetail.vue",
+        "source:packages/taskbar-cli/web/composables/useTaskBrowser.ts",
+        "source:packages/taskbar-cli/web/pages/TaskWorkspace.vue",
+        "source:packages/taskbar-cli/web/api/client.ts",
+        "task:verification.md",
+        "changes:diff"
+      ],
+      "reason": "保留前次通过结论。页面提供五种取值及保存状态，成功后按双重身份更新列表与详情；已有浏览器记录覆盖保存、清空、刷新、延迟和错误后重试。此次修复未改变页面实现。"
+    },
+    {
+      "requirement": "3. 写回 README priority 并更新 SQLite，兼容旧数据库和旧任务包，保留正文、身份、正式状态及其他内容；null 明确清空。",
+      "verdict": "pass",
+      "evidence": [
+        "source:packages/taskbar-cli/src/priority.ts",
+        "source:packages/taskbar-cli/src/markdown.ts",
+        "source:packages/taskbar-cli/src/application/tasks.ts",
+        "source:packages/taskbar-cli/src/store.ts",
+        "source:packages/taskbar-cli/tests/priority.test.mjs",
+        "task:verification.md",
+        "changes:diff"
+      ],
+      "reason": "原缺口已闭合。解析 YAML 时补回关闭分隔符前的换行；序列化后仅去掉由关闭分隔符补回的最后一个换行，不再使用 trimEnd()。新增 LF/CRLF 回归明确断言 |+ 值保留两个尾部换行，完整元数据对象仅 priority 改变且正文不变。原有 SQLite 增列、旧包兼容和 null 清空实现仍成立；执行记录提供目标回归及安装产物验证结果。"
+    },
+    {
+      "requirement": "4. 写入限定配置选定项目与任务，拒绝非法值、额外路径和重复身份，保持回环同源 JSON 保护并准确报告写入失败。",
+      "verdict": "pass",
+      "evidence": [
+        "source:packages/taskbar-cli/src/api/schemas.ts",
+        "source:packages/taskbar-cli/src/application/tasks.ts",
+        "source:packages/taskbar-cli/src/packages.ts",
+        "source:packages/taskbar-cli/src/paths.ts",
+        "source:packages/taskbar-cli/src/server/http.ts",
+        "source:packages/taskbar-cli/src/server/routes.ts",
+        "source:packages/taskbar-cli/tests/priority.test.mjs",
+        "source:packages/taskbar-cli/tests/web.test.mjs",
+        "changes:diff"
+      ],
+      "reason": "保留前次通过结论。严格请求校验、配置范围解析、身份冲突拒绝及回环同源保护均保持；原件异常不会返回成功，索引失败明确报告原件已保存，并有刷新恢复测试。"
+    },
+    {
+      "requirement": "5. 读取以源文件为准，手工修改后刷新更新 DB；priority 加入同步预览和飞书规划，远端编辑留待适配实施。",
+      "verdict": "pass",
+      "evidence": [
+        "source:packages/taskbar-cli/src/application/tasks.ts",
+        "source:packages/taskbar-cli/src/packages.ts",
+        "source:packages/taskbar-cli/src/api/schemas.ts",
+        "source:packages/taskbar-cli/tests/priority.test.mjs",
+        "source:docs/飞书看板/active/2026-11-08-飞书单向任务看板/README.md",
+        "changes:diff"
+      ],
+      "reason": "保留前次通过结论。查询重新读取源文件并刷新索引，预览包含 priority；飞书规划明确字段映射、null 清空及后续编辑边界，未将远端回写描述为已实现。"
+    },
+    {
+      "requirement": "6. 完成相关回归、真实浏览器保存验证、0.6.0 本机安装和提交。",
+      "verdict": "pass",
+      "evidence": [
+        "source:packages/taskbar-cli/tests/priority.test.mjs",
+        "source:packages/taskbar-cli/tests/web.test.mjs",
+        "task:verification.md",
+        "changes:diff"
+      ],
+      "reason": "保留原浏览器和交付证据，并核对新增修复记录：提交 eac97d8、目标回归 5 项及全部 Node 测试 38 项通过，build/typecheck/lint/format:check 通过；修复后重新安装并重启 0.6.0，直接核对全局安装函数保留 |+ 尾部换行。上述运行结果来自执行者记录，本次复核未独立重跑测试、操作页面或安装程序。"
+    }
+  ],
+  "acceptance_gaps": [],
+  "evidence": [
+    "changes:diff",
+    "source:docs/飞书看板/active/2026-11-08-飞书单向任务看板/README.md",
+    "source:packages/taskbar-cli/src/api/schemas.ts",
+    "source:packages/taskbar-cli/src/application/tasks.ts",
+    "source:packages/taskbar-cli/src/markdown.ts",
+    "source:packages/taskbar-cli/src/packages.ts",
+    "source:packages/taskbar-cli/src/paths.ts",
+    "source:packages/taskbar-cli/src/priority.ts",
+    "source:packages/taskbar-cli/src/server/http.ts",
+    "source:packages/taskbar-cli/src/server/routes.ts",
+    "source:packages/taskbar-cli/src/store.ts",
+    "source:packages/taskbar-cli/tests/priority.test.mjs",
+    "source:packages/taskbar-cli/tests/web.test.mjs",
+    "source:packages/taskbar-cli/web/api/client.ts",
+    "source:packages/taskbar-cli/web/components/TaskDetail.vue",
+    "source:packages/taskbar-cli/web/composables/useTaskBrowser.ts",
+    "source:packages/taskbar-cli/web/pages/TaskWorkspace.vue",
+    "source:plugins/taskbar/skills/documentation-governance/references/task-document-templates.md",
+    "source:plugins/taskbar/skills/documentation-governance/references/taskbar-integration.md",
+    "task:verification.md"
+  ],
+  "followup_candidates": [],
+  "reviewed_baseline": {
+    "input_sha": "84d001de8bbbd73ca2cb544d1f190fe252b47a026da0005902c942b651ef2d22"
+  },
+  "reviewer": {
+    "harness": "codex",
+    "model": "inherit-current",
+    "run_id": "/root/priority_formal_review",
+    "model_selection": "inherit-current"
+  },
+  "created_at": "2026-11-10T07:52:16.141457+00:00",
+  "request_id": "376cf96d325d47ed90149b80357391f7",
+  "rework_count": 0,
+  "automatic": false,
+  "warnings": []
+}
