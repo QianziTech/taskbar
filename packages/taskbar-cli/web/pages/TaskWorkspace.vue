@@ -15,6 +15,10 @@ const {
   error,
   busy,
   reading,
+  savingPriority,
+  priorityError,
+  prioritySaved,
+  savePriority,
   search,
   states,
   visibleTasks,
@@ -66,7 +70,14 @@ const {
           @filter="refresh()"
           @select="selectTask"
         />
-        <TaskDetail :detail="detail" :reading="reading" />
+        <TaskDetail
+          :detail="detail"
+          :reading="reading"
+          :saving-priority="savingPriority"
+          :priority-error="priorityError"
+          :priority-saved="prioritySaved"
+          @priority="savePriority"
+        />
       </div>
     </main>
     <div v-if="busy" class="loading-overlay" role="status" aria-live="polite">

@@ -34,7 +34,7 @@ docs/<模块>/
 ```markdown
 ---
 task_id: <module>-YYYYMMDD-NNN     # 可选；建议模块内稳定唯一
-priority: P2                       # 可选：P0 紧急 / P1 高 / P2 普通 / P3 低；省略表示未标注
+priority: P2                       # 可选：P0 紧急 / P1 高 / P2 普通 / P3 低；null 明确清空，可在 TaskBar 详情修改
 # updated_at: 2026-11-09           # 可选；TaskBar 优先读取它，其次正文最近更新，最后 README 修改时间
 state: active                       # 见 lifecycle.md 状态枚举
 complexity: simple                  # simple | complex

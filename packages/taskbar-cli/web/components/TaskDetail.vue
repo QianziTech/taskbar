@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue';
-import type { TaskDetail } from '../api/types';
+import type { Task, TaskDetail } from '../api/types';
 import {
   stateLabel,
   taskState,
@@ -13,7 +13,12 @@ import SyncPreviewPanel from './SyncPreviewPanel.vue';
 const props = defineProps<{
   detail: TaskDetail | undefined;
   reading: boolean;
+  savingPriority: boolean;
+  priorityError: string;
+  prioritySaved: boolean;
 }>();
+const emit = defineEmits<{ priority: [value: Task['priority']] }>();
+const priority = ref('');
 const tab = ref<'reader' | 'materials' | 'sync'>('reader');
 const currentPath = ref('');
 watch(
@@ -21,6 +26,7 @@ watch(
   (detail) => {
     tab.value = 'reader';
     currentPath.value = detail?.task.readme ?? '';
+    priority.value = detail?.task.priority ?? '';
   },
   { immediate: true },
 );
@@ -36,6 +42,44 @@ function readMaterial(path: string) {
         <div class="eyebrow">
           {{ detail.task.projectId }} / {{ detail.task.module }}
         </div>
+        <form
+          class="priority-editor"
+          @submit.prevent="
+            emit('priority', (priority || null) as Task['priority'])
+          "
+        >
+          <label
+            >优先级
+            <select
+              v-model="priority"
+              :disabled="savingPriority"
+              aria-label="修改优先级"
+            >
+              <option value="">未标注</option>
+              <option
+                v-for="level in ['P0', 'P1', 'P2', 'P3'] as const"
+                :key="level"
+                :value="level"
+              >
+                {{ priorityLabel(level) }}
+              </option>
+            </select>
+          </label>
+          <button
+            type="submit"
+            :disabled="
+              savingPriority || (priority || null) === detail.task.priority
+            "
+          >
+            {{ savingPriority ? '保存中…' : '保存优先级' }}
+          </button>
+          <span
+            v-if="prioritySaved && (priority || null) === detail.task.priority"
+            role="status"
+            >已保存</span
+          >
+          <p v-if="priorityError" role="alert">{{ priorityError }}</p>
+        </form>
         <h2>{{ detail.task.title }}</h2>
         <div class="detail-meta">
           <span class="status">{{ stateLabel(taskState(detail.task)) }}</span
@@ -103,6 +147,28 @@ function readMaterial(path: string) {
 </template>
 
 <style scoped>
+.priority-editor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 15px;
+  font-size: 12px;
+}
+.priority-editor label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.priority-editor select,
+.priority-editor button {
+  font-size: 12px;
+}
+.priority-editor p {
+  width: 100%;
+  color: var(--warning);
+  margin: 0;
+}
 .detail-pane {
   background: var(--paper);
   min-width: 0;

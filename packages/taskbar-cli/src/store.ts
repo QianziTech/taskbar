@@ -11,7 +11,7 @@ export class Store implements IdentityLookup {
     const { DatabaseSync } = await import('node:sqlite');
     if (!readOnly) mkdirSync(path.dirname(file), { recursive: true });
     const db = new DatabaseSync(file, { readOnly });
-    if (!readOnly)
+    if (!readOnly) {
       db.exec(`CREATE TABLE IF NOT EXISTS tasks (
       project_id TEXT NOT NULL,
       task_id TEXT NOT NULL,
@@ -19,8 +19,17 @@ export class Store implements IdentityLookup {
       title TEXT NOT NULL,
       state TEXT,
       next_step TEXT NOT NULL,
+      priority TEXT,
       PRIMARY KEY (project_id, task_id)
     )`);
+      if (
+        !db
+          .prepare('PRAGMA table_info(tasks)')
+          .all()
+          .some((column) => column.name === 'priority')
+      )
+        db.exec('ALTER TABLE tasks ADD COLUMN priority TEXT');
+    }
     return new Store(db);
   }
 
@@ -50,10 +59,10 @@ export class Store implements IdentityLookup {
     db.exec('BEGIN');
     try {
       const statement =
-        db.prepare(`INSERT INTO tasks (project_id, task_id, relative_directory, title, state, next_step)
-        VALUES (?, ?, ?, ?, ?, ?)
+        db.prepare(`INSERT INTO tasks (project_id, task_id, relative_directory, title, state, next_step, priority)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(project_id, task_id) DO UPDATE SET relative_directory=excluded.relative_directory,
-        title=excluded.title, state=excluded.state, next_step=excluded.next_step`);
+        title=excluded.title, state=excluded.state, next_step=excluded.next_step, priority=excluded.priority`);
       for (const task of tasks) {
         if (!task.conflicts.length)
           statement.run(
@@ -63,6 +72,7 @@ export class Store implements IdentityLookup {
             task.title,
             task.state,
             task.nextStep,
+            task.priority,
           );
       }
       db.exec('COMMIT');

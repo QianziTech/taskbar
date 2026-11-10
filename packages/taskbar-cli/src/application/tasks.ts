@@ -1,9 +1,12 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, statSync } from 'node:fs';
 import { loadConfig, selectProjects } from '../config.js';
 import { discover } from '../packages.js';
 import { collectMaterials } from '../materials.js';
 import { sourcePath } from '../paths.js';
 import { Store } from '../store.js';
+import { writePriorityMetadata } from '../priority.js';
+import { parseTaskMarkdown } from '../markdown.js';
+import { prioritySchema } from '../api/schemas.js';
 import { moduleChoices, projectChoices } from '../browse.js';
 import type { Config, ProjectConfig, Task } from '../types.js';
 import type {
@@ -128,6 +131,7 @@ export function syncPlans(
         module: task.module,
         classification: task.classification,
         state: task.state ?? '待确认',
+        priority: task.priority,
         next_step: task.nextStep,
       },
       materials: collectMaterials(project, task),
@@ -182,6 +186,50 @@ export class TaskApplication {
     if (!project) throw new ApplicationError('未找到项目', 404);
     const result = await queryTasks(config, projects);
     return { ...result, modules: moduleChoices(project, result.tasks) };
+  }
+
+  async setPriority(
+    projectId: string,
+    taskId: string,
+    priority: Task['priority'],
+  ): Promise<Task> {
+    const value = prioritySchema.safeParse(priority);
+    if (!value.success)
+      throw new ApplicationError('优先级必须为 P0、P1、P2、P3 或 null');
+    const config = readConfig(this.configPath);
+    const project = configuredProjects(config, projectId)[0];
+    if (!project) throw new ApplicationError('未找到项目', 404);
+    const store = await Store.open(config.statePath, false);
+    try {
+      // Resolve identity and read the latest source immediately before the synchronous write.
+      const found = discover(project, store);
+      const task = found.tasks.find((item) => item.taskId === taskId);
+      if (!task) throw new ApplicationError(`未找到可编辑任务: ${taskId}`, 404);
+      if (task.conflicts.length)
+        throw new ApplicationError(`任务身份冲突: ${taskId}`, 409);
+      const file = sourcePath(project.root, task.readme);
+      const original = readFileSync(file, 'utf8');
+      const content = writePriorityMetadata(original, value.data);
+      const parsed = parseTaskMarkdown(content);
+      if (content !== original) writeFileSync(file, content, 'utf8');
+      const updated: Task = {
+        ...task,
+        priority: parsed.priority,
+        warnings: parsed.warnings,
+        updatedAt: parsed.updatedAt ?? statSync(file).mtime.toISOString(),
+      };
+      try {
+        store.save([updated]);
+      } catch (error) {
+        throw new ApplicationError(
+          `原任务优先级已保存，但本机索引更新失败；刷新或重试以同步：${String(error)}`,
+          500,
+        );
+      }
+      return updated;
+    } finally {
+      store.close();
+    }
   }
 
   async detail(projectId: string, taskId: string): Promise<TaskDetail> {

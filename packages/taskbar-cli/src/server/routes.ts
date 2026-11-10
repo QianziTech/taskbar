@@ -43,6 +43,14 @@ export async function apiRoute(
       const selected = parse(endpoints.task.query, query);
       return app.detail(selected.projectId, selected.taskId);
     }
+    case 'priority': {
+      const selected = parse(endpoints.priority.body, await body());
+      return app.setPriority(
+        selected.projectId,
+        selected.taskId,
+        selected.priority,
+      );
+    }
     case 'material': {
       const selected = parse(endpoints.material.query, query);
       return {

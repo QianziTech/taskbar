@@ -24,6 +24,9 @@ export function useTaskBrowser() {
   const error = ref('');
   const busy = ref(false);
   const reading = ref(false);
+  const savingPriority = ref(false);
+  const priorityError = ref('');
+  const prioritySaved = ref(false);
   const search = ref('');
   let scopeRequest = 0;
   let detailRequest = 0;
@@ -62,6 +65,8 @@ export function useTaskBrowser() {
     initialTaskId = undefined;
     detail.value = undefined;
     reading.value = false;
+    priorityError.value = '';
+    prioritySaved.value = false;
     if (reset) {
       module.value = '';
       state.value = 'current';
@@ -118,6 +123,8 @@ export function useTaskBrowser() {
     detail.value = undefined;
     error.value = '';
     reading.value = true;
+    priorityError.value = '';
+    prioritySaved.value = false;
     try {
       const result = await api.task(task.projectId, task.taskId);
       if (request !== detailRequest) return;
@@ -131,6 +138,45 @@ export function useTaskBrowser() {
       if (request === detailRequest) error.value = String(reason);
     } finally {
       if (request === detailRequest) reading.value = false;
+    }
+  }
+
+  async function savePriority(priority: Task['priority']) {
+    const selected = detail.value?.task;
+    if (!selected || savingPriority.value) return;
+    savingPriority.value = true;
+    priorityError.value = '';
+    prioritySaved.value = false;
+    const request = detailRequest;
+    try {
+      const updated = await api.priority(
+        selected.projectId,
+        selected.taskId,
+        priority,
+      );
+      for (const list of [tasks, overview])
+        list.value = list.value
+          .map((task) =>
+            task.projectId === updated.projectId &&
+            task.taskId === updated.taskId
+              ? updated
+              : task,
+          )
+          .sort(
+            (a, b) =>
+              b.updatedAt.localeCompare(a.updatedAt) ||
+              a.projectId.localeCompare(b.projectId) ||
+              a.taskId.localeCompare(b.taskId) ||
+              a.relativeDirectory.localeCompare(b.relativeDirectory),
+          );
+      if (request === detailRequest && detail.value) {
+        detail.value = { ...detail.value, task: updated };
+        prioritySaved.value = true;
+      }
+    } catch (reason) {
+      if (request === detailRequest) priorityError.value = String(reason);
+    } finally {
+      savingPriority.value = false;
     }
   }
 
@@ -149,6 +195,10 @@ export function useTaskBrowser() {
     error,
     busy,
     reading,
+    savingPriority,
+    priorityError,
+    prioritySaved,
+    savePriority,
     search,
     states,
     visibleTasks,

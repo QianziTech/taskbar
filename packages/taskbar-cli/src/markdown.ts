@@ -99,15 +99,16 @@ export function parseTaskMarkdown(raw: string) {
       ? ['状态无法明确识别，显示待确认；目录位置不推导任务完成']
       : [];
   const rawPriority =
-    meta.priority ??
-    /^[ \t]*[->*]?[ \t]*优先级[ \t]*[：:][ \t]*([^\r\n]*?)[ \t]*$/m.exec(
-      body,
-    )?.[1];
+    meta.priority !== undefined
+      ? meta.priority
+      : /^[ \t]*[->*]?[ \t]*优先级[ \t]*[：:][ \t]*([^\r\n]*?)[ \t]*$/m.exec(
+          body,
+        )?.[1];
   const priority =
     typeof rawPriority === 'string' && /^P[0-3]$/.test(rawPriority)
       ? (rawPriority as 'P0' | 'P1' | 'P2' | 'P3')
       : null;
-  if (rawPriority !== undefined && priority === null)
+  if (rawPriority !== undefined && rawPriority !== null && priority === null)
     warnings.push('优先级应为 P0、P1、P2 或 P3，当前显示未标注');
   const bodyUpdated =
     /^[ \t]*[->*]?[ \t]*(?:最近更新|最后更新)[ \t]*[：:][ \t]*(\S+)/m.exec(

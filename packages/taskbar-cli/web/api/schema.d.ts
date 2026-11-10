@@ -68,6 +68,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/task/priority': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** 修改任务优先级，写回 README 并刷新本机索引；null 表示未标注 */
+    post: operations['priority'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/material': {
     parameters: {
       query?: never;
@@ -157,6 +174,11 @@ export interface components {
     TaskQuery: {
       projectId: string;
       taskId: string;
+    };
+    PriorityUpdate: {
+      projectId: string;
+      taskId: string;
+      priority: ('P0' | 'P1' | 'P2' | 'P3') | null;
     };
     MaterialQuery: {
       projectId: string;
@@ -282,6 +304,7 @@ export interface components {
           module: string;
           classification: string | null;
           state: string;
+          priority: ('P0' | 'P1' | 'P2' | 'P3') | null;
           next_step: string;
         };
         materials: components['schemas']['Materials'];
@@ -541,6 +564,75 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['TaskDetail'];
+        };
+      };
+      /** @description 400 请求失败，error 提供原因 */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 403 请求失败，error 提供原因 */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 404 请求失败，error 提供原因 */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 409 请求失败，error 提供原因 */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 500 请求失败，error 提供原因 */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+    };
+  };
+  priority: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['Selection'];
+      };
+    };
+    responses: {
+      /** @description 查询结果；ok 为 false 时查看逐项诊断，不代表 HTTP 调用失败 */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Task'];
         };
       };
       /** @description 400 请求失败，error 提供原因 */

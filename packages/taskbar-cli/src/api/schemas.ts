@@ -13,6 +13,10 @@ export const selectionSchema = z.strictObject({
 });
 export const projectQuerySchema = z.strictObject({ projectId: id });
 export const taskQuerySchema = projectQuerySchema.extend({ taskId: id });
+export const prioritySchema = z.enum(['P0', 'P1', 'P2', 'P3']).nullable();
+export const priorityUpdateSchema = taskQuerySchema.extend({
+  priority: prioritySchema,
+});
 export const materialQuerySchema = taskQuerySchema.extend({ path: id });
 export const emptyQuerySchema = z.strictObject({});
 export const diagnosticSchema = z.object({
@@ -33,7 +37,7 @@ export const taskSchema = z.object({
   state: text.nullable(),
   rawState: text.nullable(),
   stateSource: z.enum(['frontmatter', 'body', 'unknown']),
-  priority: z.enum(['P0', 'P1', 'P2', 'P3']).nullable(),
+  priority: prioritySchema,
   updatedAt: text.describe(
     '更新时间：updated_at、正文最近更新，缺失或无效时用 README 修改时间',
   ),
@@ -117,6 +121,7 @@ export const syncPlanSchema = z.object({
     module: text,
     classification: text.nullable(),
     state: text,
+    priority: prioritySchema,
     next_step: text,
   }),
   materials: materialsSchema,
@@ -154,6 +159,7 @@ export const schemas = {
   Selection: selectionSchema,
   ProjectQuery: projectQuerySchema,
   TaskQuery: taskQuerySchema,
+  PriorityUpdate: priorityUpdateSchema,
   MaterialQuery: materialQuerySchema,
   Task: taskSchema,
   Diagnostic: diagnosticSchema,
@@ -199,6 +205,13 @@ export const endpoints = {
     summary: '任务详情与材料诊断',
     query: taskQuerySchema,
     response: 'TaskDetail',
+  },
+  priority: {
+    method: 'post',
+    path: '/api/task/priority',
+    summary: '修改任务优先级，写回 README 并刷新本机索引；null 表示未标注',
+    body: priorityUpdateSchema,
+    response: 'Task',
   },
   material: {
     method: 'get',

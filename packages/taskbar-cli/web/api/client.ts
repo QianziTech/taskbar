@@ -1,6 +1,6 @@
 import createClient from 'openapi-fetch';
 import type { paths } from './schema';
-import type { Selection } from './types';
+import type { Selection, Task } from './types';
 
 const client = createClient<paths>();
 
@@ -28,6 +28,16 @@ export const api = {
     value(
       await client.GET('/api/task', {
         params: { query: { projectId, taskId } },
+      }),
+    ),
+  priority: async (
+    projectId: string,
+    taskId: string,
+    priority: Task['priority'],
+  ) =>
+    value(
+      await client.POST('/api/task/priority', {
+        body: { projectId, taskId, priority },
       }),
     ),
   preview: async (selection: Selection) =>
