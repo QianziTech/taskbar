@@ -17,8 +17,24 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
+import { parseTaskMarkdown } from '../dist/markdown.js';
 
 const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
+
+test('invalid body priority is reported instead of silently treated as absent', () => {
+  for (const value of ['P9', 'urgent', 'P1 extra', '']) {
+    const parsed = parseTaskMarkdown(
+      `# Legacy\n> 状态：进行中\n> 优先级：${value}\n`,
+    );
+    assert.equal(parsed.priority, null);
+    assert.deepEqual(parsed.warnings, [
+      '优先级应为 P0、P1、P2 或 P3，当前显示未标注',
+    ]);
+  }
+  const parsed = parseTaskMarkdown('# Legacy\n> 状态：进行中\n');
+  assert.equal(parsed.priority, null);
+  assert.deepEqual(parsed.warnings, []);
+});
 
 function fixture(t) {
   const directory = mkdtempSync(path.join(tmpdir(), 'taskbar-'));

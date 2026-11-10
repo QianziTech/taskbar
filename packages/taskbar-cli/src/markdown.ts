@@ -100,7 +100,7 @@ export function parseTaskMarkdown(raw: string) {
       : [];
   const rawPriority =
     meta.priority ??
-    /^[ \t]*[->*]?[ \t]*优先级[ \t]*[：:][ \t]*(P[0-3])[ \t]*$/m.exec(
+    /^[ \t]*[->*]?[ \t]*优先级[ \t]*[：:][ \t]*([^\r\n]*?)[ \t]*$/m.exec(
       body,
     )?.[1];
   const priority =
