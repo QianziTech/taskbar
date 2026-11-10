@@ -18,6 +18,16 @@ import { request } from 'node:http';
 import { startWeb } from '../dist/server/http.js';
 import { renderMarkdown } from '../web/markdown.ts';
 import { schemas } from '../dist/api/schemas.js';
+import { taskState } from '../web/utils/format.ts';
+
+test('Web archive display combines directory and lifecycle state without changing the original state', () => {
+  const legacy = { area: 'archive', state: 'accepted' };
+  assert.equal(taskState(legacy), 'archived');
+  assert.equal(legacy.state, 'accepted');
+  assert.equal(taskState({ area: 'archive', state: null }), 'archived');
+  assert.equal(taskState({ area: 'active', state: 'archived' }), 'archived');
+  assert.equal(taskState({ area: 'active', state: null }), 'unknown');
+});
 
 const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
 

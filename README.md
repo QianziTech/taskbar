@@ -6,7 +6,7 @@
 
 [本地看板与同步架构结论](docs/任务包接入/active/2026-11-08-本地看板与同步架构收敛/README.md)采用三端职责分离：Web 页面独立组织，HTTP 服务内置于 CLI 包，CLI 和服务端共享业务层。`taskbar web` 按需启动并只监听 `127.0.0.1`，页面静态资源随 CLI 分发；普通命令和定时同步不依赖 Web 服务。Git 与飞书是独立接收目的地，分别记录范围、版本与结果。本地查询与预览已实现；Git/飞书执行及结果联动仍待对应任务实施。
 
-CLI 位于 [packages/taskbar-cli](packages/taskbar-cli/README.md)，采用 Node.js >=24.9.0 + TypeScript strict、Prettier 和 ESLint；运行时为编译后的 JavaScript，SQLite 使用 Node.js 内置实现。当前 0.4.0 支持 `init` 当前目录登记、`modules set` 分类登记和目录感知的 `list`：项目内直接按分类列任务，项目外先选项目再选模块；`--all` 显式汇总任务，`--modules`、`--module` 和 `--unclassified` 提供分类入口及筛选。保留 `tasks list` 和 `sync --dry-run` 的汇总范围，发现任务、保存本机身份映射、展示字段和材料缺口。0.4.0 新增 `web` / `tui`、`--state` 状态筛选、OpenAPI/Swagger 和材料诊断区分，通过本地 tarball 安装试用。正式 npm 名称尚未确定，开发包 `taskbar-cli-local` 设为 private，通过本地 tarball 更新本机安装，未发布 npm。
+CLI 位于 [packages/taskbar-cli](packages/taskbar-cli/README.md)，采用 Node.js >=24.9.0 + TypeScript strict、Prettier 和 ESLint；运行时为编译后的 JavaScript，SQLite 使用 Node.js 内置实现。当前 0.5.0 支持 `init` 当前目录登记、`modules set` 分类登记和目录感知的 `list`：项目内直接按分类列任务，项目外先选项目再选模块；`--all` 显式汇总任务，`--modules`、`--module` 和 `--unclassified` 提供分类入口及筛选。保留 `tasks list` 和 `sync --dry-run` 的汇总范围，发现任务、保存本机身份映射、展示字段和材料缺口。0.4.0 新增 `web` / `tui`、`--state` 状态筛选、OpenAPI/Swagger 和材料诊断区分，通过本地 tarball 安装试用。正式 npm 名称尚未确定，开发包 `taskbar-cli-local` 设为 private，通过本地 tarball 更新本机安装，未发布 npm。
 
 安装后在项目目录运行 `taskbar init`，再运行 `taskbar list`。项目根可包含多个仓库；分类与建包由 Agent 使用对应 skill 维护，CLI 不自动按客户、功能或前后端替项目决定分类。具体命令、配置和兼容规则见 [CLI 说明](packages/taskbar-cli/README.md#首次使用与登记)。
 
@@ -23,6 +23,8 @@ CLI 位于 [packages/taskbar-cli](packages/taskbar-cli/README.md)，采用 Node.
 - [模块划分与现有能力复用 v0.2](docs/模块划分与现有能力复用_v0.2.md)、[任务中枢与多端执行设计 v0.2](docs/任务中枢与多端执行设计_v0.2.md)：后续中枢与执行接入参考。
 
 ## 组件与组合方式
+
+本机试用版本已更新为 0.5.0：任务按更新时间倒序，增加可选 P0–P3 优先级；Web 默认隐藏归档，通过全部状态查看，筛选读取期间显示遮盖。任务包 skill 增加首次模块登记核对和 `prepare-review --check-size --json` 只读范围诊断；本机登记存储保持现状。见 [TB-BROWSE-001](docs/任务包接入/active/2026-11-09-任务排序筛选与登记边界/README.md) 与 [TB-DOCGOV-001](docs/文档治理/active/2026-11-09-首次模块登记与审查范围诊断/README.md)。
 
 | 位置 | 职责 | 安装或启用方式与状态 |
 | --- | --- | --- |

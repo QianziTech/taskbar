@@ -14,3 +14,17 @@ const labels: Record<string, string> = {
 export const stateLabel = (value: string | null) =>
   labels[value ?? 'unknown'] ?? value;
 export const filename = (value: string) => value.split('/').at(-1) ?? value;
+import type { Task } from '../api/types';
+
+export const taskState = (task: Pick<Task, 'area' | 'state'>) =>
+  task.area === 'archive' ? 'archived' : (task.state ?? 'unknown');
+export const updatedLabel = (
+  task: Pick<Task, 'updatedAt' | 'updatedAtSource'>,
+) =>
+  task.updatedAtSource === 'file'
+    ? new Date(task.updatedAt).toLocaleString('zh-CN', { hour12: false })
+    : task.updatedAt.slice(0, 10);
+export const priorityLabel = (value: Task['priority']) =>
+  value
+    ? `${value} · ${{ P0: '紧急', P1: '高', P2: '普通', P3: '低' }[value]}`
+    : '未标注优先级';

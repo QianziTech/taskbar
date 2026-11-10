@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import type {
   Diagnostic,
@@ -56,8 +56,9 @@ export function discover(
             try {
               const taskPath = sourcePath(project.root, relativeDirectory);
               const readme = posix(path.join(relativeDirectory, 'README.md'));
+              const readmePath = sourcePath(project.root, readme);
               const parsed = parseTaskMarkdown(
-                readFileSync(sourcePath(project.root, readme), 'utf8'),
+                readFileSync(readmePath, 'utf8'),
               );
               const mapped =
                 project.taskIdMappings[posix(path.relative(docs, taskPath))];
@@ -91,6 +92,12 @@ export function discover(
                 state: parsed.state,
                 rawState: parsed.rawState,
                 stateSource: parsed.stateSource,
+                priority: parsed.priority,
+                updatedAt:
+                  parsed.updatedAt ?? statSync(readmePath).mtime.toISOString(),
+                updatedAtSource: parsed.updatedAt
+                  ? parsed.updatedAtSource
+                  : 'file',
                 nextStep: parsed.nextStep,
                 warnings: parsed.warnings,
                 conflicts: [],

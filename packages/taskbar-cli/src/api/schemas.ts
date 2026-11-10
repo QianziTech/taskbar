@@ -33,6 +33,11 @@ export const taskSchema = z.object({
   state: text.nullable(),
   rawState: text.nullable(),
   stateSource: z.enum(['frontmatter', 'body', 'unknown']),
+  priority: z.enum(['P0', 'P1', 'P2', 'P3']).nullable(),
+  updatedAt: text.describe(
+    '更新时间：updated_at、正文最近更新，缺失或无效时用 README 修改时间',
+  ),
+  updatedAtSource: z.enum(['frontmatter', 'body', 'file']),
   nextStep: text,
   warnings: z.array(text),
   conflicts: z.array(text),

@@ -1,6 +1,11 @@
 <script setup lang="ts">
 import type { Task } from '../api/types';
-import { stateLabel } from '../utils/format';
+import {
+  stateLabel,
+  taskState,
+  priorityLabel,
+  updatedLabel,
+} from '../utils/format';
 defineProps<{
   tasks: Task[];
   states: string[];
@@ -10,7 +15,6 @@ defineProps<{
 }>();
 const search = defineModel<string>('search', { required: true });
 const state = defineModel<string>('state', { required: true });
-const area = defineModel<'' | 'active' | 'archive'>('area', { required: true });
 const emit = defineEmits<{ filter: []; select: [task: Task] }>();
 </script>
 <template>
@@ -24,14 +28,11 @@ const emit = defineEmits<{ filter: []; select: [task: Task] }>();
       />
       <div class="filter-row">
         <select v-model="state" aria-label="任务状态" @change="emit('filter')">
+          <option value="current">未归档（默认）</option>
           <option value="">全部状态</option>
           <option v-for="item in states" :key="item" :value="item">
             {{ stateLabel(item) }}
-          </option></select
-        ><select v-model="area" aria-label="任务位置" @change="emit('filter')">
-          <option value="">全部位置</option>
-          <option value="active">active</option>
-          <option value="archive">archive</option>
+          </option>
         </select>
       </div>
       <label class="sync-filter"
@@ -41,7 +42,7 @@ const emit = defineEmits<{ filter: []; select: [task: Task] }>();
       >
     </div>
     <div class="list-caption">
-      <span>{{ tasks.length }} 个任务</span><span>正式状态以原文件为准</span>
+      <span>{{ tasks.length }} 个任务</span><span>按更新时间倒序</span>
     </div>
     <div class="task-list">
       <button
@@ -59,10 +60,12 @@ const emit = defineEmits<{ filter: []; select: [task: Task] }>();
           ><span
             class="status"
             :class="{
-              complete: ['accepted', 'archived'].includes(task.state ?? ''),
+              complete: ['accepted', 'archived'].includes(taskState(task)),
             }"
-            >{{ stateLabel(task.state) }}</span
-          ><span>{{ task.area }}</span></span
+            >{{ stateLabel(taskState(task)) }}</span
+          ><span class="priority" :class="task.priority?.toLowerCase()">{{
+            priorityLabel(task.priority)
+          }}</span></span
         ><strong>{{ task.title }}</strong
         ><span class="task-id">{{ task.taskId }}</span
         ><span class="task-classification"
@@ -70,6 +73,16 @@ const emit = defineEmits<{ filter: []; select: [task: Task] }>();
           }}<span v-if="!task.classification"> · {{ task.module }}</span></span
         ><span v-if="task.conflicts.length" class="conflict"
           >身份冲突 · 请检查源任务</span
+        >
+        <time
+          class="updated"
+          :datetime="task.updatedAt"
+          :title="
+            task.updatedAtSource === 'file'
+              ? '使用 README 文件修改时间'
+              : '使用任务声明的更新时间'
+          "
+          >更新 {{ updatedLabel(task) }}</time
         >
       </button>
       <div v-if="!busy && !tasks.length" class="empty small">
@@ -104,7 +117,7 @@ const emit = defineEmits<{ filter: []; select: [task: Task] }>();
 }
 .filter-row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1fr;
   gap: 8px;
   margin-top: 10px;
 }
@@ -183,6 +196,18 @@ const emit = defineEmits<{ filter: []; select: [task: Task] }>();
 .conflict {
   color: var(--warning);
   font-size: 11px;
+}
+.updated {
+  font-size: 10px;
+  color: var(--muted);
+}
+.priority.p0 {
+  color: #a52d38;
+  font-weight: 600;
+}
+.priority.p1 {
+  color: #995c10;
+  font-weight: 600;
 }
 @media (max-width: 620px) {
   .task-pane {

@@ -61,15 +61,23 @@ export function filterTasks(
     )
   )
     throw new ApplicationError(`未找到模块或模块不在配置选定范围内: ${module}`);
-  return tasks.filter(
-    (task) =>
-      (module === undefined || task.module === module) &&
-      (!unclassified || task.classification === null) &&
-      (state === undefined ||
-        (state === 'unknown' ? task.state === null : task.state === state)) &&
-      (area === undefined || task.area === area) &&
-      (taskId === undefined || task.taskId === taskId),
-  );
+  return tasks
+    .filter(
+      (task) =>
+        (module === undefined || task.module === module) &&
+        (!unclassified || task.classification === null) &&
+        (state === undefined ||
+          (state === 'unknown' ? task.state === null : task.state === state)) &&
+        (area === undefined || task.area === area) &&
+        (taskId === undefined || task.taskId === taskId),
+    )
+    .sort(
+      (a, b) =>
+        b.updatedAt.localeCompare(a.updatedAt) ||
+        a.projectId.localeCompare(b.projectId) ||
+        a.taskId.localeCompare(b.taskId) ||
+        a.relativeDirectory.localeCompare(b.relativeDirectory),
+    );
 }
 
 export async function queryTasks(

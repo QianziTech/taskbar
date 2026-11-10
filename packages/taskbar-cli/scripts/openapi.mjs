@@ -75,7 +75,7 @@ const document = {
   openapi: '3.1.0',
   info: {
     title: 'TaskBar local API',
-    version: '0.4.0',
+    version: '0.5.0',
     description:
       '同源回环服务；源文件维护正式状态。同步预览与真实同步结果分开表达。',
   },

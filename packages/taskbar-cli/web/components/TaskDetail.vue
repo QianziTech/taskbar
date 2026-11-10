@@ -1,7 +1,12 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue';
 import type { TaskDetail } from '../api/types';
-import { stateLabel } from '../utils/format';
+import {
+  stateLabel,
+  taskState,
+  priorityLabel,
+  updatedLabel,
+} from '../utils/format';
 import MaterialReader from './MaterialReader.vue';
 import TaskMaterials from './TaskMaterials.vue';
 import SyncPreviewPanel from './SyncPreviewPanel.vue';
@@ -33,10 +38,20 @@ function readMaterial(path: string) {
         </div>
         <h2>{{ detail.task.title }}</h2>
         <div class="detail-meta">
-          <span class="status">{{ stateLabel(detail.task.state) }}</span
+          <span class="status">{{ stateLabel(taskState(detail.task)) }}</span
           ><code>{{ detail.task.taskId }}</code
+          ><span>{{ priorityLabel(detail.task.priority) }}</span
+          ><time :datetime="detail.task.updatedAt"
+            >更新 {{ updatedLabel(detail.task) }}</time
           ><span>原状态：{{ detail.task.rawState ?? '未填写' }}</span>
         </div>
+        <p
+          v-for="warning in detail.task.warnings"
+          :key="warning"
+          class="muted small"
+        >
+          {{ warning }}
+        </p>
         <p v-if="detail.task.nextStep" class="next-step">
           <span>下一步</span>{{ detail.task.nextStep }}
         </p>

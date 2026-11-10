@@ -22,7 +22,7 @@ import {
   projectChoices,
 } from './browse.js';
 
-const help = `TaskBar 0.4.0 — 本地任务看板
+const help = `TaskBar 0.5.0 — 本地任务看板
 
 taskbar init [路径] [--project <id>] [--docs-root <目录>] [--config <file>] [--json]
 taskbar modules set <模块目录> [--name <分类名称>] [--description <说明>] [--project <id>] [--config <file>] [--json]
@@ -72,7 +72,7 @@ async function main(): Promise<void> {
     return;
   }
   if (values.version) {
-    console.log('0.4.0');
+    console.log('0.5.0');
     return;
   }
   const command = positionals.join(' ');

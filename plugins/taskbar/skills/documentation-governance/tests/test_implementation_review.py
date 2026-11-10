@@ -132,6 +132,59 @@ def test_material_limit_fails_not_truncates(code_task, monkeypatch):
         capture(task)
 
 
+def test_size_diagnostic_reports_over_limit_and_diff_without_writes(code_task, monkeypatch):
+    task, root = code_task
+    meta, body = read_readme(task)
+    meta["review_base"] = git(root, "rev-parse", "HEAD")
+    meta["review_scope"] = ["src", "src/feature.py"]
+    write_readme(task, meta, body)
+    (root / "src/new.py").write_text("added = True\n", encoding="utf-8")
+    package = capture(task)
+    before = (task / "README.md").read_bytes()
+    monkeypatch.setattr("core.evidence.MAX_BYTES", 10)
+    report = capture(task, size_only=True)
+    assert report["status"] == "over_limit" and not report["within_limit"]
+    assert report["file_count"] == len(package["sources"])
+    assert "sources" not in report and "reviewed_baseline" not in report
+    sizes = {item["source"]: item["bytes"] for item in report["largest_sources"]}
+    assert sizes["changes:diff"] == len(package["sources"]["changes:diff"]["text"].encode("utf-8"))
+    assert report["total_bytes"] == sum(sizes.values())
+    assert sizes["source:src/new.py"] == (root / "src/new.py").stat().st_size
+    assert (task / "README.md").read_bytes() == before
+    assert not (task / "reviews").exists()
+    with pytest.raises(TaskError, match="check-size"):
+        capture(task)
+
+
+def test_size_diagnostic_counts_file_overflow_and_keeps_scope_validation(code_task, monkeypatch):
+    task, _ = code_task
+    monkeypatch.setattr("core.evidence.MAX_FILES", 1)
+    report = capture(task, size_only=True)
+    assert not report["within_limit"] and report["file_count"] > 1
+    meta, body = read_readme(task)
+    meta["review_scope"] = ["../outside"]
+    write_readme(task, meta, body)
+    with pytest.raises(TaskError, match="具体源码"):
+        capture(task, size_only=True)
+
+
+def test_size_diagnostic_cli_is_read_only_and_has_overflow_exit_code(code_task):
+    task, root = code_task
+    command = [sys.executable, "-X", "utf8", str(Path(__file__).parents[1] / "scripts/docgov.py"),
+               "--docs-root", str(root / "docs"), "prepare-review",
+               "--task", str(task), "--check-size", "--json"]
+    result = subprocess.run(command, capture_output=True, encoding="utf-8")
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["within_limit"]
+    (root / "src/large.py").write_text("#" * 600_001, encoding="utf-8")
+    before = (task / "README.md").read_bytes()
+    result = subprocess.run(command, capture_output=True, encoding="utf-8")
+    assert result.returncode == 1, result.stderr
+    assert json.loads(result.stdout)["largest_sources"][0]["source"] == "source:src/large.py"
+    assert (task / "README.md").read_bytes() == before
+    assert not (task / "reviews").exists()
+
+
 
 
 def test_empty_template_is_not_deterministic_acceptance(docs, monkeypatch):

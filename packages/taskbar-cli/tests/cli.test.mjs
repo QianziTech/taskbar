@@ -10,6 +10,7 @@ import {
   existsSync,
   rmSync,
   symlinkSync,
+  utimesSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -84,6 +85,54 @@ function sourceFiles(root) {
   visit(root);
   return result;
 }
+
+test('tasks sort by declared update then README mtime and expose optional priority without rewriting sources', (t) => {
+  const f = fixture(t);
+  const old = f.task(
+    'z-old',
+    '---\ntask_id: OLD\nstate: active\npriority: P0\nupdated_at: 2026-01-02\n---\n# Old\n> 最近更新：2026-12-01\n',
+  );
+  f.task(
+    'a-new',
+    '# New\n> 状态：进行中\n> 最近更新：2026-11-09\n> 优先级：P1\n',
+  );
+  f.task(
+    'b-same',
+    '---\ntask_id: SAME\nstate: active\nupdated_at: 2026-11-09T00:00:00Z\n---\n# Same\n',
+  );
+  const fallback = f.task(
+    'fallback',
+    '---\ntask_id: FALLBACK\nstate: active\npriority: urgent\nupdated_at: 2026-02-30\n---\n# Fallback\n',
+  );
+  utimesSync(old, new Date('2026-12-01'), new Date('2026-12-01'));
+  utimesSync(fallback, new Date('2026-06-01'), new Date('2026-06-01'));
+  const before = sourceFiles(f.root);
+  const result = f.run(['tasks', 'list']);
+  assert.equal(result.code, 0);
+  const tasks = result.data.tasks;
+  assert.deepEqual(
+    tasks.map((item) => item.updatedAt),
+    [
+      '2026-11-09T00:00:00.000Z',
+      '2026-11-09T00:00:00.000Z',
+      '2026-06-01T00:00:00.000Z',
+      '2026-01-02T00:00:00.000Z',
+    ],
+  );
+  assert.deepEqual(
+    tasks.slice(0, 2).map((item) => item.taskId),
+    ['module-a-new', 'SAME'].sort((a, b) => a.localeCompare(b)),
+  );
+  const legacy = tasks.find((item) => item.taskId === 'module-a-new');
+  assert.equal(legacy.priority, 'P1');
+  assert.equal(legacy.updatedAtSource, 'body');
+  assert.equal(tasks.at(-1).priority, 'P0');
+  assert.equal(tasks.at(-1).updatedAtSource, 'frontmatter');
+  assert.equal(tasks[2].priority, null);
+  assert.equal(tasks[2].updatedAtSource, 'file');
+  assert.equal(tasks[2].warnings.length, 2);
+  assert.deepEqual(sourceFiles(f.root), before);
+});
 
 test('explicit config works from a different cwd and dry-run leaves source and state untouched', (t) => {
   const f = fixture(t);

@@ -225,6 +225,11 @@ def cmd_prepare_review(args):
     t = _parse_task(args)
     from core import governance as gov
 
+    if args.check_size:
+        from core.evidence import capture
+        data = capture(t["task_dir"], size_only=True)
+        _emit(data, args.json)
+        return 0 if data["within_limit"] else 1
     out = gov.prepare_review(t["task_dir"], args.docs_root, run_id=args.run_id)
     data = {"status": "prepared", "message": f"审查输入包: {out}", "path": str(out)}
     _emit(data, args.json)
@@ -340,6 +345,8 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("prepare-review", help="生成包含实际实现的隔离审查快照")
     add_task(p, "prepare-review")
     p.add_argument("--run-id", default=None)
+    p.add_argument("--check-size", action="store_true", help="只读统计材料和 diff 大小，不生成审查包或推进状态")
+    p.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="以 JSON 输出诊断或输入包路径")
     p = sub.add_parser("sync-module-readme", help="归档后同步模块 README 口径")
     add_task(p, "sync-module-readme")
     p = sub.add_parser("record-refinements", help="记录 SOP/reference 提炼收据")

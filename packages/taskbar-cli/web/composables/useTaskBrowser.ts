@@ -1,5 +1,6 @@
 import { computed, onMounted, ref } from 'vue';
 import { api } from '../api/client';
+import { taskState } from '../utils/format';
 import type {
   Task,
   TaskList,
@@ -14,8 +15,7 @@ export function useTaskBrowser() {
   const projects = ref<ProjectSummary[]>([]);
   const projectId = ref(initial.get('projectId') ?? '');
   const module = ref('');
-  const state = ref('');
-  const area = ref<'' | 'active' | 'archive'>('');
+  const state = ref('current');
   const modules = ref<ModuleSummary[]>([]);
   const overview = ref<Task[]>([]);
   const tasks = ref<Task[]>([]);
@@ -28,14 +28,17 @@ export function useTaskBrowser() {
   let scopeRequest = 0;
   let detailRequest = 0;
   let initialTaskId = initial.get('taskId') ?? undefined;
-  const states = computed(() => [
-    ...new Set(overview.value.map((task) => task.state ?? 'unknown')),
-  ]);
+  const states = computed(() => [...new Set(overview.value.map(taskState))]);
   const visibleTasks = computed(() =>
-    tasks.value.filter((task) =>
-      `${task.title} ${task.taskId}`
-        .toLocaleLowerCase()
-        .includes(search.value.toLocaleLowerCase()),
+    tasks.value.filter(
+      (task) =>
+        (state.value === '' ||
+          (state.value === 'current'
+            ? taskState(task) !== 'archived'
+            : taskState(task) === state.value)) &&
+        `${task.title} ${task.taskId}`
+          .toLocaleLowerCase()
+          .includes(search.value.toLocaleLowerCase()),
     ),
   );
   function selection(): Selection {
@@ -46,8 +49,6 @@ export function useTaskBrowser() {
         : module.value
           ? { module: module.value }
           : {}),
-      ...(state.value ? { state: state.value } : {}),
-      ...(area.value ? { area: area.value } : {}),
     };
   }
 
@@ -63,8 +64,7 @@ export function useTaskBrowser() {
     reading.value = false;
     if (reset) {
       module.value = '';
-      state.value = '';
-      area.value = '';
+      state.value = 'current';
       search.value = '';
     }
     try {
@@ -91,7 +91,17 @@ export function useTaskBrowser() {
           : linkedTask === task.taskId &&
             initial.get('projectId') === task.projectId,
       );
-      if (chosen) await selectTask(chosen);
+      if (chosen && linkedTask && taskState(chosen) === 'archived')
+        state.value = '';
+      if (
+        chosen &&
+        visibleTasks.value.some(
+          (task) =>
+            task.projectId === chosen.projectId &&
+            task.taskId === chosen.taskId,
+        )
+      )
+        await selectTask(chosen);
       else if (linkedTask) error.value = '链接中的任务不存在或已不在所选范围。';
     } catch (reason) {
       if (request === scopeRequest) {
@@ -132,7 +142,6 @@ export function useTaskBrowser() {
     projectId,
     module,
     state,
-    area,
     modules,
     overview,
     diagnostics,

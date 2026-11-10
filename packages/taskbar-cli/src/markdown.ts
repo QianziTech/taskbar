@@ -94,17 +94,57 @@ export function parseTaskMarkdown(raw: string) {
       : meta.state === undefined
         ? ('body' as const)
         : ('frontmatter' as const);
+  const warnings =
+    state === null
+      ? ['状态无法明确识别，显示待确认；目录位置不推导任务完成']
+      : [];
+  const rawPriority =
+    meta.priority ??
+    /^[ \t]*[->*]?[ \t]*优先级[ \t]*[：:][ \t]*(P[0-3])[ \t]*$/m.exec(
+      body,
+    )?.[1];
+  const priority =
+    typeof rawPriority === 'string' && /^P[0-3]$/.test(rawPriority)
+      ? (rawPriority as 'P0' | 'P1' | 'P2' | 'P3')
+      : null;
+  if (rawPriority !== undefined && priority === null)
+    warnings.push('优先级应为 P0、P1、P2 或 P3，当前显示未标注');
+  const bodyUpdated =
+    /^[ \t]*[->*]?[ \t]*(?:最近更新|最后更新)[ \t]*[：:][ \t]*(\S+)/m.exec(
+      body,
+    )?.[1];
+  const rawUpdated = meta.updated_at ?? bodyUpdated;
+  let updatedAt: string | undefined;
+  if (
+    typeof rawUpdated === 'string' &&
+    /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))?$/.test(
+      rawUpdated,
+    )
+  ) {
+    const day = rawUpdated.slice(0, 10);
+    const timestamp = Date.parse(rawUpdated);
+    if (
+      Number.isFinite(timestamp) &&
+      new Date(day).toISOString().slice(0, 10) === day
+    )
+      updatedAt = new Date(timestamp).toISOString();
+  }
+  if (rawUpdated !== undefined && updatedAt === undefined)
+    warnings.push('更新时间无效，使用 README 文件修改时间');
   return {
     taskId: typeof meta.task_id === 'string' ? meta.task_id.trim() : undefined,
     title: titleNode ? text(titleNode) : '',
     state,
     rawState,
     stateSource,
+    priority,
+    updatedAt,
+    updatedAtSource:
+      meta.updated_at === undefined
+        ? ('body' as const)
+        : ('frontmatter' as const),
     nextStep: nextNodes.map(text).join('\n').trim(),
-    warnings:
-      state === null
-        ? ['状态无法明确识别，显示待确认；目录位置不推导任务完成']
-        : [],
+    warnings,
   };
 }
 

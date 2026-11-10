@@ -179,6 +179,11 @@ export interface components {
       rawState: string | null;
       /** @enum {string} */
       stateSource: 'frontmatter' | 'body' | 'unknown';
+      priority: ('P0' | 'P1' | 'P2' | 'P3') | null;
+      /** @description 更新时间：updated_at、正文最近更新，缺失或无效时用 README 修改时间 */
+      updatedAt: string;
+      /** @enum {string} */
+      updatedAtSource: 'frontmatter' | 'body' | 'file';
       nextStep: string;
       warnings: string[];
       conflicts: string[];

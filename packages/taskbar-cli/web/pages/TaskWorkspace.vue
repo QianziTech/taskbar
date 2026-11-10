@@ -8,7 +8,6 @@ const {
   projectId,
   module,
   state,
-  area,
   modules,
   overview,
   diagnostics,
@@ -24,8 +23,9 @@ const {
 } = useTaskBrowser();
 </script>
 <template>
-  <div class="workspace">
+  <div class="workspace" :aria-busy="busy">
     <ProjectSidebar
+      :inert="busy"
       v-model:project-id="projectId"
       v-model:module="module"
       :projects="projects"
@@ -34,7 +34,7 @@ const {
       @project-change="refresh(true)"
       @module-change="refresh()"
     />
-    <main class="main">
+    <main class="main" :inert="busy">
       <header class="topbar">
         <div>
           <div class="eyebrow">工作区 / {{ projectId || '全部项目' }}</div>
@@ -58,7 +58,6 @@ const {
         <TaskList
           v-model:search="search"
           v-model:state="state"
-          v-model:area="area"
           :tasks="visibleTasks"
           :states="states"
           :selected="detail?.task"
@@ -70,10 +69,52 @@ const {
         <TaskDetail :detail="detail" :reading="reading" />
       </div>
     </main>
+    <div v-if="busy" class="loading-overlay" role="status" aria-live="polite">
+      <div class="loading-message">
+        <span class="spinner" aria-hidden="true"></span>正在加载任务…
+      </div>
+    </div>
   </div>
 </template>
 
 <style scoped>
+.loading-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  background: rgb(245 248 250 / 75%);
+  cursor: progress;
+}
+.loading-message {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: white;
+  padding: 20px 28px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 6px 24px #20374418;
+}
+.spinner {
+  width: 20px;
+  height: 20px;
+  border: 2px solid var(--line);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation: none;
+  }
+}
 .toolbar {
   display: flex;
   align-items: center;

@@ -52,7 +52,7 @@ def normalize_readme(text: str) -> str:
     return json.dumps(meta, ensure_ascii=False, sort_keys=True) + "\n" + body.strip()
 
 
-def capture(task_dir: Path) -> dict:
+def capture(task_dir: Path, *, size_only: bool = False) -> dict:
     """Read only declared source scopes + task materials and directly linked evidence.
 
     review_scope is an explicit list of repo-relative files/directories; [] means a
@@ -98,8 +98,16 @@ def capture(task_dir: Path) -> dict:
                 raise TaskError("review_base/base 必须是明确的起始提交 SHA（不接受会移动的分支名）")
             repo["base_sha"] = _git(repo["root"], "rev-parse", "--verify", base + "^{commit}").strip()
     sources: dict[str, dict] = {}
+    sizes: dict[str, int] = {}
     total = 0
     normalized_scope = []
+
+    def check_limit(label: str, size: int) -> None:
+        if not size_only and (len(sources) + 1 > MAX_FILES or total + size > MAX_BYTES):
+            raise TaskError(
+                f"审查材料超过上限：加入 {label} 后 {len(sources) + 1}/{MAX_FILES} 项、"
+                f"{total + size}/{MAX_BYTES} bytes；运行 prepare-review --check-size --json "
+                "查看大文件，再缩小有依据的范围或拆成可独立验收任务；不能截断后判通过")
 
     def add(path: Path, label: str, *, required: bool = True) -> None:
         nonlocal total
@@ -113,8 +121,12 @@ def capture(task_dir: Path) -> dict:
                 raise TaskError(f"审查材料不存在或不可读: {label}")
             return
         size = resolved.stat().st_size
-        if len(sources) >= MAX_FILES or total + size > MAX_BYTES:
-            raise TaskError("审查材料超过上限，需缩小明确范围或分批审查；不能截断后判通过")
+        check_limit(label, size)
+        sizes[label] = size
+        if size_only:
+            total += size
+            sources[label] = {"bytes": size}
+            return
         try:
             raw = resolved.read_bytes()
         except OSError as exc:
@@ -189,16 +201,34 @@ def capture(task_dir: Path) -> dict:
             untracked = _git(repo_root, "ls-files", "--others", "--exclude-standard", "-z", "--", *repo_scope)
             for rel in sorted(filter(None, untracked.split("\0"))):
                 source = sources.get("source:" + prefix + rel, {})
+                if size_only and source:
+                    try:
+                        text = (repo_root / rel).read_text(encoding="utf-8-sig").replace("\r\n", "\n")
+                        source = {"text": text} if "\x00" not in text else {}
+                    except UnicodeError:
+                        source = {}
                 if "text" in source:
                     patch += "\n".join(difflib.unified_diff([], source["text"].splitlines(),
                         fromfile="/dev/null", tofile="b/" + rel, lineterm="")) + "\n"
-            total += len(patch.encode("utf-8"))
-            if total > MAX_BYTES:
-                raise TaskError("任务 diff 超出审查上限，不能截断后判通过")
+            size = len(patch.encode("utf-8"))
+            check_limit(diff_key, size)
+            sizes[diff_key] = size
+            total += size
             sources[diff_key] = {"text": patch}
         review_repositories.append({"path": repo["name"], "scope": [prefix + p for p in repo_scope],
                                     "base_commit": base_sha, "diff_key": diff_key})
     normalized_scope = sorted(set(normalized_scope))
+    if size_only:
+        within = len(sizes) <= MAX_FILES and total <= MAX_BYTES
+        return {"status": "within_limit" if within else "over_limit",
+                "task_id": effective_task_id(task_dir, meta), "within_limit": within,
+                "file_count": len(sizes), "total_bytes": total,
+                "limits": {"files": MAX_FILES, "bytes": MAX_BYTES},
+                "largest_sources": [{"source": key, "bytes": size} for key, size in
+                                    sorted(sizes.items(), key=lambda item: (-item[1], item[0]))[:10]],
+                "message": f"审查范围 {len(sizes)}/{MAX_FILES} 项，{total}/{MAX_BYTES} bytes；"
+                           + ("未超过上限，仅为材料大小诊断，不代表审查通过。" if within else
+                              "超过上限；先精确范围，仍过大时按独立验收拆包；紧耦合范围保留整体验收。")}
     material = {"scope": normalized_scope, "sources": dict(sorted(sources.items()))}
     if declared is not None:
         material["repositories"] = review_repositories
