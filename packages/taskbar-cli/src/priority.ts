@@ -16,10 +16,17 @@ export function writePriorityMetadata(
   );
   if (!match)
     return `${bom}---${newline}priority: ${priority ?? 'null'}${newline}---${newline}${input}`;
-  const document = parseDocument(match[2] ?? '', { uniqueKeys: true });
+  // Include the newline before the closing delimiter when parsing block scalars.
+  const document = parseDocument((match[2] ?? '') + newline, {
+    uniqueKeys: true,
+  });
   if (document.contents !== null && !isMap(document.contents))
     throw new Error('frontmatter 必须是对象');
   document.set('priority', priority);
-  const metadata = document.toString().trimEnd().replaceAll('\n', newline);
+  // The closing delimiter supplies one newline; other trailing lines may belong to |+ values.
+  const metadata = document
+    .toString()
+    .replace(/\n$/, '')
+    .replaceAll('\n', newline);
   return bom + match[1] + metadata + match[3] + input.slice(match[0].length);
 }

@@ -10,6 +10,7 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { parseDocument } from 'yaml';
 import { writePriorityMetadata } from '../dist/priority.js';
 import { parseTaskMarkdown } from '../dist/markdown.js';
 import { startWeb } from '../dist/server/http.js';
@@ -46,6 +47,31 @@ test('priority metadata preserves Markdown body, comments, BOM and CRLF, support
       ),
     /frontmatter/,
   );
+});
+
+test('editing priority preserves trailing newlines in other YAML block values', () => {
+  for (const newline of ['\n', '\r\n']) {
+    const metadata = [
+      'task_id: T-1',
+      'state: active',
+      'priority: P2',
+      'custom: |+',
+      '  keep trailing lines',
+      '',
+      '',
+    ].join(newline);
+    const body = '# Task' + newline + 'Body remains unchanged.  ' + newline;
+    const raw = '---' + newline + metadata + '---' + newline + body;
+    const changed = writePriorityMetadata(raw, 'P1');
+    const originalValues = parseDocument(metadata).toJS();
+    const changedMetadata = /^---\r?\n([\s\S]*?)\r?\n---/.exec(changed)[1];
+    assert.equal(originalValues.custom, 'keep trailing lines\n\n');
+    assert.deepEqual(parseDocument(changedMetadata + newline).toJS(), {
+      ...originalValues,
+      priority: 'P1',
+    });
+    assert.ok(changed.endsWith(body));
+  }
 });
 
 async function fixture(t) {
