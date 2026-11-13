@@ -14,6 +14,7 @@ review_scope:
   - packages/taskbar-cli/eslint.config.js
   - package-lock.json
 review_base: 6804c7edb575ef1ad89c451abbf180ce6b9f2a61
+priority: P2
 ---
 # 本地看板与同步架构收敛
 

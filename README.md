@@ -4,6 +4,8 @@
 
 当前已进入首期实施。[任务中心](docs/README.md) 汇总 6 个正式任务包、依赖和下一步。项目初始化及 P1 本地只读接入已有实现与验证；当前开发源码已支持本地 Web/TUI 查看，后续推进 **本地任务包 → Git 原件备份 + 飞书阅读副本**。
 
+2026-11-10 已确认任务包接入成功，后续按需优化。下一步沿用 [TB-BACKUP-001](docs/同步备份/active/2026-11-08-原件备份与取回/README.md) 与 [TB-BOARD-001](docs/飞书看板/active/2026-11-08-飞书单向任务看板/README.md)，已展开资料仓库、共用同步执行及飞书字段/正文/附件的机制预调研和实施计划；同步代码和真实资源接入尚未实施。
+
 [本地看板与同步架构结论](docs/任务包接入/active/2026-11-08-本地看板与同步架构收敛/README.md)采用三端职责分离：Web 页面独立组织，HTTP 服务内置于 CLI 包，CLI 和服务端共享业务层。`taskbar web` 按需启动并只监听 `127.0.0.1`，页面静态资源随 CLI 分发；普通命令和定时同步不依赖 Web 服务。Git 与飞书是独立接收目的地，分别记录范围、版本与结果。本地查询与预览已实现；Git/飞书执行及结果联动仍待对应任务实施。
 
 CLI 位于 [packages/taskbar-cli](packages/taskbar-cli/README.md)，采用 Node.js >=24.9.0 + TypeScript strict、Prettier 和 ESLint；运行时为编译后的 JavaScript，SQLite 使用 Node.js 内置实现。当前 0.6.0 支持 `init` 当前目录登记、`modules set` 分类登记和目录感知的 `list`：项目内直接按分类列任务，项目外先选项目再选模块；`--all` 显式汇总任务，`--modules`、`--module` 和 `--unclassified` 提供分类入口及筛选。保留 `tasks list` 和 `sync --dry-run` 的汇总范围，发现任务、保存本机身份映射、展示字段和材料缺口。0.4.0 新增 `web` / `tui`、`--state` 状态筛选、OpenAPI/Swagger 和材料诊断区分，通过本地 tarball 安装试用。正式 npm 名称尚未确定，开发包 `taskbar-cli-local` 设为 private，通过本地 tarball 更新本机安装，未发布 npm。

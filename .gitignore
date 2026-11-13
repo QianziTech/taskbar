@@ -19,8 +19,8 @@ task-materials/
 *.log
 
 # Optional local skill links (source lives under plugins/)
-/.agents/skills/documentation-governance
-/.claude/skills/documentation-governance
+/.agents/skills/
+/.claude/skills/
 
 # Python caches from the existing documentation skill
 __pycache__/
