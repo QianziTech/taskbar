@@ -39,6 +39,20 @@
   padding: 0;
   background: transparent;
 }
+.markdown .mermaid-diagram {
+  margin: 16px 0;
+  overflow-x: auto;
+  text-align: center;
+}
+.markdown .mermaid-diagram svg {
+  max-width: 100%;
+  height: auto;
+}
+.markdown .diagram-error {
+  color: var(--warning);
+  white-space: pre-wrap;
+  font-size: 12px;
+}
 .markdown blockquote {
   margin: 15px 0;
   padding: 1px 16px;

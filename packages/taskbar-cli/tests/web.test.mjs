@@ -351,6 +351,11 @@ test('packaged static entry loads assets while source files and arbitrary paths 
   const f = await fixture(t);
   const response = await f.get('/');
   assert.equal(response.status, 200);
+  // Mermaid emits SVG styles; scripts and external resources remain same-origin.
+  const csp = response.headers.get('content-security-policy');
+  assert.match(csp, /(?:^|; )style-src 'self' 'unsafe-inline'(?:;|$)/);
+  assert.match(csp, /(?:^|; )script-src 'self'(?:;|$)/);
+  assert.match(csp, /(?:^|; )connect-src 'self'(?:;|$)/);
   const html = await response.text();
   const script = /src="([^"]+\.js)"/.exec(html)?.[1];
   const css = /href="([^"]+\.css)"/.exec(html)?.[1];

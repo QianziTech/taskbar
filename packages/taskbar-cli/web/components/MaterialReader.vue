@@ -4,12 +4,14 @@ import '../styles/markdown.css';
 import type { TaskDetail } from '../api/types';
 import { api } from '../api/client';
 import { materialUrl, renderMarkdown } from '../markdown';
+import { renderDiagrams } from '../diagrams';
 import { filename } from '../utils/format';
 const props = defineProps<{ detail: TaskDetail; path: string }>();
 const emit = defineEmits<{ select: [path: string] }>();
 const content = ref('');
 const materialError = ref('');
 const reading = ref(false);
+const article = ref<HTMLElement | null>(null);
 let requestId = 0;
 const currentPath = computed(() => props.path);
 const isMarkdown = computed(() => /\.md$/i.test(props.path));
@@ -36,6 +38,17 @@ const html = computed(() =>
     : '',
 );
 const readMaterial = (path: string) => emit('select', path);
+watch(
+  [html, article],
+  async ([, container], _, onCleanup) => {
+    let current = true;
+    onCleanup(() => {
+      current = false;
+    });
+    if (container) await renderDiagrams(container, () => current);
+  },
+  { flush: 'post' },
+);
 watch(
   () => [props.detail, props.path],
   async () => {
@@ -105,6 +118,7 @@ function followMaterial(event: MouseEvent) {
     <!-- eslint-disable-next-line vue/no-v-html -->
     <article
       v-else-if="isMarkdown"
+      ref="article"
       class="markdown"
       @click="followMaterial"
       v-html="html"
