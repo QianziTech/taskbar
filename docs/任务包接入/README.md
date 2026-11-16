@@ -1,5 +1,7 @@
 # 任务包接入
 
+- [页面图表与任务材料查询 · TB-READ-001](active/2026-11-12-页面图表与任务材料查询/README.md)：Mermaid 页面渲染、链接切换回顶/锚点、taskbar 向 skill 提供任务与物料查询；建包与调研完成，代码待实施。
+
 - [优先级编辑与渠道字段 · TB-PRIORITY-001](archive/2026-11-09-优先级编辑与渠道字段/README.md)：TaskBar 页面编辑优先级，写回 README 和 SQLite，飞书补同步字段规划；同步 Warehousing skill。（已归档）
 
 - [任务排序筛选与登记边界 · TB-BROWSE-001](archive/2026-11-09-任务排序筛选与登记边界/README.md)：更新时间倒序、优先级、默认隐藏归档和加载遮盖；本机登记局限只调查并记录方案。（已归档）

@@ -1,6 +1,26 @@
 # 飞书同步机制预调研
 
-调研日期：2026-11-10。读取本地源码、已安装 lark-cli 1.0.98 的帮助/能力说明及飞书官方公开文档；未读取账号密钥、验证登录、建表、创建文档或上传资料。以下区分官方接口事实、建议方案和待实测项。
+初次调研日期：2026-11-10；补充日期：2026-11-15。初次读取本地源码、lark-cli 1.0.98 帮助及飞书官方公开文档时未执行外部写入；后续经授权的真实样例与页面观察另见 [实验记录](experiments.md)。以下原接口表保留初次调研口径，当前发布组织以新版 [plan](plan.md) 为准。
+
+## 2026-11-15：飞书发布时适配
+
+原生 `.md` 可按文件夹存储并回读原字节；本次网页能渲染标题、表格与任务项，但没有显示相对图片或 Mermaid 图形，并将 `README.md` 相对链接解析为网站地址。该结论来自特定样例，不扩大为全部飞书文档能力不支持图片/图表；详细输入、资源和观察见 [实验记录 §3](experiments.md#3-图片mermaid-与相对链接实验)。
+
+据此采用飞书方向的局部发布适配：每任务一个文件夹，每 Markdown 一份独立 Docx，正文图片上传为图片块，Mermaid 拟写入原生画板，文件间链接映射到远端文档。源文件保持不变，不再把整包合并为一份 Docx；也不把原生 `.md` 直接上传视为完整图文交付。
+
+### 原生能力与待验证边界
+
+- 飞书帮助中心的[文本绘图说明](https://www.feishu.cn/hc/zh-CN/articles/496118428959-%E4%BD%BF%E7%94%A8%E6%96%87%E6%9C%AC%E7%BB%98%E5%9B%BE%E5%B0%8F%E7%BB%84%E4%BB%B6)提供 Mermaid/PlantUML 文本绘图线索；网页小组件可用不等于 Node.js 已有对应可调用写入接口。
+- 已安装 `lark-doc` 的 `references/lark-doc-xml.md` 声明 `<whiteboard type="mermaid">`、本地图片 `<img path="@./photo.png"/>`，`lark-whiteboard` 的 `references/lark-whiteboard-update.md` 声明 `--input_format mermaid`。后续 CLI 样例已创建原生画板，成功导出图形与源码、回读图片，见 experiments §6；这些输入仍不是公开 OpenAPI 请求体。
+- 图片沿原调研 F7/F8 的图片块/素材挂载路线验证。飞书普通 `/file/` 分享页、Drive 文件 token、文档图片素材 token 不应混用，也不使用短期下载链接替代永久图片引用。
+- 产品仍计划使用独立 Node.js 适配器。先验证原生画板的创建、代码写入、读取/更新及权限，再决定具体调用；若公开 API 与 CLI 快捷能力不同，明确列出差距，不将 CLI 登录缓存当作产品凭据。
+- 原生图文样例已获授权并执行；当前请求为总结方案和明确服务端接入，产品代码仍未实施。
+
+### 服务端鉴权补充（2026-11-15）
+
+当前 HTTP 服务仅回环访问，已有 Host/Origin 校验，飞书鉴权和目的地配置尚不存在。建议长期运行先验证自建应用身份；若保留用户资源，则独立实现标准 OAuth 授权和刷新，不能复用 lark-cli 私有缓存。
+
+本轮读取官方文档确认：应用 token 新接口为 `https://accounts.feishu.cn/oauth/v3/token` 的 `client_credentials` grant，响应为 `access_token/expires_in`；旧 internal 接口已标记历史。用户换码/刷新也有 v3 契约；refresh token 单次使用、成功刷新后旧值失效。应用身份创建 Docx 的 folder_token 仅可指定应用创建目录。配置形态、事实依据与设计区别均见 [server-integration](server-integration.md)，原 F10/F11 保留为历史调研来源，不再作为新增鉴权实现的版本选择。
 
 ## 本轮范围
 
@@ -35,7 +55,7 @@
 
 普通 Drive 上传公开文档本轮未列出覆盖已有 file_token 的请求参数，而本机 CLI shortcut 文档声称支持覆盖。因此不把 CLI 的覆盖语义推定为公共 HTTP 能力；首版附件优先用已明确的 Docx 素材上传与块替换接口。[F7][F12]
 
-## 建议的对象与内容组织
+## 初版对象组织（2026-11-10，已被逐文件方案替代）
 
 - 每项目一份普通 Base、一张任务表；每任务一个受管 Docx。正文放在该项目确认的文档文件夹中，表格列保存稳定正文入口。
 - Base 的目录内嵌 Docx 不是首版依赖。普通 Base 和普通云文档链接已能实现目标，避免将快捷命令专属能力当成必需条件。
@@ -44,7 +64,7 @@
 - 图片在正文内呈现，其他必要附件在 Docx 中可打开/下载。跨文件链接指向已确认的文件章节，跨任务链接只有选定任务有远端映射时才改写；不自动扩展上传范围。
 - 云文档受 TaskBar 管理，人工协作备注放在不受管的表格列。首期不合并人工改写的云文档正文。
 
-## 尚未验证的事项
+## 初次调研未验证事项（按实验记录更新进度）
 
 1. 真实租户中 Base、Docx 和附件的操作者权限及目标查看者可达性。不能以应用上传成功替代手机用户阅读验收。
 2. 复杂 Markdown、长文档、表格、相对锚点、图片格式和必要附件的实际转换效果；Mermaid 当前作为代码保留并明确限制，不能声称图表已经等价呈现。
@@ -70,4 +90,4 @@
 - [F11：自建应用获取 tenant_access_token](https://open.feishu.cn/document/server-docs/authentication-management/access-token/tenant_access_token_internal.md)
 - [F12：Drive 普通文件上传](https://open.feishu.cn/document/server-docs/docs/drive-v1/upload/upload_all.md)
 
-方案见 [plan.md](plan.md)。现阶段可进入本地代码实现与模拟接口验证的准备；真实目标与身份尚未指定，本轮不进行外部操作。
+当前方案见 [plan.md](plan.md)，实际样例见 [experiments.md](experiments.md)。示例资源与用户身份已具备；正式目的地、独立运行身份、原生图表 API、重复更新及完整阅读验收仍待落实，产品代码未实施。
