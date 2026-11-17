@@ -1,16 +1,16 @@
 # TaskBar CLI
 
-当前本地试用版本为 0.6.0，新增更新时间倒序、可选优先级、Web 默认隐藏归档与加载遮盖；包含 Web、TUI、OpenAPI/Swagger 和材料诊断区分，支持项目初始化登记、分类登记、任务发现、SQLite 身份映射和材料预览。运行需要 Node.js >=24.9.0；使用内置 `node:sqlite`，部分 Node.js 版本会输出实验性提示。实际备份、飞书发布、状态查询、取回和定时执行尚未实现。
+当前本地试用版本为 0.6.0，新增更新时间倒序、可选优先级、Web 默认隐藏归档与加载遮盖；包含 Web、TUI、OpenAPI/Swagger 和材料诊断区分，支持项目初始化登记、分类登记、任务发现、SQLite 身份映射和材料预览。运行需要 Node.js >=24.9.0；使用内置 `node:sqlite`，部分 Node.js 版本会输出实验性提示。开发分支已接入飞书应用身份发布、连接配置/check、同步执行与结果查询；Git 备份、取回和定时执行仍待实施。真实飞书权限、覆盖上传与查看者阅读尚未验收。
 
 ## 首次使用与登记
 
-0.6.0 可在任务详情选择优先级并点击“保存优先级”，支持 P0–P3 和未标注。`POST /api/task/priority` 接受 `{ projectId, taskId, priority }`，通过共享业务层写回 README 的 priority 并更新本机 SQLite；接口定义由同一 schema 生成。同步预览的 `fields.priority` 使用相同值，飞书真实发布及远端编辑仍待对应任务实施。
+0.6.0 可在任务详情选择优先级并点击“保存优先级”，支持 P0–P3 和未标注。`POST /api/task/priority` 接受 `{ projectId, taskId, priority }`，通过共享业务层写回 README 的 priority 并更新本机 SQLite；接口定义由同一 schema 生成。同步预览的 `fields.priority` 使用相同值，飞书单向发布已接入相同源值；远端编辑回传仍待后续任务。
 
 源任务包是优先级的维护来源；DB 是本机索引，刷新会读取手工修改后的源值。旧 DB 在首次可写打开时增加 nullable priority 列，原身份与字段保留，dry-run 不迁移数据库。清空写入 `priority: null`，避免回落到旧正文优先级；缺少 frontmatter 的旧包会新增最小元数据块。YAML 元数据格式可能被规范化，注释、正文、BOM 和原换行方式保留；ID、正式状态和任务生命周期不变。归档任务也可只调整 priority，历史审查记录保持原样。
 
 只有保存按钮显式调用会写原件；查询和预览仍不改写源文件。写入失败不显示成功；原件已保存但 DB 失败时准确提示部分结果，普通刷新或重试可更新索引。写操作只处理配置范围内按双重身份定位的任务，拒绝非法值、重复身份和请求中的额外路径字段。
 
-本地 Web 已按 [TB-ARCH-001](../../docs/任务包接入/active/2026-11-08-本地看板与同步架构收敛/README.md) 实施：页面独立组织，HTTP 与 CLI 共用查询层；同步执行等待 Git/飞书任务交付。
+本地 Web 已按 [TB-ARCH-001](../../docs/任务包接入/active/2026-11-08-本地看板与同步架构收敛/README.md) 实施：页面独立组织，HTTP 与 CLI 共用查询层；共用手动执行与飞书目的地已接入；Git 备份适配仍待对应任务。
 
 ```powershell
 taskbar web --config C:\TaskBar\config.json --open
@@ -26,7 +26,9 @@ taskbar list --project my-project --state active
 
 材料仅从所选任务的允许清单读取：Markdown 禁用内嵌 HTML，已选本地链接可切换阅读，PNG/JPEG/GIF/WebP/AVIF 可预览，其他附件下载；HTML/SVG 原件不执行。外部图片不自动请求。`mermaid` 代码块在浏览器本地渲染为图表，支持 Mermaid 的流程图、时序图等语法；渲染器随包分发并按需加载，无需 CDN。单张图表失败时保留源码并显示错误，不影响其他正文与图表，原 Markdown 不变。正文、原始状态、下一步与材料诊断来自同一查询层。页面初次打开与手动刷新重新读源，不使用文件 watcher 或常驻推送。
 
-`同步预览` 明示项目、任务和目的地，只检查字段与材料；不联网、不写数据库。当前 Git/飞书适配器未接入，执行按钮和同步结果筛选停用，不显示虚构成功记录或持续轮询。HTTP 查询与材料 API 已可用；`POST /api/sync` 返回 501，状态接口返回 `available: false`。
+`同步预览` 明示项目、任务和目的地，只检查字段与材料；不联网、不写数据库。已配置并启用飞书后，预览页可显式执行，CLI 与 HTTP 使用同一业务层。
+
+`POST /api/sync` 返回 202，占用同一状态库时返回 409；`GET /api/sync/status` 提供逐任务、逐目的地和逐文件结果。页面仅执行期间轮询；列表可筛选飞书最近结果。最近成功时间表示上次完整发布，不能证明源文件未再改变。
 
 `tui` 提供项目、分类、状态与任务菜单，可打开原 Markdown 或按需启动 Web 并跳转选中任务。TUI 退出时关闭它启动的 Web；普通终端浏览不依赖 Web。输入 q、空行或 Ctrl+C 退出；非交互终端只输出列表。可用 `--project`、`--module`、`--state`、`--task` 预设范围。`list`、`tasks list` 和 `sync --dry-run` 同样支持 `--state <机器状态>`，`unknown` 表示无法确认的状态。
 
@@ -134,7 +136,7 @@ Vite 固定监听 `127.0.0.1:5173`，把 `/api` 代理到 `127.0.0.1:4317`；可
 npm run openapi --workspace packages/taskbar-cli
 ```
 
-该命令离线生成 `dist/openapi.json`、`web/api/schema.d.ts` 和本地 Swagger UI 资源；`build` 自动调用它。不手改生成类型。服务提供 `/api/openapi.json` 和 `/api-docs`，页面右上角可打开文档；Swagger 资源随 npm 包分发，不从 CDN 加载，在线校验器关闭。未接入的执行 API 如实标为 501，不文档化虚构的成功响应。
+该命令离线生成 `dist/openapi.json`、`web/api/schema.d.ts` 和本地 Swagger UI 资源；`build` 自动调用它。不手改生成类型。服务提供 `/api/openapi.json` 和 `/api-docs`，页面右上角可打开文档；Swagger 资源随 npm 包分发，不从 CDN 加载，在线校验器关闭。执行 API 声明 202 / 409；设置和优先级的请求体引用各自 schema，同一路径的 GET / PUT 均保留。
 
 前端通过 `web/api/client.ts` 的 `openapi-fetch` 使用生成的 `paths`，请求参数、body 和返回类型来自同一 OpenAPI。`web/api/types.ts` 只导出生成类型的别名；不再在 Vue 中用 `api<T>()` 断言响应。运行时入参由 Zod 校验；响应不逐请求增加重复校验，应用返回类型和接口测试核对实际数据。
 
@@ -188,10 +190,38 @@ Node.js、浏览器和 Vite 工具分别由 `tsconfig.json`、`web/tsconfig.json
 - `materials` 为项目根下显式选择的文件或目录，递归纳入；任务包内文件默认纳入。Markdown 链接（含图片、引用式链接和编码路径）按必要附件缺口与普通引用提示分开报告。不会跟随链接自动扩大文件选择范围。
 - `taskIdMappings` 的键相对于 docsRoot，格式为 `模块/active|archive/任务目录`；值为需要接续的 ID。不能覆盖 README 已有的不同 ID。
 - `statePath` 默认 `~/.taskbar/state.sqlite`，不得放在源文档根内；它属于机器数据，不随 npm 包升级覆盖。
-- 只接受当前支持的配置字段，拼错选定范围时直接报错。备份与飞书配置留待对应实现，不在 P1 接受无效的目的地配置。
+- 只接受当前支持的配置字段，拼错选定范围时直接报错。可选 `destinations.feishu` 仅接收下述非密钥配置；旧配置无需修改。Git 目的地仍未配置。
 - `projects: []` 为尚未登记项目的有效空配置。无参数调用显示帮助，缺配置的查询提示运行 `taskbar init`，不会隐式注册当前目录。
 
 ## 身份、状态与材料
+
+### 飞书连接与手动发布
+
+支持自建应用身份（`client_credentials`）与用户身份（设备码 OAuth）。凭据分两层：**全局** `integrations.feishu` 保存 App ID、身份、租户域名与环境变量名，**项目** `destinations.feishu` 只保存发布到哪（Base、表、根文件夹、字段映射）。App Secret 与用户令牌存在本机凭据文件（默认 `~/.taskbar/credentials.json`，`0600`，可用 `TASKBAR_CREDENTIALS` 覆盖），环境变量存在时优先；两者都不写入项目配置、不进入资料备份、不返回页面。仍直接调用 OpenAPI，不读取 lark-cli 的登录缓存。
+
+Web 入口分两层：侧栏底部「⚙ 全局配置」是整页视图，填凭据 →（用户身份）授权 → 查看项目目的地总表与权限清单；侧栏项目下方「⚙ 项目目的地设置」是弹窗，粘贴多维表格与文件夹链接 → 确认字段映射 → 保存并启用。**不需要手抄 Base token、Table ID、文件夹 token 或 field_id**：链接里的 token 与租户域名会被解析，表和字段会被读取，字段按说明里的规范键名或约定中文名自动映射，缺失列逐项列出并要求显式勾选才创建。任务「同步预览」里的飞书卡片只显示状态，并给出「配置本项目」与「全局配置」两个跳转。
+
+```powershell
+taskbar feishu settings --json
+"cli_xxxxxxxx" | taskbar feishu set --app-id cli_xxxxxxxx --secret-stdin
+taskbar feishu inspect --base "https://<租户>.feishu.cn/base/xxxx" --folder "https://<租户>.feishu.cn/drive/folder/xxxx"
+taskbar feishu import --project my-project --base "https://<租户>.feishu.cn/base/xxxx" --folder "https://<租户>.feishu.cn/drive/folder/xxxx"
+taskbar feishu login
+taskbar feishu login --device-code <code>
+taskbar feishu logout
+taskbar feishu configure --project my-project --settings ./feishu.json
+taskbar feishu check --project my-project
+taskbar sync --destination feishu --project my-project --task T-1
+taskbar status --project my-project --task T-1
+```
+
+`feishu set` 的 Secret 用 `--secret-stdin` 从标准输入读取，避免留在 shell 历史。`import` 默认启用目的地并写入解析出的 `fieldIds`；缺字段时先报错，加 `--create-missing-fields` 才写远端结构，加 `--disable` 只保存不启用。全部命令支持 `--config <file>`，示例省略。保存与检查都不发布，启用后仍需显式 `sync`；`check` 只获取 token、读取字段和根目录，读取成功不证明写权限与查看者可读。未配置目的地不会阻断另一个已启用目的地；显式选择未启用端返回失败结果。接入步骤与权限清单见 [飞书接入配置指南](../../docs/飞书看板/SOP/飞书接入配置指南.md)。
+
+必填字段见示例：身份、标题、模块、原状态、下一步和结果说明为文本，priority/三个分项状态为单选，两个入口为超链接，last_sync_at 为日期。priority 预设“紧急/高/普通/低”；分项状态预设 `success/partial/failed/not_configured` 等实际状态。可选分类、展示状态、Git 链接/commit/状态见 `src/adapters/feishu/config.ts`；展示状态选项为源机器状态与 `archived/unknown`，Git 状态至少预设 `not_configured`。字段重命名不影响映射，因为映射按 `field_id` 保存；类型不符直接报错，不在发布时改表。
+
+每任务一个目录、每 Markdown 一份同名 Docx；图片嵌入文档，Mermaid 使用原生画板 API 并保留源码，附件保留原字节并覆盖同一对象。已选任务先准备所有文件入口再转换链接；未选中的引用和未验证锚点保留说明并返回 partial。源文件和正式状态不改写。SQLite 增量增加映射与结果；同状态库的 CLI/Web 互斥。字段/正文/附件全部成功才更新 lastSuccessAt。旧 Git 链接与结果分别展示，当前不执行 Git 备份。
+
+当前限制：单文件/图片上传 1 字节至 20 MB；超过 1000 块的单子树、HTML 嵌入、无法确认的文件重命名和锚点报告缺口。对象创建结果未知时先查候选或重放平台幂等请求，不能确定时停止创建。改变应用/Base/Table/根目录会要求明确重新接入，不自动复用旧映射。真实应用权限、附件 `file_token` 覆盖行为及网页/手机阅读仍需在正式目标试点；本地模拟测试不替代该验收。
 
 任务身份为 `(project_id, task_id)`。README 中合法 `task_id` 优先；旧包沿用 docgov 的 `模块名-目录名`，不将 active/archive 纳入 ID。`tasks list` 写入本机映射，显式改名映射保存后可删除该配置项；改标题或正常归档不产生新身份。目录改名与跨模块移动须显式映射，不按标题猜测。
 
@@ -218,4 +248,4 @@ Node.js、浏览器和 Vite 工具分别由 `tsconfig.json`、`web/tsconfig.json
 | 1      | 部分任务解析/身份冲突/选定材料依赖缺口，JSON 仍包含可读任务及具体错误 |
 | 2      | 参数、配置、数据库错误，或命令尚未实现                                |
 
-`sync` 缺少 `--dry-run` 时会明确拒绝。P2～P4 的实施要求见仓库任务中心；本组件不会调用 docgov 生命周期、修改任务状态或安装计划任务。
+`sync` 执行已启用的选定目的地，`--destination feishu` 可独立于 Git 执行；未启用的显式目的地、部分失败或占用返回 1。保存配置、查询和 dry-run 不上传。本组件不会调用 docgov 生命周期、修改任务状态或安装计划任务。

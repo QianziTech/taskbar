@@ -3,6 +3,17 @@ export interface ModuleDefinition {
   description?: string;
 }
 
+/**
+ * 飞书运行身份与凭据引用。凭据值不进入配置文件：本机凭据文件保存 appSecret
+ * 与用户令牌，环境变量存在时优先，便于定时任务复用同一套设置。
+ */
+export interface FeishuIntegrationConfig {
+  identity: 'app' | 'user';
+  appId?: string;
+  tenantDomain?: string;
+  env?: { appId?: string; appSecret?: string };
+}
+
 export interface ProjectConfig {
   id: string;
   root: string;
@@ -12,12 +23,16 @@ export interface ProjectConfig {
   tasks?: string[];
   materials: string[];
   taskIdMappings: Record<string, string>;
+  destinations?: {
+    feishu?: import('./adapters/feishu/config.js').FeishuConfig;
+  };
 }
 
 export interface Config {
   path: string;
   statePath: string;
   projects: ProjectConfig[];
+  integrations?: { feishu?: FeishuIntegrationConfig };
 }
 
 export type {

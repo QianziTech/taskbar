@@ -1,6 +1,6 @@
 import createClient from 'openapi-fetch';
 import type { paths } from './schema';
-import type { Selection, Task } from './types';
+import type { Selection, Task, FeishuConfig } from './types';
 
 const client = createClient<paths>();
 
@@ -42,6 +42,68 @@ export const api = {
     ),
   preview: async (selection: Selection) =>
     value(await client.POST('/api/sync/preview', { body: selection })),
+  sync: async (selection: Selection) =>
+    value(await client.POST('/api/sync', { body: selection })),
+  status: async (selection: Selection = {}) =>
+    value(
+      await client.GET('/api/sync/status', { params: { query: selection } }),
+    ),
+  feishu: async (projectId: string) =>
+    value(
+      await client.GET('/api/integrations/feishu', {
+        params: { query: { projectId } },
+      }),
+    ),
+  configureFeishu: async (projectId: string, config: FeishuConfig) =>
+    value(
+      await client.PUT('/api/integrations/feishu', {
+        body: { projectId, config },
+      }),
+    ),
+  checkFeishu: async (projectId: string) =>
+    value(
+      await client.POST('/api/integrations/feishu/check', {
+        body: { projectId },
+      }),
+    ),
+  settingsFeishu: async () => value(await client.GET('/api/settings/feishu')),
+  saveSettingsFeishu: async (body: {
+    appId?: string;
+    identity?: 'app' | 'user';
+    tenantDomain?: string;
+    appSecret?: string;
+  }) => value(await client.PUT('/api/settings/feishu', { body })),
+  clearSecret: async () =>
+    value(await client.POST('/api/settings/feishu/clear-secret', { body: {} })),
+  feishuLogin: async () =>
+    value(await client.POST('/api/settings/feishu/login', { body: {} })),
+  feishuLoginComplete: async (deviceCode: string) =>
+    value(
+      await client.POST('/api/settings/feishu/login/complete', {
+        body: { deviceCode },
+      }),
+    ),
+  feishuToken: async (accessToken: string) =>
+    value(
+      await client.POST('/api/settings/feishu/token', {
+        body: { accessToken },
+      }),
+    ),
+  feishuLogout: async () =>
+    value(await client.POST('/api/settings/feishu/logout', { body: {} })),
+  inspectDestination: async (body: {
+    base: string;
+    tableId?: string;
+    folder: string;
+  }) => value(await client.POST('/api/integrations/feishu/inspect', { body })),
+  importDestination: async (body: {
+    projectId: string;
+    base: string;
+    tableId?: string;
+    folder: string;
+    enabled?: boolean;
+    createMissingFields?: boolean;
+  }) => value(await client.POST('/api/integrations/feishu/import', { body })),
   material: async (projectId: string, taskId: string, path: string) => {
     const result = await client.GET('/api/material', {
       params: { query: { projectId, taskId, path } },

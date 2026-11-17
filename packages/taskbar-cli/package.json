@@ -13,7 +13,8 @@
   "files": [
     "dist",
     "README.md",
-    "examples/config.json"
+    "examples/config.json",
+    "examples/feishu.json"
   ],
   "scripts": {
     "build": "npm run openapi && vite build --config web/vite.config.ts",

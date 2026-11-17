@@ -9,6 +9,7 @@ import path from 'node:path';
 import { TaskApplication, ApplicationError } from '../application/tasks.js';
 import { message, sourcePath } from '../paths.js';
 import { apiRoute } from './routes.js';
+import { SyncBusyError } from '../application/sync-lock.js';
 
 export function materialType(file: string): { type: string; inline: boolean } {
   const ext = path.extname(file).toLowerCase();
@@ -67,7 +68,7 @@ export async function startWeb(configPath: string, port = 0) {
     );
     void handle(request, response).catch((error: unknown) => {
       const status =
-        error instanceof ApplicationError
+        error instanceof ApplicationError || error instanceof SyncBusyError
           ? error.status
           : (error as NodeJS.ErrnoException).code === 'ENOENT'
             ? 404
@@ -116,7 +117,7 @@ export async function startWeb(configPath: string, port = 0) {
           'Content-Disposition': `${mime.inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(path.basename(result.file)).replaceAll("'", '%27')}`,
         });
         response.end(result.bytes);
-      } else json(response, 200, result);
+      } else json(response, 'accepted' in result ? 202 : 200, result);
       return;
     }
     if (method !== 'GET' && method !== 'HEAD')

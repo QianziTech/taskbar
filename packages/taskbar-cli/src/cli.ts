@@ -1,5 +1,20 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
+import { readFileSync } from 'node:fs';
+import { SyncService, syncStatus } from './application/sync.js';
+import { SyncBusyError } from './application/sync-lock.js';
+import { saveFeishuSettings, checkFeishu } from './application/feishu.js';
+import {
+  apply,
+  completeLogin,
+  inspect,
+  integrationView,
+  logout,
+  saveIntegration,
+  startLogin,
+} from './application/feishu-setup.js';
+import { TaskApplication } from './application/tasks.js';
+import { selectionSchema } from './api/schemas.js';
 import {
   loadConfig,
   registerModule,
@@ -30,7 +45,16 @@ taskbar list [--all | --project <id>] [--modules | --module <目录> | --unclass
 taskbar tasks list [--project <id>] [--task <id>] [--config <file>] [--json]
 taskbar web [--config <file>] [--port <0..65535>] [--open]
 taskbar tui [--project <id>] [--module <目录>] [--state <状态>] [--task <id>] [--config <file>]
-taskbar sync --dry-run [--project <id>] [--task <id>] [--config <file>] [--json]
+taskbar sync [--dry-run] [--destination git|feishu|all] [--project <id>] [--task <id>] [--config <file>] [--json]
+taskbar status [--project <id>] [--task <id>] [--config <file>] [--json]
+taskbar feishu settings [--config <file>] [--json]
+taskbar feishu set --app-id <cli_...> [--identity app|user] [--tenant <域名>] [--secret-stdin] [--config <file>]
+taskbar feishu inspect --base <链接> --folder <链接> [--table <表 ID>] [--config <file>] [--json]
+taskbar feishu import --project <id> --base <链接> --folder <链接> [--table <表 ID>] [--create-missing-fields] [--disable] [--config <file>]
+taskbar feishu login [--device-code <code>] [--config <file>] [--json]
+taskbar feishu logout [--config <file>]
+taskbar feishu configure --project <id> --settings <非密钥 JSON 文件> [--config <file>]
+taskbar feishu check --project <id> [--config <file>]
 
 任务列表和预览支持 --state <机器状态>，unknown 表示待确认。
 默认配置 ~/.taskbar/config.json；项目路径相对于配置文件解析。
@@ -41,7 +65,146 @@ list 在项目内默认按分类列出所属项目任务；项目外先选项目
 --json 或非交互终端不等待选择；--all 与 tasks list 显式汇总全部任务。
 list 读取任务与 tasks list 保存本机身份映射；dry-run 不写数据库、源文件或外部目的地。
 退出码：0 成功读取/预览；1 包冲突、解析或材料缺口；2 参数/配置错误或尚未实现的命令。
-真实备份、飞书写入、restore、status 与定时同步尚未实施。`;
+飞书凭据保存在本机凭据文件，项目只保存目的地；保存配置和预览不上传。
+feishu set 的 Secret 用 --secret-stdin 从标准输入读取，避免留在 shell 历史里。
+feishu inspect/import 直接接受浏览器链接，不需要手抄 Base token 或 field_id。
+Git 备份、restore 与定时同步尚未实施。`;
+
+interface FeishuValues {
+  config?: string | undefined;
+  project?: string | undefined;
+  json?: boolean | undefined;
+  base?: string | undefined;
+  folder?: string | undefined;
+  table?: string | undefined;
+  identity?: string | undefined;
+  tenant?: string | undefined;
+  'device-code'?: string | undefined;
+  'app-id'?: string | undefined;
+  'secret-stdin'?: boolean | undefined;
+  'create-missing-fields'?: boolean | undefined;
+  disable?: boolean | undefined;
+  settings?: string | undefined;
+}
+
+async function readStdin(): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of process.stdin)
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  return Buffer.concat(chunks).toString('utf8').trim();
+}
+
+async function feishuCommand(
+  command: string,
+  sub: string | undefined,
+  values: FeishuValues,
+): Promise<void> {
+  const print = (value: unknown) => console.log(JSON.stringify(value, null, 2));
+  const configPath = () => loadConfig(values.config).path;
+  switch (command) {
+    case 'feishu settings':
+      print(integrationView(configPath()));
+      return;
+    case 'feishu set': {
+      if (
+        values['app-id'] === undefined &&
+        values.identity === undefined &&
+        values.tenant === undefined &&
+        !values['secret-stdin']
+      )
+        throw new Error(
+          '用法：taskbar feishu set --app-id <cli_...> [--identity app|user] [--tenant <域名>] [--secret-stdin]',
+        );
+      if (
+        values.identity !== undefined &&
+        !['app', 'user'].includes(values.identity)
+      )
+        throw new Error('--identity 只能是 app 或 user');
+      const secret = values['secret-stdin'] ? await readStdin() : undefined;
+      const result = saveIntegration(configPath(), {
+        ...(values['app-id'] === undefined ? {} : { appId: values['app-id'] }),
+        ...(values.identity === undefined
+          ? {}
+          : { identity: values.identity as 'app' | 'user' }),
+        ...(values.tenant === undefined ? {} : { tenantDomain: values.tenant }),
+        ...(secret === undefined ? {} : { appSecret: secret }),
+      });
+      print(result);
+      return;
+    }
+    case 'feishu inspect': {
+      if (!values.base || !values.folder)
+        throw new Error(
+          '用法：taskbar feishu inspect --base <多维表格链接> --folder <文件夹链接> [--table <表 ID>]',
+        );
+      print(
+        await inspect(configPath(), {
+          base: values.base,
+          folder: values.folder,
+          ...(values.table === undefined ? {} : { tableId: values.table }),
+        }),
+      );
+      return;
+    }
+    case 'feishu import': {
+      if (!values.project || !values.base || !values.folder)
+        throw new Error(
+          '用法：taskbar feishu import --project <id> --base <多维表格链接> --folder <文件夹链接> [--table <表 ID>] [--create-missing-fields]',
+        );
+      const result = await apply(configPath(), values.project, {
+        base: values.base,
+        folder: values.folder,
+        ...(values.table === undefined ? {} : { tableId: values.table }),
+        enabled: !values.disable,
+        createMissingFields: Boolean(values['create-missing-fields']),
+      });
+      print(result);
+      return;
+    }
+    case 'feishu login': {
+      if (values['device-code']) {
+        print(await completeLogin(configPath(), values['device-code']));
+        return;
+      }
+      const start = await startLogin(configPath());
+      if (values.json) {
+        print(start);
+        return;
+      }
+      console.log(
+        `请在浏览器打开：${start.verificationUrl}\n用户码：${start.userCode}\n完成后运行：taskbar feishu login --device-code ${start.deviceCode}`,
+      );
+      return;
+    }
+    case 'feishu logout':
+      print(logout(configPath()));
+      return;
+    case 'feishu configure': {
+      if (!values.project) throw new Error('请使用 --project 指定项目');
+      if (!values.settings)
+        throw new Error('请使用 --settings 指定非密钥 JSON 文件');
+      print(
+        saveFeishuSettings(
+          configPath(),
+          values.project,
+          JSON.parse(readFileSync(values.settings, 'utf8')) as unknown,
+        ),
+      );
+      return;
+    }
+    case 'feishu check': {
+      if (!values.project) throw new Error('请使用 --project 指定项目');
+      const result = await checkFeishu(configPath(), values.project);
+      print(result);
+      if (result.diagnostic?.ok === false) process.exitCode = 1;
+      return;
+    }
+    default:
+      throw new Error(
+        `不支持的飞书命令: ${sub === undefined ? '(空)' : command}\n${help}`,
+      );
+  }
+}
 
 async function main(): Promise<void> {
   const { values, positionals } = parseArgs({
@@ -57,6 +220,19 @@ async function main(): Promise<void> {
       unclassified: { type: 'boolean', default: false },
       task: { type: 'string' },
       state: { type: 'string' },
+      destination: { type: 'string' },
+      settings: { type: 'string' },
+      base: { type: 'string' },
+      folder: { type: 'string' },
+      table: { type: 'string' },
+      identity: { type: 'string' },
+      tenant: { type: 'string' },
+      'device-code': { type: 'string' },
+      'app-id': { type: 'string' },
+      'secret-stdin': { type: 'boolean', default: false },
+      'create-missing-fields': { type: 'boolean', default: false },
+      disable: { type: 'boolean', default: false },
+      area: { type: 'string' },
       port: { type: 'string' },
       open: { type: 'boolean', default: false },
       json: { type: 'boolean', default: false },
@@ -76,6 +252,64 @@ async function main(): Promise<void> {
     return;
   }
   const command = positionals.join(' ');
+  if (positionals[0] === 'feishu') {
+    await feishuCommand(command, positionals[2], values);
+    return;
+  }
+  if (['sync', 'status'].includes(command)) {
+    if (
+      values.modules ||
+      values.all ||
+      values.name ||
+      values.description ||
+      values['docs-root'] ||
+      values.open ||
+      values.port
+    )
+      throw new Error('此命令含不支持的选项');
+    if (values.module && values.unclassified)
+      throw new Error('module 与 unclassified 不能同时指定');
+    if (command !== 'sync' && values['dry-run'])
+      throw new Error('--dry-run 仅用于 sync');
+    if (values.settings) throw new Error('--settings 仅用于 feishu configure');
+    const config = loadConfig(values.config);
+    const selected = selectionSchema.parse({
+      ...(values.project ? { projectId: values.project } : {}),
+      ...(values.task ? { taskId: values.task } : {}),
+      ...(values.module ? { module: values.module } : {}),
+      ...(values.unclassified ? { unclassified: true } : {}),
+      ...(values.state ? { state: values.state } : {}),
+      ...(values.area ? { area: values.area } : {}),
+      ...(values.destination ? { destination: values.destination } : {}),
+    });
+    const result =
+      command === 'status'
+        ? await syncStatus(config.path, selected)
+        : values['dry-run']
+          ? await new TaskApplication(config.path).preview(selected)
+          : await new SyncService(config.path).start(selected).completion;
+    console.log(JSON.stringify(result, null, 2));
+    if ('ok' in result && !result.ok) process.exitCode = 1;
+    return;
+  }
+  if (
+    values.destination ||
+    values.settings ||
+    values.area ||
+    values.base ||
+    values.folder ||
+    values.table ||
+    values.identity ||
+    values.tenant ||
+    values['device-code'] ||
+    values['app-id'] ||
+    values['secret-stdin'] ||
+    values['create-missing-fields'] ||
+    values.disable
+  )
+    throw new Error(
+      '--destination、--settings、--area、--base、--folder、--table、--identity、--tenant、--device-code、--secret-stdin、--create-missing-fields 和 --disable 只用于相应同步/飞书命令',
+    );
   if (command === 'web') {
     if (
       values.project ||
@@ -268,8 +502,6 @@ async function main(): Promise<void> {
     throw new Error('此命令不支持 --docs-root、--name 或 --description');
   if (values.all && (command !== 'list' || values.project !== undefined))
     throw new Error('--all 仅用于 list，且不能与 --project 同用');
-  if (command === 'sync' && !values['dry-run'])
-    throw new Error('同步执行尚未实施；当前只支持 sync --dry-run');
   if (command !== 'sync' && values['dry-run'])
     throw new Error('tasks list 不支持 --dry-run；只读预览请用 sync --dry-run');
   const config = loadConfig(values.config);
@@ -463,5 +695,5 @@ try {
   if (process.argv.includes('--json'))
     console.log(JSON.stringify({ ok: false, error: message(error) }));
   else console.error(message(error));
-  process.exitCode = 2;
+  process.exitCode = error instanceof SyncBusyError ? 1 : 2;
 }

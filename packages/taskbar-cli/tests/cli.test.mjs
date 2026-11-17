@@ -350,7 +350,7 @@ test('selection is explicit and external paths and junctions are not traversed',
 test('bad selections, unknown options and unimplemented writes return actionable nonzero results', (t) => {
   const f = fixture(t);
   f.task('normal', '# 正常\n> 状态：进行中\n');
-  assert.equal(f.run(['sync']).code, 2);
+  assert.equal(f.run(['sync']).code, 1);
   assert.equal(f.run(['sync', '--dry-run', '--typo']).code, 2);
   assert.equal(f.run(['tasks', 'list', '--project', 'missing']).code, 2);
   assert.equal(f.run(['sync', '--dry-run', '--task', 'missing']).code, 1);

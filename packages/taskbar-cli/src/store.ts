@@ -2,6 +2,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import type { IdentityLookup, Task } from './types.js';
+import type { FeishuTaskState, SyncResult } from './sync-state.js';
 
 export class Store implements IdentityLookup {
   private constructor(private db: DatabaseSync | undefined) {}
@@ -12,6 +13,12 @@ export class Store implements IdentityLookup {
     if (!readOnly) mkdirSync(path.dirname(file), { recursive: true });
     const db = new DatabaseSync(file, { readOnly });
     if (!readOnly) {
+      db.exec(`CREATE TABLE IF NOT EXISTS sync_results (
+        project_id TEXT NOT NULL, task_id TEXT NOT NULL, destination TEXT NOT NULL, data TEXT NOT NULL,
+        PRIMARY KEY(project_id, task_id, destination));
+        CREATE TABLE IF NOT EXISTS feishu_tasks (
+        project_id TEXT NOT NULL, task_id TEXT NOT NULL, data TEXT NOT NULL,
+        PRIMARY KEY(project_id, task_id));`);
       db.exec(`CREATE TABLE IF NOT EXISTS tasks (
       project_id TEXT NOT NULL,
       task_id TEXT NOT NULL,
@@ -84,5 +91,53 @@ export class Store implements IdentityLookup {
 
   close(): void {
     this.db?.close();
+  }
+
+  private hasTable(table: string): boolean {
+    return Boolean(
+      this.db
+        ?.prepare(
+          "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
+        )
+        .get(table),
+    );
+  }
+  feishu(projectId: string, taskId: string): FeishuTaskState | undefined {
+    if (!this.hasTable('feishu_tasks')) return undefined;
+    const row = this.db
+      ?.prepare(
+        'SELECT data FROM feishu_tasks WHERE project_id=? AND task_id=?',
+      )
+      .get(projectId, taskId);
+    return row ? (JSON.parse(String(row.data)) as FeishuTaskState) : undefined;
+  }
+  saveFeishu(projectId: string, taskId: string, state: FeishuTaskState): void {
+    this.db
+      ?.prepare(
+        'INSERT INTO feishu_tasks VALUES(?,?,?) ON CONFLICT(project_id,task_id) DO UPDATE SET data=excluded.data',
+      )
+      .run(projectId, taskId, JSON.stringify(state));
+  }
+  results(projectId?: string, taskId?: string): SyncResult[] {
+    if (!this.hasTable('sync_results')) return [];
+    return (this.db?.prepare('SELECT data FROM sync_results').all() ?? [])
+      .map((row) => JSON.parse(String(row.data)) as SyncResult)
+      .filter(
+        (row) =>
+          (projectId === undefined || row.projectId === projectId) &&
+          (taskId === undefined || row.taskId === taskId),
+      );
+  }
+  saveResult(result: SyncResult): void {
+    this.db
+      ?.prepare(
+        'INSERT INTO sync_results VALUES(?,?,?,?) ON CONFLICT(project_id,task_id,destination) DO UPDATE SET data=excluded.data',
+      )
+      .run(
+        result.projectId,
+        result.taskId,
+        result.destination,
+        JSON.stringify(result),
+      );
   }
 }

@@ -1,13 +1,18 @@
 <script setup lang="ts">
+import { provide, ref } from 'vue';
 import ProjectSidebar from '../components/ProjectSidebar.vue';
 import TaskList from '../components/TaskList.vue';
 import TaskDetail from '../components/TaskDetail.vue';
+import GlobalSettings from '../components/GlobalSettings.vue';
+import ProjectDestinationDialog from '../components/ProjectDestinationDialog.vue';
 import { useTaskBrowser } from '../composables/useTaskBrowser';
+import { openDestinationKey, openSettingsKey } from '../utils/navigation';
 const {
   projects,
   projectId,
   module,
   state,
+  syncState,
   modules,
   overview,
   diagnostics,
@@ -25,6 +30,19 @@ const {
   refresh,
   selectTask,
 } = useTaskBrowser();
+
+// 全局配置在侧栏底部，项目目的地在选中项目后以弹窗打开；
+// 任务详情里的飞书卡片通过 inject 调用同一入口，不再自建表单。
+const view = ref<'tasks' | 'settings'>('tasks');
+const destinationProject = ref('');
+function openSettings() {
+  view.value = 'settings';
+}
+function openDestination(id: string) {
+  destinationProject.value = id;
+}
+provide(openSettingsKey, openSettings);
+provide(openDestinationKey, openDestination);
 </script>
 <template>
   <div class="workspace" :aria-busy="busy">
@@ -37,8 +55,16 @@ const {
       :task-count="overview.length"
       @project-change="refresh(true)"
       @module-change="refresh()"
+      @settings="openSettings"
+      @configure-project="openDestination"
     />
-    <main class="main" :inert="busy">
+    <main v-if="view === 'settings'" class="main">
+      <div class="settings-bar">
+        <button @click="view = 'tasks'">← 返回任务</button>
+      </div>
+      <GlobalSettings @configure-project="openDestination" />
+    </main>
+    <main v-else class="main" :inert="busy">
       <header class="topbar">
         <div>
           <div class="eyebrow">工作区 / {{ projectId || '全部项目' }}</div>
@@ -62,6 +88,7 @@ const {
         <TaskList
           v-model:search="search"
           v-model:state="state"
+          v-model:sync-state="syncState"
           :tasks="visibleTasks"
           :states="states"
           :selected="detail?.task"
@@ -80,6 +107,12 @@ const {
         />
       </div>
     </main>
+    <ProjectDestinationDialog
+      v-if="destinationProject"
+      :project-id="destinationProject"
+      @close="destinationProject = ''"
+      @saved="refresh()"
+    />
     <div v-if="busy" class="loading-overlay" role="status" aria-live="polite">
       <div class="loading-message">
         <span class="spinner" aria-hidden="true"></span>正在加载任务…
@@ -131,6 +164,9 @@ const {
   align-items: center;
   gap: 14px;
   font-size: 12px;
+}
+.settings-bar {
+  padding: 14px 32px 0;
 }
 .workspace {
   display: grid;

@@ -1,6 +1,22 @@
 import { z } from 'zod';
 import { TaskApplication, ApplicationError } from '../application/tasks.js';
 import { endpoints } from '../api/schemas.js';
+import {
+  feishuSettings,
+  saveFeishuSettings,
+  checkFeishu,
+} from '../application/feishu.js';
+import {
+  apply,
+  clearSecret,
+  completeLogin,
+  importToken,
+  inspect,
+  integrationView,
+  logout,
+  saveIntegration,
+  startLogin,
+} from '../application/feishu-setup.js';
 
 function parse<T extends z.ZodType>(schema: T, input: unknown): z.output<T> {
   const result = schema.safeParse(input);
@@ -68,12 +84,70 @@ export async function apiRoute(
         throw new ApplicationError('module 与 unclassified 不能同时指定');
       return app.preview(selected);
     }
-    case 'sync':
-      parse(endpoints.sync.body, await body());
-      throw new ApplicationError('同步执行尚未接入；请先使用同步预览', 501);
+    case 'sync': {
+      const selected = parse(endpoints.sync.body, await body());
+      const operation = app.startSync(selected);
+      void operation.completion.catch((error: unknown) =>
+        console.error(
+          '同步执行失败:',
+          error instanceof Error ? error.message : String(error),
+        ),
+      );
+      return { accepted: true as const };
+    }
     case 'status':
-      parse(endpoints.status.query, query);
-      return app.syncStatus();
+      return app.syncStatus(parse(endpoints.status.query, query));
+    case 'feishuSettings':
+      return feishuSettings(
+        app.configPath,
+        parse(endpoints.feishuSettings.query, query).projectId,
+      );
+    case 'feishuConfigure': {
+      const selected = parse(endpoints.feishuConfigure.body, await body());
+      return saveFeishuSettings(
+        app.configPath,
+        selected.projectId,
+        selected.config,
+      );
+    }
+    case 'feishuCheck':
+      return checkFeishu(
+        app.configPath,
+        parse(endpoints.feishuCheck.body, await body()).projectId,
+      );
+    case 'feishuInspect':
+      return inspect(
+        app.configPath,
+        parse(endpoints.feishuInspect.body, await body()),
+      );
+    case 'feishuImport': {
+      const selected = parse(endpoints.feishuImport.body, await body());
+      const { projectId, ...input } = selected;
+      return apply(app.configPath, projectId, input);
+    }
+    case 'feishuIntegration':
+      return integrationView(app.configPath);
+    case 'feishuIntegrationSave':
+      return saveIntegration(
+        app.configPath,
+        parse(endpoints.feishuIntegrationSave.body, await body()),
+      );
+    case 'feishuClearSecret':
+      return clearSecret(app.configPath);
+    case 'feishuLogin':
+      return startLogin(app.configPath);
+    case 'feishuLoginComplete':
+      return completeLogin(
+        app.configPath,
+        parse(endpoints.feishuLoginComplete.body, await body()).deviceCode,
+      );
+    case 'feishuToken':
+      return importToken(
+        app.configPath,
+        parse(endpoints.feishuToken.body, await body()).accessToken,
+      );
+    case 'feishuLogout':
+      return logout(app.configPath);
     default:
       throw new ApplicationError('接口或请求方法不存在', 404);
   }

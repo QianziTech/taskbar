@@ -128,7 +128,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** 同步执行（尚未接入，返回 501） */
+    /** 启动选定任务同步；202 已接受，409 状态库正在使用 */
     post: operations['sync'];
     delete?: never;
     options?: never;
@@ -143,10 +143,182 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** 同步能力与最近结果（当前未接入） */
+    /** 同步能力与持久化结果；最近成功不代表源始终一致 */
     get: operations['status'];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/integrations/feishu': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** 非密钥飞书配置及凭据是否存在，不联网 */
+    get: operations['feishuSettings'];
+    /** 保存非密钥飞书配置，不上传 */
+    put: operations['feishuConfigure'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/integrations/feishu/check': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** 显式检查鉴权、字段和目录读取，不写远端 */
+    post: operations['feishuCheck'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/integrations/feishu/inspect': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** 解析链接并读取表、字段与文件夹，不写远端也不保存 */
+    post: operations['feishuInspect'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/integrations/feishu/import': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** 按链接导入项目目的地并自动映射字段；缺字段需显式确认创建 */
+    post: operations['feishuImport'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/settings/feishu': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** 全局飞书接入设置、凭据状态、各项目目的地与权限指南 */
+    get: operations['feishuIntegration'];
+    /** 保存 App ID、身份、租户域名与 App Secret（本机凭据文件） */
+    put: operations['feishuIntegrationSave'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/settings/feishu/clear-secret': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** 删除本机保存的 App Secret，不改其他配置 */
+    post: operations['feishuClearSecret'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/settings/feishu/login': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** 发起设备码授权，返回用户需要打开的授权地址 */
+    post: operations['feishuLogin'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/settings/feishu/login/complete': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** 等待用户完成授权并保存用户令牌 */
+    post: operations['feishuLoginComplete'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/settings/feishu/token': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** 备用入口：粘贴用户访问令牌并读取身份 */
+    post: operations['feishuToken'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/settings/feishu/logout': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** 清除本机保存的用户令牌，不影响远端授权 */
+    post: operations['feishuLogout'];
     delete?: never;
     options?: never;
     head?: never;
@@ -168,6 +340,7 @@ export interface components {
       /** @enum {string} */
       destination?: 'git' | 'feishu' | 'all';
     };
+    EmptyQuery: Record<string, never>;
     ProjectQuery: {
       projectId: string;
     };
@@ -325,6 +498,229 @@ export interface components {
       available: boolean;
       destinations: components['schemas']['DestinationResult'][];
       message: string;
+      results: {
+        /** @enum {string} */
+        destination: 'git' | 'feishu';
+        /** @enum {string} */
+        status:
+          | 'not_configured'
+          | 'pending'
+          | 'running'
+          | 'success'
+          | 'partial'
+          | 'failed'
+          | 'source_missing'
+          | 'pending_commit'
+          | 'pending_push'
+          | 'outdated';
+        lastSuccessAt: string | null;
+        version: string | null;
+        url: string | null;
+        message: string;
+        projectId: string;
+        taskId: string;
+        lastAttemptAt: string;
+        parts: {
+          fields: string;
+          body: string;
+          attachments: string;
+        };
+        files: {
+          path: string;
+          status: string;
+          url: string | null;
+          message: string;
+        }[];
+      }[];
+    };
+    FeishuConfig: {
+      /** @default false */
+      enabled: boolean;
+      appToken: string;
+      tableId: string;
+      folderToken: string;
+      documentUrlBase: string;
+      identity?: {
+        /** @enum {string} */
+        type: 'app' | 'user';
+        appIdEnv?: string;
+        appSecretEnv?: string;
+      };
+      fieldIds: {
+        project_id: string;
+        task_id: string;
+        title: string;
+        module: string;
+        classification?: string;
+        state: string;
+        display_state?: string;
+        priority: string;
+        next_step: string;
+        folder_url: string;
+        document_url: string;
+        backup_url?: string;
+        backup_commit?: string;
+        backup_status?: string;
+        fields_status: string;
+        body_status: string;
+        attachments_status: string;
+        last_sync_at: string;
+        sync_message: string;
+      };
+    };
+    FeishuSettings: {
+      projectId: string;
+      config: components['schemas']['FeishuConfig'] | null;
+      destination: components['schemas']['FeishuDestination'];
+      identity: components['schemas']['FeishuIdentity'];
+      diagnostic: {
+        ok: boolean;
+        message: string;
+        checkedAt: string;
+      } | null;
+    };
+    FeishuUpdate: {
+      projectId: string;
+      config: components['schemas']['FeishuConfig'];
+    };
+    FeishuIdentity: {
+      /** @enum {string} */
+      kind: 'app' | 'user';
+      appIdPresent: boolean;
+      appSecretPresent: boolean;
+      /** @enum {string} */
+      secretSource: 'env' | 'file' | 'missing';
+      user: {
+        openId: string;
+        name?: string;
+        expiresAt: number;
+        refreshExpiresAt: number;
+        scope: string;
+      } | null;
+    };
+    FeishuDestination: {
+      id: string;
+      name: string;
+      enabled: boolean;
+      appToken: string | null;
+      tableId: string | null;
+      folderToken: string | null;
+      documentUrlBase: string | null;
+      baseUrl: string | null;
+      folderUrl: string | null;
+      mappedFields: number;
+    };
+    FeishuIntegration: {
+      appId: string;
+      /** @enum {string} */
+      identity: 'app' | 'user';
+      tenantDomain: string;
+      env: {
+        appId: string;
+        appSecret: string;
+      };
+      credentials: components['schemas']['FeishuIdentity'];
+      scope: string;
+      configPath: string;
+      credentialsPath: string;
+      projects: components['schemas']['FeishuDestination'][];
+      guide: {
+        id: string;
+        title: string;
+        /** @enum {string} */
+        status: 'done' | 'todo' | 'unknown';
+        detail: string;
+      }[];
+    };
+    FeishuIntegrationUpdate: {
+      appId?: string;
+      /** @enum {string} */
+      identity?: 'app' | 'user';
+      tenantDomain?: string;
+      env?: {
+        appId?: string;
+        appSecret?: string;
+      };
+      appSecret?: string;
+    };
+    FeishuLogin: {
+      deviceCode: string;
+      userCode: string;
+      verificationUrl: string;
+      expiresAt: number;
+      interval: number;
+    };
+    FeishuLoginComplete: {
+      deviceCode: string;
+    };
+    FeishuToken: {
+      accessToken: string;
+    };
+    FeishuDestinationInput: {
+      base: string;
+      tableId?: string;
+      folder: string;
+    };
+    FeishuImport: {
+      base: string;
+      tableId?: string;
+      folder: string;
+      projectId: string;
+      enabled?: boolean;
+      createMissingFields?: boolean;
+    };
+    FeishuInspection: {
+      base: {
+        token: string;
+        name: string;
+        url: string | null;
+      };
+      tables: {
+        id: string;
+        name: string;
+      }[];
+      table: {
+        id: string;
+        name: string;
+      } | null;
+      fields: {
+        id: string;
+        name: string;
+        type: number;
+        key: string | null;
+      }[];
+      mapping: {
+        fieldIds: {
+          [key: string]: string;
+        };
+        missing: string[];
+        mismatched: {
+          key: string;
+          fieldId: string;
+          expected: number;
+          actual: number;
+        }[];
+        unused: {
+          id: string;
+          name: string;
+        }[];
+      };
+      folder: {
+        token: string;
+        name: string;
+        url: string | null;
+      };
+      documentUrlBase: string;
+      issues: string[];
+    };
+    FeishuApply: {
+      inspection: components['schemas']['FeishuInspection'];
+      settings: components['schemas']['FeishuDestination'];
+      created: string[];
+    };
+    SyncAccepted: {
+      /** @constant */
+      accepted: true;
     };
     Error: {
       /** @constant */
@@ -622,7 +1018,7 @@ export interface operations {
     };
     requestBody: {
       content: {
-        'application/json': components['schemas']['Selection'];
+        'application/json': components['schemas']['PriorityUpdate'];
       };
     };
     responses: {
@@ -834,6 +1230,15 @@ export interface operations {
       };
     };
     responses: {
+      /** @description 查询结果；ok 为 false 时查看逐项诊断，不代表 HTTP 调用失败 */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SyncAccepted'];
+        };
+      };
       /** @description 400 请求失败，error 提供原因 */
       400: {
         headers: {
@@ -879,8 +1284,72 @@ export interface operations {
           'application/json': components['schemas']['Error'];
         };
       };
-      /** @description 执行功能尚未接入 */
-      501: {
+    };
+  };
+  status: {
+    parameters: {
+      query?: {
+        projectId?: string;
+        module?: string;
+        unclassified?: boolean;
+        state?: string;
+        area?: 'active' | 'archive';
+        taskId?: string;
+        destination?: 'git' | 'feishu' | 'all';
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description 查询结果；ok 为 false 时查看逐项诊断，不代表 HTTP 调用失败 */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SyncStatus'];
+        };
+      };
+      /** @description 400 请求失败，error 提供原因 */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 403 请求失败，error 提供原因 */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 404 请求失败，error 提供原因 */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 409 请求失败，error 提供原因 */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 500 请求失败，error 提供原因 */
+      500: {
         headers: {
           [name: string]: unknown;
         };
@@ -890,7 +1359,350 @@ export interface operations {
       };
     };
   };
-  status: {
+  feishuSettings: {
+    parameters: {
+      query: {
+        projectId: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description 查询结果；ok 为 false 时查看逐项诊断，不代表 HTTP 调用失败 */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FeishuSettings'];
+        };
+      };
+      /** @description 400 请求失败，error 提供原因 */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 403 请求失败，error 提供原因 */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 404 请求失败，error 提供原因 */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 409 请求失败，error 提供原因 */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 500 请求失败，error 提供原因 */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+    };
+  };
+  feishuConfigure: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FeishuUpdate'];
+      };
+    };
+    responses: {
+      /** @description 查询结果；ok 为 false 时查看逐项诊断，不代表 HTTP 调用失败 */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FeishuSettings'];
+        };
+      };
+      /** @description 400 请求失败，error 提供原因 */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 403 请求失败，error 提供原因 */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 404 请求失败，error 提供原因 */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 409 请求失败，error 提供原因 */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 500 请求失败，error 提供原因 */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+    };
+  };
+  feishuCheck: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ProjectQuery'];
+      };
+    };
+    responses: {
+      /** @description 查询结果；ok 为 false 时查看逐项诊断，不代表 HTTP 调用失败 */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FeishuSettings'];
+        };
+      };
+      /** @description 400 请求失败，error 提供原因 */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 403 请求失败，error 提供原因 */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 404 请求失败，error 提供原因 */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 409 请求失败，error 提供原因 */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 500 请求失败，error 提供原因 */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+    };
+  };
+  feishuInspect: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FeishuDestinationInput'];
+      };
+    };
+    responses: {
+      /** @description 查询结果；ok 为 false 时查看逐项诊断，不代表 HTTP 调用失败 */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FeishuInspection'];
+        };
+      };
+      /** @description 400 请求失败，error 提供原因 */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 403 请求失败，error 提供原因 */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 404 请求失败，error 提供原因 */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 409 请求失败，error 提供原因 */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 500 请求失败，error 提供原因 */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+    };
+  };
+  feishuImport: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FeishuImport'];
+      };
+    };
+    responses: {
+      /** @description 查询结果；ok 为 false 时查看逐项诊断，不代表 HTTP 调用失败 */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FeishuApply'];
+        };
+      };
+      /** @description 400 请求失败，error 提供原因 */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 403 请求失败，error 提供原因 */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 404 请求失败，error 提供原因 */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 409 请求失败，error 提供原因 */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 500 请求失败，error 提供原因 */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+    };
+  };
+  feishuIntegration: {
     parameters: {
       query?: never;
       header?: never;
@@ -905,7 +1717,421 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          'application/json': components['schemas']['SyncStatus'];
+          'application/json': components['schemas']['FeishuIntegration'];
+        };
+      };
+      /** @description 400 请求失败，error 提供原因 */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 403 请求失败，error 提供原因 */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 404 请求失败，error 提供原因 */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 409 请求失败，error 提供原因 */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 500 请求失败，error 提供原因 */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+    };
+  };
+  feishuIntegrationSave: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FeishuIntegrationUpdate'];
+      };
+    };
+    responses: {
+      /** @description 查询结果；ok 为 false 时查看逐项诊断，不代表 HTTP 调用失败 */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FeishuIntegration'];
+        };
+      };
+      /** @description 400 请求失败，error 提供原因 */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 403 请求失败，error 提供原因 */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 404 请求失败，error 提供原因 */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 409 请求失败，error 提供原因 */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 500 请求失败，error 提供原因 */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+    };
+  };
+  feishuClearSecret: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['EmptyQuery'];
+      };
+    };
+    responses: {
+      /** @description 查询结果；ok 为 false 时查看逐项诊断，不代表 HTTP 调用失败 */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FeishuIntegration'];
+        };
+      };
+      /** @description 400 请求失败，error 提供原因 */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 403 请求失败，error 提供原因 */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 404 请求失败，error 提供原因 */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 409 请求失败，error 提供原因 */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 500 请求失败，error 提供原因 */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+    };
+  };
+  feishuLogin: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['EmptyQuery'];
+      };
+    };
+    responses: {
+      /** @description 查询结果；ok 为 false 时查看逐项诊断，不代表 HTTP 调用失败 */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FeishuLogin'];
+        };
+      };
+      /** @description 400 请求失败，error 提供原因 */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 403 请求失败，error 提供原因 */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 404 请求失败，error 提供原因 */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 409 请求失败，error 提供原因 */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 500 请求失败，error 提供原因 */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+    };
+  };
+  feishuLoginComplete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FeishuLoginComplete'];
+      };
+    };
+    responses: {
+      /** @description 查询结果；ok 为 false 时查看逐项诊断，不代表 HTTP 调用失败 */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FeishuIntegration'];
+        };
+      };
+      /** @description 400 请求失败，error 提供原因 */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 403 请求失败，error 提供原因 */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 404 请求失败，error 提供原因 */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 409 请求失败，error 提供原因 */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 500 请求失败，error 提供原因 */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+    };
+  };
+  feishuToken: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FeishuToken'];
+      };
+    };
+    responses: {
+      /** @description 查询结果；ok 为 false 时查看逐项诊断，不代表 HTTP 调用失败 */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FeishuIntegration'];
+        };
+      };
+      /** @description 400 请求失败，error 提供原因 */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 403 请求失败，error 提供原因 */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 404 请求失败，error 提供原因 */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 409 请求失败，error 提供原因 */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 500 请求失败，error 提供原因 */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+    };
+  };
+  feishuLogout: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['EmptyQuery'];
+      };
+    };
+    responses: {
+      /** @description 查询结果；ok 为 false 时查看逐项诊断，不代表 HTTP 调用失败 */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FeishuIntegration'];
         };
       };
       /** @description 400 请求失败，error 提供原因 */

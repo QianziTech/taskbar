@@ -1,0 +1,376 @@
+import path from 'node:path';
+import { Store } from '../../store.js';
+import type { ProjectConfig, Task, Materials } from '../../types.js';
+import type {
+  SyncResult,
+  FeishuTaskState,
+  RemoteMaterial,
+} from '../../sync-state.js';
+import { FeishuClient, FeishuError, type Json } from './client.js';
+import { Records } from './records.js';
+import { Drive } from './drive.js';
+import { Documents } from './documents.js';
+import type { FieldName } from './config.js';
+
+function link(value: Json): string | undefined {
+  return value &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    typeof value.link === 'string'
+    ? value.link
+    : undefined;
+}
+export function target(client: FeishuClient): string {
+  const c = client.config;
+  return JSON.stringify([
+    c.appToken,
+    c.tableId,
+    c.folderToken,
+    client.appId,
+    c.documentUrlBase,
+  ]);
+}
+export class FeishuPublisher {
+  readonly records: Records;
+  private prepared = new Map<string, () => Promise<SyncResult>>();
+  private links = new Map<string, string>();
+  private sharedMaterials = new Map<string, RemoteMaterial>();
+  private documents: Documents;
+  constructor(
+    private client: FeishuClient,
+    private store: Store,
+  ) {
+    this.records = new Records(client);
+    this.documents = new Documents(client);
+  }
+  async initialize() {
+    await this.records.schema();
+  }
+  async publish(
+    project: ProjectConfig,
+    task: Task,
+    materials: Materials,
+    prepareOnly = false,
+  ): Promise<SyncResult> {
+    const cacheKey = JSON.stringify([project.id, task.taskId]);
+    const preparedRun = this.prepared.get(cacheKey);
+    if (preparedRun) {
+      this.prepared.delete(cacheKey);
+      return preparedRun();
+    }
+    const previous = this.store
+      .results(project.id, task.taskId)
+      .find((result) => result.destination === 'feishu');
+    const result: SyncResult = {
+      projectId: project.id,
+      taskId: task.taskId,
+      destination: 'feishu',
+      status: 'running',
+      lastAttemptAt: new Date().toISOString(),
+      lastSuccessAt: previous?.lastSuccessAt ?? null,
+      version: null,
+      url: previous?.url ?? null,
+      message: '',
+      parts: { fields: 'pending', body: 'pending', attachments: 'pending' },
+      files: [],
+    };
+    this.store.saveResult(result);
+    let state = this.store.feishu(project.id, task.taskId);
+    const identityTarget = target(this.client);
+    if (state && state.target !== identityTarget) {
+      result.status = 'failed';
+      result.message =
+        '目的地或应用身份已改变，请明确重新接入；旧映射和入口已保留';
+      this.store.saveResult(result);
+      return result;
+    }
+    state ??= { target: identityTarget, materials: {}, creating: [] };
+    const current: FeishuTaskState = state;
+    const save = () => this.store.saveFeishu(project.id, task.taskId, current);
+    const drive = new Drive(this.client, current, save);
+    const issues: string[] = [];
+    const attachmentIssues = materials.unresolved.map(
+      (issue) => `${issue.path}: ${issue.reason}`,
+    );
+    let writingFields = true;
+    const fields: Partial<Record<FieldName, Json>> = {
+      title: task.title,
+      module: task.module,
+      classification: task.classification,
+      state: task.state ?? '待确认',
+      display_state:
+        task.area === 'archive' ? 'archived' : (task.state ?? 'unknown'),
+      priority: task.priority
+        ? { P0: '紧急', P1: '高', P2: '普通', P3: '低' }[task.priority]
+        : null,
+      next_step: task.nextStep,
+    };
+    try {
+      if (task.conflicts.length)
+        throw new FeishuError('任务身份冲突，停止发布');
+      const record = await this.records.ensure(
+        project.id,
+        task.taskId,
+        fields,
+        current,
+        save,
+      );
+      await this.records.update(record, fields);
+      result.parts.fields = 'success';
+      writingFields = false;
+      const folder = await drive.taskFolder(
+        task.relativeDirectory,
+        link(this.records.logical(record, 'folder_url')),
+      );
+      const links = this.links;
+      const prepared: {
+        file: string;
+        key: string;
+        material: RemoteMaterial;
+        identity: string;
+      }[] = [];
+      const selectedKeys = new Set(
+        materials.files.map((file) =>
+          file.startsWith(`${task.relativeDirectory}/`)
+            ? `task/${file.slice(task.relativeDirectory.length + 1)}`
+            : `project/${file}`,
+        ),
+      );
+      const missingPrevious = Object.keys(current.materials).filter(
+        (key) => key.startsWith('task/') && !selectedKeys.has(key),
+      );
+      // Keep paths within the task relative to its identity so archive/rename reuses objects.
+      for (const file of [...materials.files].sort(
+        (a, b) =>
+          Number(b === task.readme) - Number(a === task.readme) ||
+          a.localeCompare(b),
+      )) {
+        const inside = file.startsWith(`${task.relativeDirectory}/`);
+        const relative = inside
+          ? file.slice(task.relativeDirectory.length + 1)
+          : file;
+        const key = inside ? `task/${relative}` : `project/${file}`;
+        const identity = `TaskBar ${JSON.stringify({ project_id: project.id, ...(inside ? { task_id: task.taskId } : {}), path: key })}`;
+        try {
+          const parent = await drive.directories(
+            inside ? folder.token : this.client.config.folderToken,
+            path.posix.dirname(relative),
+          );
+          let material =
+            (!inside ? this.sharedMaterials.get(key) : undefined) ??
+            current.materials[key];
+          const markdown = /\.md$/i.test(file);
+          if (!material) {
+            if (inside && missingPrevious.length)
+              throw new FeishuError(
+                `发现原文件缺失（${missingPrevious.join(', ')}）及新路径，文件重命名关联待确认`,
+              );
+            if (markdown) {
+              const doc = await drive.document(
+                parent,
+                path.posix.basename(file),
+                key,
+              );
+              material = {
+                ...doc,
+                parent,
+                kind: 'docx',
+                blocks: [],
+                pendingBlocks: [],
+                status: 'pending',
+                message: '',
+              };
+              if (doc.existing) {
+                await this.documents.recover(material, identity);
+                if (
+                  !material.blocks.length &&
+                  !current.creating.includes(`doc:${key}`)
+                )
+                  throw new FeishuError('同名空文档缺少身份标记，不能认领');
+              }
+              current.materials[key] = material;
+              save();
+              drive.confirmed(`doc:${key}`);
+            } else {
+              const existing = await drive.candidate(
+                parent,
+                path.posix.basename(file),
+                'file',
+              );
+              if (existing) drive.confirmed(`file:${key}`);
+              const created = await drive.create(
+                `file:${key}`,
+                async () =>
+                  await drive.upload(
+                    project.root,
+                    file,
+                    parent,
+                    existing ? String(existing.token) : undefined,
+                  ),
+              );
+              material = {
+                token: String(created.token),
+                url: String(created.url),
+                parent,
+                kind: 'file',
+                blocks: [],
+                pendingBlocks: [],
+                status: 'success',
+                message: '',
+              };
+              current.materials[key] = material;
+              save();
+              drive.confirmed(`file:${key}`);
+            }
+          } else if (!markdown) {
+            const uploaded = await drive.upload(
+              project.root,
+              file,
+              parent,
+              material.token,
+            );
+            material.url = uploaded.url;
+            material.status = 'success';
+            material.message = '';
+            save();
+          }
+          if (!inside) {
+            this.sharedMaterials.set(key, material);
+            current.materials[key] = material;
+            save();
+          }
+          links.set(file, material.url);
+          prepared.push({ file, key, material, identity });
+          if (file === task.readme) result.url = material.url;
+        } catch (error) {
+          const message = this.client.redact(
+            error instanceof Error ? error.message : String(error),
+          );
+          (/\.md$/i.test(file) ? issues : attachmentIssues).push(
+            `${file}: ${message}`,
+          );
+          result.files.push({
+            path: file,
+            status: 'failed',
+            url: null,
+            message,
+          });
+        }
+      }
+      const finish = async (): Promise<SyncResult> => {
+        try {
+          // Links to other selected tasks use confirmed mappings only; never enlarge material scope.
+          for (const item of prepared) {
+            if (item.material.kind === 'file') {
+              result.files.push({
+                path: item.file,
+                status: 'success',
+                url: item.material.url,
+                message: '',
+              });
+              continue;
+            }
+            try {
+              const published = await this.documents.publish({
+                root: project.root,
+                file: item.file,
+                identity: item.identity,
+                material: item.material,
+                links,
+                selected: new Set(materials.files),
+                save,
+              });
+              issues.push(...published.issues);
+              attachmentIssues.push(...published.attachmentIssues);
+              item.material.status =
+                published.issues.length || published.attachmentIssues.length
+                  ? 'partial'
+                  : 'success';
+              item.material.message = [
+                ...published.issues,
+                ...published.attachmentIssues,
+              ].join('; ');
+            } catch (error) {
+              item.material.status = 'failed';
+              item.material.message = this.client.redact(
+                error instanceof Error ? error.message : String(error),
+              );
+              issues.push(`${item.file}: ${item.material.message}`);
+            }
+            save();
+            result.files.push({
+              path: item.file,
+              status: item.material.status,
+              url: item.material.url,
+              message: item.material.message,
+            });
+          }
+          result.parts.body = issues.length ? 'partial' : 'success';
+          result.parts.attachments = attachmentIssues.length
+            ? 'partial'
+            : 'success';
+          const successful = !issues.length && !attachmentIssues.length;
+          const finished = new Date().toISOString();
+          const backup = this.store
+            .results(project.id, task.taskId)
+            .find((item) => item.destination === 'git');
+          result.message =
+            [...issues, ...attachmentIssues].join('; ') ||
+            '字段、正文、图表和必要附件已发布；查看者权限仍需实际验收';
+          writingFields = true;
+          await this.records.update(record, {
+            ...fields,
+            folder_url: { text: '任务文件夹', link: folder.url },
+            document_url: result.url
+              ? { text: 'README', link: result.url }
+              : null,
+            backup_url: backup?.url
+              ? { text: 'Git 备份', link: backup.url }
+              : null,
+            backup_commit: backup?.version ?? null,
+            backup_status: backup?.status ?? 'not_configured',
+            fields_status: 'success',
+            body_status: result.parts.body,
+            attachments_status: result.parts.attachments,
+            last_sync_at: successful
+              ? Date.parse(finished)
+              : previous?.lastSuccessAt
+                ? Date.parse(previous.lastSuccessAt)
+                : null,
+            sync_message: result.message,
+          });
+          result.status = successful ? 'success' : 'partial';
+          if (successful) result.lastSuccessAt = finished;
+        } catch (error) {
+          result.status = Object.values(result.parts).includes('success')
+            ? 'partial'
+            : 'failed';
+          if (writingFields) result.parts.fields = 'failed';
+          result.message = this.client.redact(
+            error instanceof Error ? error.message : String(error),
+          );
+        }
+        save();
+        this.store.saveResult(result);
+        return result;
+      };
+      if (prepareOnly) {
+        this.prepared.set(cacheKey, finish);
+        return result;
+      }
+      return finish();
+    } catch (error) {
+      result.status = Object.values(result.parts).includes('success')
+        ? 'partial'
+        : 'failed';
+      if (writingFields) result.parts.fields = 'failed';
+      result.message = this.client.redact(
+        error instanceof Error ? error.message : String(error),
+      );
+    }
+    save();
+    this.store.saveResult(result);
+    if (prepareOnly) this.prepared.set(cacheKey, () => Promise.resolve(result));
+    return result;
+  }
+}

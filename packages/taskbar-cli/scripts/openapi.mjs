@@ -48,9 +48,16 @@ for (const [name, endpoint] of Object.entries(endpoints)) {
     );
   }
   if (endpoint.body)
-    operation.requestBody = { required: true, content: json('Selection') };
+    operation.requestBody = {
+      required: true,
+      content: json(
+        Object.entries(schemas).find(
+          ([, schema]) => schema === endpoint.body,
+        )[0],
+      ),
+    };
   if (endpoint.response)
-    operation.responses[200] = {
+    operation.responses[endpoint.status ?? 200] = {
       description: '查询结果；ok 为 false 时查看逐项诊断，不代表 HTTP 调用失败',
       content: json(endpoint.response),
     };
@@ -69,7 +76,10 @@ for (const [name, endpoint] of Object.entries(endpoints)) {
       description: '执行功能尚未接入',
       content: json('Error'),
     };
-  paths[endpoint.path] = { [endpoint.method]: operation };
+  paths[endpoint.path] = {
+    ...paths[endpoint.path],
+    [endpoint.method]: operation,
+  };
 }
 const document = {
   openapi: '3.1.0',

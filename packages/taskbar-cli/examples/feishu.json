@@ -1,0 +1,23 @@
+{
+  "enabled": false,
+  "appToken": "replace_base_token",
+  "tableId": "replace_table_id",
+  "folderToken": "replace_app_created_folder_token",
+  "documentUrlBase": "https://your-tenant.feishu.cn/docx/",
+  "fieldIds": {
+    "project_id": "fld_project",
+    "task_id": "fld_task",
+    "title": "fld_title",
+    "module": "fld_module",
+    "state": "fld_state",
+    "priority": "fld_priority",
+    "next_step": "fld_next_step",
+    "folder_url": "fld_folder",
+    "document_url": "fld_document",
+    "fields_status": "fld_fields_status",
+    "body_status": "fld_body_status",
+    "attachments_status": "fld_attachments_status",
+    "last_sync_at": "fld_last_sync_at",
+    "sync_message": "fld_sync_message"
+  }
+}
