@@ -4,9 +4,9 @@
 
 当前已进入首期实施。[任务中心](docs/README.md) 汇总 6 个正式任务包、依赖和下一步。项目初始化及 P1 本地只读接入已有实现与验证；当前开发源码已支持本地 Web/TUI 查看，后续推进 **本地任务包 → Git 原件备份 + 飞书阅读副本**。
 
-2026-11-10 已确认任务包接入成功，后续按需优化。下一步沿用 [TB-BACKUP-001](docs/同步备份/active/2026-11-08-原件备份与取回/README.md) 与 [TB-BOARD-001](docs/飞书看板/active/2026-11-08-飞书单向任务看板/README.md)，已展开资料仓库、共用同步执行及飞书字段/正文/附件的机制预调研和实施计划；同步代码和真实资源接入尚未实施。
+2026-11-10 已确认任务包接入成功，后续按需优化。下一步沿用 [TB-BACKUP-001](docs/同步备份/active/2026-11-08-原件备份与取回/README.md) 与 [TB-BOARD-001](docs/飞书看板/active/2026-11-08-飞书单向任务看板/README.md)，已展开资料仓库、共用同步执行及飞书字段/正文/附件的机制预调研和实施计划；开发分支已实施共用手动同步、飞书应用身份适配与 CLI/Web 联动；2026-11-17 已实施飞书接入配置中心（全局凭据、侧栏全局配置页与项目目的地弹窗、链接导入目的地与字段自动映射、设备码授权，见[接入配置指南](docs/飞书看板/SOP/飞书接入配置指南.md)）；Git 备份和正式资源接入仍待实施/验收。
 
-[本地看板与同步架构结论](docs/任务包接入/active/2026-11-08-本地看板与同步架构收敛/README.md)采用三端职责分离：Web 页面独立组织，HTTP 服务内置于 CLI 包，CLI 和服务端共享业务层。`taskbar web` 按需启动并只监听 `127.0.0.1`，页面静态资源随 CLI 分发；普通命令和定时同步不依赖 Web 服务。Git 与飞书是独立接收目的地，分别记录范围、版本与结果。本地查询与预览已实现；Git/飞书执行及结果联动仍待对应任务实施。
+[本地看板与同步架构结论](docs/任务包接入/active/2026-11-08-本地看板与同步架构收敛/README.md)采用三端职责分离：Web 页面独立组织，HTTP 服务内置于 CLI 包，CLI 和服务端共享业务层。`taskbar web` 按需启动并只监听 `127.0.0.1`，页面静态资源随 CLI 分发；普通命令和定时同步不依赖 Web 服务。Git 与飞书是独立接收目的地，分别记录范围、版本与结果。本地查询与预览已实现；飞书执行及结果联动已在源码接通；Git 执行待对应任务实施。
 
 CLI 位于 [packages/taskbar-cli](packages/taskbar-cli/README.md)，采用 Node.js >=24.9.0 + TypeScript strict、Prettier 和 ESLint；运行时为编译后的 JavaScript，SQLite 使用 Node.js 内置实现。当前 0.6.0 支持 `init` 当前目录登记、`modules set` 分类登记和目录感知的 `list`：项目内直接按分类列任务，项目外先选项目再选模块；`--all` 显式汇总任务，`--modules`、`--module` 和 `--unclassified` 提供分类入口及筛选。保留 `tasks list` 和 `sync --dry-run` 的汇总范围，发现任务、保存本机身份映射、展示字段和材料缺口。0.4.0 新增 `web` / `tui`、`--state` 状态筛选、OpenAPI/Swagger 和材料诊断区分，通过本地 tarball 安装试用。正式 npm 名称尚未确定，开发包 `taskbar-cli-local` 设为 private，通过本地 tarball 更新本机安装，未发布 npm。
 
@@ -33,7 +33,7 @@ CLI 位于 [packages/taskbar-cli](packages/taskbar-cli/README.md)，采用 Node.
 | 位置 | 职责 | 安装或启用方式与状态 |
 | --- | --- | --- |
 | 根目录 | 共享开发工具、Git hook、workspace 登记和批量命令 | 仅用于源码开发，`private: true`，不发布产品包 |
-| `packages/taskbar-cli/` | 本地读取、CLI/TUI、内置回环 HTTP 服务/页面及同步适配 | 已有本地 CLI、Web 和 TUI，Web 可编辑优先级；实际同步待实施；npm 名称未定 |
+| `packages/taskbar-cli/` | 本地读取、CLI/TUI、内置回环 HTTP 服务/页面及同步适配 | 已有本地 CLI、Web 和 TUI，Web 可编辑优先级；已接入飞书手动同步及结果查询，真实资源验收待进行；npm 名称未定 |
 | `packages/taskbar-hub/` | 集中协调、查询 API 和渠道入口 | 规划，可独立部署；尚未创建 |
 | `packages/taskbar-host/` | 设备接入、Runtime 适配与执行交接 | 规划，可按设备安装；尚未创建 |
 | `plugins/taskbar/` | 任务包和后续同步 skill | 独立按需启用；不作为 CLI 的运行前提 |
@@ -79,9 +79,10 @@ CLI 的独立打包方式为 `npm pack --workspace packages/taskbar-cli`；包�
 ```powershell
 pwsh -File scripts/set-documentation-skill.ps1 -Harness codex
 pwsh -File scripts/set-documentation-skill.ps1 -Harness claude-code
+pwsh -File scripts/set-documentation-skill.ps1 -Harness workbuddy
 ```
 
-按所用 Agent 选择一条即可。脚本在 Windows 上创建目录 Junction，在其他系统创建符号链接；重复执行保留现有正确链接，遇到普通目录或其他目标会报错。链接位于 `.agents/skills/` 或 `.claude/skills/`，作为本地产物被 Git 忽略，新 checkout 默认不启用。追加 `-Disable` 可移除对应链接，保留 skill 源码：
+按所用 Agent 选择一条即可。脚本在 Windows 上创建目录 Junction，在其他系统创建符号链接；重复执行保留现有正确链接，遇到普通目录或其他目标会报错。链接位于 `.agents/skills/`、`.claude/skills/` 或 `.workbuddy/skills/`，作为本地产物被 Git 忽略，新 checkout 默认不启用。追加 `-Disable` 可移除对应链接，保留 skill 源码：
 
 ```powershell
 pwsh -File scripts/set-documentation-skill.ps1 -Harness codex -Disable
