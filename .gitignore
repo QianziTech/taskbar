@@ -21,6 +21,7 @@ task-materials/
 # Optional local skill links (source lives under plugins/)
 /.agents/skills/
 /.claude/skills/
+/.workbuddy/skills/
 
 # Python caches from the existing documentation skill
 __pycache__/

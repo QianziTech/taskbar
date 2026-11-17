@@ -11,7 +11,7 @@
 ## 模块职责
 
 - `plugins/taskbar/skills/documentation-governance/` 是本项目任务包 skill 的维护来源，使用者按需启用，不是运行 TaskBar CLI 的前置条件。源码沿用引入时采用的 Warehousing 版本；不自动回写技能仓库或 Warehousing。
-- `.agents/skills/documentation-governance` 与 `.claude/skills/documentation-governance` 仅作为按需生成的本地目录链接，已被 Git 忽略；通过 `scripts/set-documentation-skill.ps1 -Harness codex|claude-code` 启用，追加 `-Disable` 停用。新 checkout 不自动创建链接，不自动安装插件、Hook 或 reviewer。
+- `.agents/skills/documentation-governance`、`.claude/skills/documentation-governance` 与 `.workbuddy/skills/documentation-governance` 仅作为按需生成的本地目录链接，已被 Git 忽略；通过 `scripts/set-documentation-skill.ps1 -Harness codex|claude-code|workbuddy` 启用，追加 `-Disable` 停用。新 checkout 不自动创建链接，不自动安装插件、Hook 或 reviewer。
 - 启用任务包 skill 时，由它维护正文、范围、验收和生命周期，其原有审查及归档规则继续有效。
 - 计划新增的 `task-package-sync` skill 负责引导同步配置和调用确定性 CLI，源码拟放在 `plugins/taskbar/skills/`；当前尚未创建。
 - 同步程序读取任务包、复制原文件、维护平台映射和同步结果。定时机制调用同一程序，不依赖模型会话。
