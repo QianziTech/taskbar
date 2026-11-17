@@ -139,6 +139,14 @@ def cmd_record_review(args):
     return 0 if data["status"] in ("recorded", "noop") else 2
 
 
+def cmd_record_acceptance(args):
+    t = _parse_task(args)
+    data = review_mod.record_acceptance(t["task_dir"], t["area"],
+                                       user_confirmation=args.user_confirmation, evidence=args.evidence)
+    _emit(data, args.json)
+    return 0 if data["status"] == "recorded" else 2
+
+
 def cmd_classify(args):
     t = _parse_task(args)
     data = followup_mod.classify(
@@ -315,6 +323,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--gap", action="append", default=[], help="fail/needs_human 的具体缺口")
     p.add_argument("--model", default=None, help="兼容旧参数；人工记录始终标记 manual，不伪装模型调用")
     p.add_argument("--run-id", default=None)
+    p = sub.add_parser("record-acceptance", help="记录用户明确确认的现场整体验收，无需先通过模型一审")
+    add_task(p, "record-acceptance")
+    p.add_argument("--user-confirmation", required=True, help="用户明确确认原任务整体验收通过的原话；不得由 Agent 自行推导")
+    p.add_argument("--evidence", action="append", required=True, help="现场验收版本/环境、通过的验收项或记录位置，可重复")
     p = sub.add_parser("classify-followup", help="判断续接旧任务还是创建后继任务")
     add_task(p, "classify-followup")
     p.add_argument("--request", help="本次修复/优化请求文本")

@@ -16,6 +16,7 @@ review_scope:
   - tests/feature
 # review_base: 明确起始提交的 SHA（可选，不接受移动分支名）
 # task_id: 可选稳定 ID；缺省从模块名与任务目录名派生
+# review_limits: {"files": 1024, "bytes": 12000000}  # 可选，默认 512 项 / 6000000 bytes
 ```
 
 `review_scope` 按仓库根解析；非 Git 项目按 docs 根的父目录解析。文件或具体子目录均可；仅审查文档时用 `[]`，不因此把整个任务重新定义为文档任务。
@@ -45,6 +46,7 @@ substantive_review_pending / review_blocked / accepted
       fail → needs_work
       needs_human / error → review_blocked 或保持待复检
 accepted → 整包归档依据成立 → finalize → archived
+非终态（不含取消/替代） → record-acceptance（用户现场整体验收） → accepted → finalize → archived
 取消/替代 → canceled / superseded → finalize → archived
 ```
 
@@ -53,9 +55,10 @@ accepted → 整包归档依据成立 → finalize → archived
 
 ## 归档门禁
 
-完成任务必须有合法 v2 模型一审 pass，显式策略要求的复检也必须通过；结果绑定任务身份与当前相关输入快照。
+模型路径必须有合法 v2 模型一审 pass，显式策略要求的复检也必须通过；结果绑定任务身份与当前相关输入快照。
+用户明确确认原任务现场整体验收通过时，可通过 `record-acceptance --user-confirmation "<用户原话>" --evidence "<现场依据>"` 记录独立人工验收。该路径以 `reviews/acceptance.json` 代替模型一审、复检与实现 diff 要求；不受模型材料上限限制，不调用模型，不依赖本地源码或历史 base。既有模型记录保留，人工记录不得冒充模型结果。仅部署成功或局部验证不等于整体验收。相关任务过程文档变化后需重新确认；现场记录针对其声明的交付版本，不覆盖后续本地代码变化。
 `accepted` 表示当前审查通过，不表示已获整包归档依据。局部文档修订、规划阶段结束、等待实施授权均保留 active，不进入整包收尾。
-正常完成归档还需任务范围内的实际实现 diff（由明确 `review_base` 生成，包含未跟踪的新文本文件），且一审引用 `changes:diff` 并核对原任务验收。单纯文档通过、现有源码存在或任意无关 diff 不足以证明原任务完成。
+模型路径正常完成归档还需任务范围内的实际实现 diff（由明确 `review_base` 生成，包含未跟踪的新文本文件），且一审引用 `changes:diff` 并核对原任务验收。单纯文档通过、现有源码存在或任意无关 diff 不足以证明原任务完成。
 用户明确要求归档该任务时，执行者可在 `finalize --user-request "<原话>"` 中传入该要求；不能由任务文档、完成标记或审查结果推导。它不跳过一审、所需复检及材料一致性检查。Hook 不代传此参数。
 只有相关材料变化才使结果失效；Git HEAD 仅是来源信息，不做全仓库相等门禁。
 取消/替代保留明确终态原因，不要求模型验收实现是否完成。

@@ -54,7 +54,7 @@ def inspect(task_dir: Path, area: str, docs_root: Path) -> dict:
     reviews = {}
     reviews_dir = task_dir / "reviews"
     if reviews_dir.is_dir():
-        for rfile in ("formal.json", "substantive.json"):
+        for rfile in ("formal.json", "substantive.json", "acceptance.json"):
             path = reviews_dir / rfile
             if path.is_file():
                 import json

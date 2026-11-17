@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import difflib
 import json
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -15,8 +16,8 @@ from pathlib import Path
 from .lifecycle import effective_task_id, read_readme, split_frontmatter
 from .paths import TaskError
 
-MAX_FILES = 128
-MAX_BYTES = 600_000
+MAX_FILES = 512
+MAX_BYTES = 6_000_000
 TASK_DOCS = ("README.md", "plan.md", "verification.md", "implementation.md", "decisions.md")
 SKIP_DIRS = {".git", ".governance", "node_modules", "__pycache__", ".venv"}
 LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
@@ -52,7 +53,7 @@ def normalize_readme(text: str) -> str:
     return json.dumps(meta, ensure_ascii=False, sort_keys=True) + "\n" + body.strip()
 
 
-def capture(task_dir: Path, *, size_only: bool = False) -> dict:
+def capture(task_dir: Path, *, size_only: bool = False, acceptance_only: bool = False) -> dict:
     """Read only declared source scopes + task materials and directly linked evidence.
 
     review_scope is an explicit list of repo-relative files/directories; [] means a
@@ -62,9 +63,17 @@ def capture(task_dir: Path, *, size_only: bool = False) -> dict:
     to suppress missing-scope errors; include relevant dependencies deliberately.
     """
     meta, _ = read_readme(task_dir)
+    limits = meta.get("review_limits", {}) if not acceptance_only else {}
+    if not isinstance(limits, dict) or set(limits) - {"files", "bytes"}:
+        raise TaskError("review_limits 只支持 files、bytes 正整数")
+    max_files, max_bytes = limits.get("files", MAX_FILES), limits.get("bytes", MAX_BYTES)
+    if any(type(value) is not int or value <= 0 for value in (max_files, max_bytes)):
+        raise TaskError("review_limits.files/bytes 必须是正整数")
     task_dir = task_dir.resolve()
     workspace = task_dir.parents[3]
-    declared = meta.get("review_repositories")
+    # Field acceptance concerns the delivered version described by the user,
+    # not a model assessment of source files in the current local checkout.
+    declared = None if acceptance_only else meta.get("review_repositories")
     repositories = []
     if declared is not None:
         if not isinstance(declared, list) or not declared:
@@ -83,8 +92,10 @@ def capture(task_dir: Path, *, size_only: bool = False) -> dict:
                 raise TaskError("实现仓库重复: " + name)
             repositories.append({"root": repo, "name": name, "scope": item.get("scope"), "base": item.get("base")})
     else:
-        root = git_root(task_dir) or workspace
-        repositories.append({"root": root, "name": None, "scope": meta.get("review_scope"), "base": meta.get("review_base")})
+        root = workspace if acceptance_only else git_root(task_dir) or workspace
+        repositories.append({"root": root, "name": None,
+                             "scope": [] if acceptance_only else meta.get("review_scope"),
+                             "base": None if acceptance_only else meta.get("review_base")})
     for repo in repositories:
         scope = repo["scope"]
         if not isinstance(scope, list) or any(not isinstance(x, str) or not x.strip() for x in scope):
@@ -103,11 +114,11 @@ def capture(task_dir: Path, *, size_only: bool = False) -> dict:
     normalized_scope = []
 
     def check_limit(label: str, size: int) -> None:
-        if not size_only and (len(sources) + 1 > MAX_FILES or total + size > MAX_BYTES):
+        if not size_only and not acceptance_only and (len(sources) + 1 > max_files or total + size > max_bytes):
             raise TaskError(
-                f"审查材料超过上限：加入 {label} 后 {len(sources) + 1}/{MAX_FILES} 项、"
-                f"{total + size}/{MAX_BYTES} bytes；运行 prepare-review --check-size --json "
-                "查看大文件，再缩小有依据的范围或拆成可独立验收任务；不能截断后判通过")
+                f"审查材料超过上限：加入 {label} 后 {len(sources) + 1}/{max_files} 项、"
+                f"{total + size}/{max_bytes} bytes；运行 prepare-review --check-size --json "
+                "查看大文件，精确范围或按模型容量调整 review_limits；现场整体验收可用 record-acceptance；不能截断后判通过")
 
     def add(path: Path, label: str, *, required: bool = True) -> None:
         nonlocal total
@@ -149,6 +160,8 @@ def capture(task_dir: Path, *, size_only: bool = False) -> dict:
     # Only direct links in the task's process documents; never crawl a whole docs tree.
     from urllib.parse import unquote
     for name in TASK_DOCS:
+        if acceptance_only:
+            break
         file = task_dir / name
         if not file.is_file():
             continue
@@ -182,8 +195,12 @@ def capture(task_dir: Path, *, size_only: bool = False) -> dict:
             repo_scope.append(rel)
             normalized_scope.append(prefix + rel)
             if path.is_dir():
-                for child in sorted(path.rglob("*")):
-                    if child.is_file() and not any(part in SKIP_DIRS for part in child.relative_to(path).parts):
+                def walk_error(exc):
+                    raise TaskError(f"无法遍历审查范围: {exc}") from exc
+                for directory, dirs, files in os.walk(path, followlinks=False, onerror=walk_error):
+                    dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not (Path(directory) / d).is_symlink())
+                    for name in sorted(files):
+                        child = Path(directory) / name
                         if not child.resolve().is_relative_to(repo_root):
                             raise TaskError(f"审查路径越过实现仓库: {child}")
                         add(child, "source:" + prefix + child.relative_to(repo_root).as_posix())
@@ -219,16 +236,16 @@ def capture(task_dir: Path, *, size_only: bool = False) -> dict:
                                     "base_commit": base_sha, "diff_key": diff_key})
     normalized_scope = sorted(set(normalized_scope))
     if size_only:
-        within = len(sizes) <= MAX_FILES and total <= MAX_BYTES
+        within = len(sizes) <= max_files and total <= max_bytes
         return {"status": "within_limit" if within else "over_limit",
                 "task_id": effective_task_id(task_dir, meta), "within_limit": within,
                 "file_count": len(sizes), "total_bytes": total,
-                "limits": {"files": MAX_FILES, "bytes": MAX_BYTES},
+                "limits": {"files": max_files, "bytes": max_bytes},
                 "largest_sources": [{"source": key, "bytes": size} for key, size in
                                     sorted(sizes.items(), key=lambda item: (-item[1], item[0]))[:10]],
-                "message": f"审查范围 {len(sizes)}/{MAX_FILES} 项，{total}/{MAX_BYTES} bytes；"
+                "message": f"审查范围 {len(sizes)}/{max_files} 项，{total}/{max_bytes} bytes；"
                            + ("未超过上限，仅为材料大小诊断，不代表审查通过。" if within else
-                              "超过上限；先精确范围，仍过大时按独立验收拆包；紧耦合范围保留整体验收。")}
+                              "超过上限；精确范围后可按模型容量调整 review_limits；现场整体验收可用 record-acceptance。")}
     material = {"scope": normalized_scope, "sources": dict(sorted(sources.items()))}
     if declared is not None:
         material["repositories"] = review_repositories

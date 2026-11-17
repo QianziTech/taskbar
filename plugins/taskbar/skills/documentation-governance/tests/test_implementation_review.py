@@ -10,7 +10,7 @@ import pytest
 
 from conftest import VERIFICATION_OK, write_task
 from core import provider
-from core.evidence import capture
+from core.evidence import MAX_BYTES, capture
 from core.formal import formal_checks, run_formal_review
 from core.lifecycle import read_readme, set_state, write_readme
 from core.review import current_baseline, make_result, run_substantive, same_baseline, validate_result
@@ -176,7 +176,7 @@ def test_size_diagnostic_cli_is_read_only_and_has_overflow_exit_code(code_task):
     result = subprocess.run(command, capture_output=True, encoding="utf-8")
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout)["within_limit"]
-    (root / "src/large.py").write_text("#" * 600_001, encoding="utf-8")
+    (root / "src/large.py").write_text("#" * (MAX_BYTES + 1), encoding="utf-8")
     before = (task / "README.md").read_bytes()
     result = subprocess.run(command, capture_output=True, encoding="utf-8")
     assert result.returncode == 1, result.stderr

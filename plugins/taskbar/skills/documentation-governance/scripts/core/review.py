@@ -143,6 +143,42 @@ def make_result(package: dict, kind: str, assessment: dict, reviewer: dict) -> d
     return result
 
 
+def validate_acceptance(result: dict) -> list[str]:
+    problems = validate_result(result)
+    if (result.get("review_kind") != "substantive" or result.get("verdict") != "pass"
+            or not isinstance(result.get("reviewer"), dict) or result["reviewer"].get("model") != "manual"):
+        problems.append("现场验收必须是 manual substantive pass，不能冒充模型审查")
+    if not isinstance(result.get("user_confirmation"), str) or not result.get("user_confirmation", "").strip():
+        problems.append("缺少用户明确确认原任务整体验收通过的原话")
+    evidence = result.get("acceptance_evidence")
+    if not isinstance(evidence, list) or not evidence or any(not isinstance(x, str) or not x.strip() for x in evidence):
+        problems.append("缺少现场验收依据（版本/环境、通过的验收项或记录位置）")
+    return problems
+
+
+def record_acceptance(task_dir: Path, area: str, *, user_confirmation: str, evidence: list[str]) -> dict:
+    """Record explicit whole-task human acceptance without requiring a model pass."""
+    _meta, state, _body = current_state(task_dir, area)
+    if area != "active" or state in ("canceled", "superseded", "archived"):
+        return {"status": "blocked", "message": f"现场验收不允许在当前状态 {state} 写入"}
+    if not isinstance(user_confirmation, str) or not user_confirmation.strip() or not evidence or any(
+            not isinstance(x, str) or not x.strip() for x in evidence):
+        return {"status": "error", "message": "必须提供用户整体验收通过的原话和非空现场验收依据"}
+    package = capture(task_dir, acceptance_only=True)
+    assessment = {"verdict": "pass", "criteria": [{
+        "requirement": "原任务整体目标及验收条件已由用户确认通过",
+        "verdict": "pass", "evidence": ["task:README.md"], "reason": user_confirmation.strip()}],
+        "acceptance_gaps": [], "followup_candidates": []}
+    result = make_result(package, "substantive", assessment, {"harness": "docgov-cli", "model": "manual"})
+    result.update(user_confirmation=user_confirmation.strip(), acceptance_evidence=[x.strip() for x in evidence])
+    problems = validate_acceptance(result)
+    if problems:
+        return {"status": "error", "message": "; ".join(problems)}
+    atomic_write(task_dir / "reviews" / "acceptance.json", json.dumps(result, ensure_ascii=False, indent=2) + "\n")
+    set_state(task_dir, area, "accepted")
+    return {"status": "recorded", "verdict": "pass", "message": "已记录用户现场整体验收，任务 accepted；可运行 finalize 归档"}
+
+
 def record_review(task_dir: Path, area: str, payload: dict, *,
                   kind_override: str | None = None, manual_current: bool = False) -> dict:
     if not isinstance(payload, dict):

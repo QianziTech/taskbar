@@ -18,6 +18,7 @@ docs/<模块>/
 │       ├── assets/         # 该任务专属资产
 │       └── reviews/        # 发生审查时生成（由 docgov 维护）
 │           ├── formal.json
+│           ├── acceptance.json  # 用户现场整体验收时生成，不冒充模型审查
 │           ├── substantive.json
 │           └── receipts/   # 运行凭据（会话/run 收据），不写进 README
 ├── SOP/                    # 当前可重复执行的操作步骤
@@ -41,6 +42,7 @@ complexity: simple                  # simple | complex
 review_policy: advisory             # 低成本模型一审；高级复检可选
 review_scope: []                     # 当前仅审查文档；不代表整包完成。实施审查填写源码/测试/必要依赖路径
 # review_base: 明确的起始提交 SHA（可选，用于任务范围 diff）
+# review_limits: {"files": 1024, "bytes": 12000000}  # 可选，默认 512 项 / 6 MB
 # docs 独立仓库/跨业务仓库时改用 review_repositories，格式见 lifecycle.md
 followup_policy: successor-by-default
 predecessors:                       # 仅后继任务填写

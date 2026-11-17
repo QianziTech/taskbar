@@ -197,6 +197,21 @@ def gate_review(task_dir: Path, meta: dict, *, user_request: str | None = None) 
         return problems
 
     from .evidence import capture
+    acceptance_path = task_dir / "reviews" / "acceptance.json"
+    if acceptance_path.exists():
+        from .review import validate_acceptance
+        acceptance = _load_json(acceptance_path)
+        if acceptance is None:
+            return ["reviews/acceptance.json 不是合法 JSON 对象"]
+        problems.extend(validate_acceptance(acceptance))
+        if not problems:
+            try:
+                package = capture(task_dir, acceptance_only=True)
+                problems.extend(_verify_bound(acceptance, task_dir, "substantive", package))
+            except (TaskError, OSError, UnicodeError) as exc:
+                problems.append(f"无法核验现场验收任务材料: {exc}")
+        problems.extend(_verify_refinements(task_dir))
+        return problems
     try:
         package = capture(task_dir)  # One snapshot shared by both review checks.
     except (TaskError, OSError, UnicodeError) as exc:
@@ -449,7 +464,7 @@ def _verify_archive_target(target: Path, module_dir: Path) -> dict:
 
     expected_task_id = task_id.strip() if isinstance(task_id, str) and task_id.strip() else effective_task_id(target, meta)
     review_records: dict[str, dict | None] = {}
-    for review_name in ("formal.json", "substantive.json"):
+    for review_name in ("formal.json", "substantive.json", "acceptance.json"):
         review = _load_json(target / "reviews" / review_name)
         review_records[review_name] = review
         if review is not None and review.get("task_id") != expected_task_id:
@@ -467,7 +482,14 @@ def _verify_archive_target(target: Path, module_dir: Path) -> dict:
         meta.get(field)
         for field in ("canceled_on", "cancel_reason", "superseded_on", "superseded_by")
     )
-    if not bypass_review:
+    acceptance_path = target / "reviews" / "acceptance.json"
+    if not bypass_review and acceptance_path.exists():
+        from .review import validate_acceptance
+        acceptance = review_records["acceptance.json"]
+        problems = validate_acceptance(acceptance) if acceptance is not None else ["现场验收记录不是合法 JSON 对象"]
+        if problems:
+            return {"status": "recovery_required", "message": "; ".join(problems), "target": str(target)}
+    elif not bypass_review:
         formal = review_records["formal.json"]
         if formal is None:
             return {

@@ -58,7 +58,7 @@ Codex 使用 `request_user_input_async` 弹出问题对象：标题说明“原�
 
 无 Hook 也能运行 `report-complete → formal-review → [可选复检] → finalize`。
 `prepare-review` 可保存两级共用的真实材料快照；它本身不判定通过。
-`substantive-review --approved` 是显式高级模型入口；`record-review` 是人工/外部结果录入，不调用模型。
+`substantive-review --approved` 是显式高级模型入口；`record-review` 是一审后的人工/外部复检录入。用户已明确确认现场整体验收通过时用 `record-acceptance → finalize`，不依赖 reviewer 或模型一审；详见审查协议。人工命令均不调用模型。
 
 用户要求自动收尾时，一次性安装当前项目 Hook：
 
