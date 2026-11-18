@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Task } from '../api/types';
+import type { Task } from '../lib/types';
 import {
   stateLabel,
   taskState,

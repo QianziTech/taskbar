@@ -50,13 +50,29 @@ async function body(request: IncomingMessage): Promise<unknown> {
   }
 }
 
-export async function startWeb(configPath: string, port = 0) {
+export type WebServerOptions = {
+  /**
+   * Serve the built page from dist/web. Disabled when only the JSON API is
+   * wanted (development, where Vite serves the page).
+   */
+  staticPages?: boolean;
+};
+
+export async function startWeb(
+  configPath: string,
+  port = 0,
+  options: WebServerOptions = {},
+) {
   if (!Number.isInteger(port) || port < 0 || port > 65535)
     throw new ApplicationError('端口必须为 0..65535 的整数');
   const app = new TaskApplication(configPath);
   app.projects(); // Fail before listening when the configuration is invalid.
+  const servePages = options.staticPages ?? true;
   const webRoot = fileURLToPath(new URL('../web/', import.meta.url));
-  const index = readFileSync(path.join(webRoot, 'index.html'));
+  const index = servePages
+    ? readFileSync(path.join(webRoot, 'index.html'))
+    : undefined;
+  const pagesDisabled = '静态页面未启用：开发时请使用 Vite 开发服务器';
   let origin = '';
   const server = createServer((request, response) => {
     response.setHeader('X-Content-Type-Options', 'nosniff');
@@ -148,6 +164,7 @@ export async function startWeb(configPath: string, port = 0) {
       response.end();
       return;
     }
+    if (index === undefined) throw new ApplicationError(pagesDisabled, 404);
     if (url.pathname === '/' || url.pathname === '/index.html') {
       response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       response.end(method === 'HEAD' ? undefined : index);

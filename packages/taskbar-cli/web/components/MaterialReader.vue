@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import '../styles/markdown.css';
-import type { TaskDetail } from '../api/types';
-import { api } from '../api/client';
+import type { TaskDetail } from '../lib/types';
+import { api } from '../lib/client';
 import { materialUrl, renderMarkdown } from '../markdown';
 import { renderDiagrams } from '../diagrams';
 import { filename } from '../utils/format';

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { TaskDetail } from '../api/types';
+import type { TaskDetail } from '../lib/types';
 import { filename } from '../utils/format';
 import MaterialIssues from './MaterialIssues.vue';
 defineProps<{ detail: TaskDetail }>();

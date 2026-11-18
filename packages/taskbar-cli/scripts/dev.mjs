@@ -1,10 +1,14 @@
 // Local development orchestrator for the CLI package.
 //
 // One command brings up the whole loopback Web console:
-//   - an initial build so dist/cli.js and dist/web assets exist
+//   - an initial build so dist/cli.js exists
 //   - `tsc --watch` to recompile backend sources into dist
 //   - a managed API process that restarts when dist changes
 //   - Vite dev server for the Vue frontend (HMR), proxying /api to the API
+//
+// The API runs with --no-static in this mode: it only answers the JSON API,
+// while Vite owns the page. `npm run dev:api` keeps the built page so the
+// packaged console can still be inspected.
 //
 // Design rules: no new runtime dependency (Node built-ins plus the already
 // declared vite/typescript devDependencies), loopback only, single-level child
@@ -112,7 +116,17 @@ function startApi() {
   const generation = ++apiGeneration;
   const child = spawn(
     node,
-    [cliEntry, 'web', '--config', config, '--port', apiPort],
+    [
+      cliEntry,
+      'web',
+      '--config',
+      config,
+      '--port',
+      apiPort,
+      // `dev` keeps the page in Vite; `dev:api` still serves the built page so
+      // the packaged console can be checked without a second server.
+      ...(apiOnly ? [] : ['--no-static']),
+    ],
     { cwd: packageRoot, stdio: 'inherit' },
   );
   apiChild = child;
@@ -281,14 +295,23 @@ async function openBrowser(url) {
 }
 
 async function main() {
-  if (
+  // `dev` only needs the compiled backend and the generated frontend types;
+  // Vite serves the page itself. `dev:api` still needs the built page.
+  const needsPage = apiOnly;
+  const needsBuild =
     !existsSync(cliEntry) ||
-    !existsSync(path.join(distDir, 'web', 'index.html'))
-  ) {
-    console.log('[dev] 首次构建（tsc + openapi + web）…');
+    !existsSync(path.join(packageRoot, 'web', 'lib', 'schema.d.ts')) ||
+    (needsPage && !existsSync(path.join(distDir, 'web', 'index.html')));
+  if (needsBuild) {
+    console.log(
+      needsPage
+        ? '[dev] 首次构建（tsc + openapi + web）…'
+        : '[dev] 首次构建（tsc + openapi，页面由 Vite 提供）…',
+    );
     await run(node, [tsc]);
     await run(node, [path.join(scriptsDir, 'openapi.mjs')]);
-    await run(node, [vite, 'build', '--config', 'web/vite.config.ts']);
+    if (needsPage)
+      await run(node, [vite, 'build', '--config', 'web/vite.config.ts']);
   } else {
     console.log(
       '[dev] 已有构建产物，跳过首次构建（强制重建请先 npm run build）。',
@@ -298,7 +321,11 @@ async function main() {
   console.log('[dev] 启动后端增量编译（tsc --watch）…');
   startTscWatch();
 
-  console.log(`[dev] 启动本地 API（127.0.0.1:${apiPort}）…`);
+  console.log(
+    needsPage
+      ? `[dev] 启动本地服务（127.0.0.1:${apiPort}，含构建页面）…`
+      : `[dev] 启动本地 API（127.0.0.1:${apiPort}，仅 JSON 接口）…`,
+  );
   startApi();
   watchDist();
 
@@ -317,8 +344,14 @@ async function main() {
     );
   }
 
-  await waitFor(`http://127.0.0.1:${apiPort}/`);
+  // The API answers JSON only unless `dev:api`, so probe an API route instead
+  // of the page.
+  await waitFor(`http://127.0.0.1:${apiPort}/api/openapi.json`);
   console.log('[dev] 后端 API 已就绪。');
+  if (!apiOnly) {
+    await waitFor(`http://127.0.0.1:${webPort}/`);
+    console.log('[dev] 前端开发服务已就绪。');
+  }
 
   const url = apiOnly
     ? `http://127.0.0.1:${apiPort}/`

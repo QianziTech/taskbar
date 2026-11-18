@@ -1,5 +1,5 @@
 import { computed, onMounted, ref } from 'vue';
-import { api } from '../api/client';
+import { api } from '../lib/client';
 import { taskState } from '../utils/format';
 import type {
   Task,
@@ -9,7 +9,7 @@ import type {
   ProjectSummary,
   ModuleSummary,
   SyncStatus,
-} from '../api/types';
+} from '../lib/types';
 
 export function useTaskBrowser() {
   const initial = new URLSearchParams(location.search);

@@ -47,7 +47,7 @@ taskbar init [路径] [--project <id>] [--docs-root <目录>] [--config <file>] 
 taskbar modules set <模块目录> [--name <分类名称>] [--description <说明>] [--project <id>] [--config <file>] [--json]
 taskbar list [--all | --project <id>] [--modules | --module <目录> | --unclassified] [--task <id>] [--config <file>] [--json]
 taskbar tasks list [--project <id>] [--task <id>] [--config <file>] [--json]
-taskbar web [--config <file>] [--port <0..65535>] [--open]
+taskbar web [--config <file>] [--port <0..65535>] [--open] [--no-static]
 taskbar tui [--project <id>] [--module <目录>] [--state <状态>] [--task <id>] [--config <file>]
 taskbar sync [--dry-run] [--destination git|feishu|all] [--project <id>] [--task <id>] [--config <file>] [--json]
 taskbar status [--project <id>] [--task <id>] [--config <file>] [--json]
@@ -281,6 +281,7 @@ async function main(): Promise<void> {
       area: { type: 'string' },
       port: { type: 'string' },
       open: { type: 'boolean', default: false },
+      'no-static': { type: 'boolean', default: false },
       json: { type: 'boolean', default: false },
       'dry-run': { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h' },
@@ -310,7 +311,8 @@ async function main(): Promise<void> {
       values.description ||
       values['docs-root'] ||
       values.open ||
-      values.port
+      values.port ||
+      values['no-static']
     )
       throw new Error('此命令含不支持的选项');
     if (values.module && values.unclassified)
@@ -370,17 +372,23 @@ async function main(): Promise<void> {
       values.name ||
       values.description
     )
-      throw new Error('web 仅支持 --config、--port、--open、--json');
+      throw new Error(
+        'web 仅支持 --config、--port、--open、--no-static、--json',
+      );
     if (values.port !== undefined && !/^\d+$/.test(values.port))
       throw new Error('端口必须为 0..65535 的整数');
+    const staticPages = !values['no-static'];
     const web = await startWeb(
       loadConfig(values.config).path,
       values.port === undefined ? 0 : Number(values.port),
+      { staticPages },
     );
     console.log(
       values.json
-        ? JSON.stringify({ ok: true, mode: 'web', url: web.url })
-        : `TaskBar 本地看板：${web.url}\nCtrl+C 关闭服务。`,
+        ? JSON.stringify({ ok: true, mode: 'web', url: web.url, staticPages })
+        : staticPages
+          ? `TaskBar 本地看板：${web.url}\nCtrl+C 关闭服务。`
+          : `TaskBar 本地 API：${web.url}（静态页面未启用，开发时请使用 Vite）\nCtrl+C 关闭服务。`,
     );
     const stop = () => {
       void web.close().catch((error: unknown) => {
@@ -399,8 +407,8 @@ async function main(): Promise<void> {
     }
     return;
   }
-  if (values.port !== undefined || values.open)
-    throw new Error('--port 和 --open 仅用于 web');
+  if (values.port !== undefined || values.open || values['no-static'])
+    throw new Error('--port、--open 和 --no-static 仅用于 web');
   if (command === 'tui') {
     if (
       values.json ||

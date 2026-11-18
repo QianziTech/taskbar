@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
-import { api } from '../api/client';
+import { api } from '../lib/client';
 import type {
   FeishuDrive,
   FeishuInspection,
   FeishuSettings,
-} from '../api/types';
+} from '../lib/types';
 
 const props = defineProps<{ projectId: string }>();
 const emit = defineEmits<{ close: []; saved: [] }>();

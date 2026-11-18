@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
-import { api } from '../api/client';
-import type { FeishuIntegration, FeishuLogin } from '../api/types';
+import { api } from '../lib/client';
+import type { FeishuIntegration, FeishuLogin } from '../lib/types';
 
 // 全局配置只放跨项目的东西：凭据、身份、权限清单。
 // 以后接其他渠道时，在这里追加一个 section 即可，不需要再改侧栏入口。

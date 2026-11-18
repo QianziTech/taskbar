@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { MaterialIssue } from '../api/types';
+import type { MaterialIssue } from '../lib/types';
 defineProps<{ issues: MaterialIssue[]; informational?: boolean }>();
 </script>
 <template>

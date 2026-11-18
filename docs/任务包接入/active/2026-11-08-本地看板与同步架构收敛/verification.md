@@ -88,3 +88,15 @@ git diff --check
 - 测试服务已关闭。后续可在任意目录运行 `taskbar web --open` 或 `taskbar tui`；Swagger 从页面的 API 文档入口进入。
 
 未推送、发布 npm、上传任务资料或启用定时同步。本包继续 active，真实 Git/飞书执行依赖保持不变。
+
+## 2026-11-18：dev 环境解耦（`/api` 前缀冲突与静态页面分离）
+
+按用户“先做 /api 前缀冲突问题修复跟静态服务 dev 分离，拆包暂时不做”的授权执行，方案与取舍见 [dev-environment](dev-environment.md)：
+
+- 现象与根因：`npm run dev` 下 Vite 页面空白。代理键 `'/api'` 按前缀匹配，前端源码目录 `web/api/` 使 `/api/client.ts` 被转发到后端，入口模块 404，`#app` 为空；后端未启动时为 502。换正则无效，属路径命名冲突。
+- 改动：`web/api/` → `web/lib/`（含 `schema.d.ts` 生成路径与 13 个页面文件 import）；`startWeb` 增加 `staticPages` 选项与 `taskbar web --no-static`，关闭时不读取 `dist/web/index.html`，页面与 `/assets/*` 返回 404 与明确文案；`dev.mjs` 传 `--no-static`、`dev` 首次构建只跑 `tsc` + `openapi`、改以 `/api/openapi.json` 判断 API 就绪并额外等待 Vite；README 两处开发说明与 `eslint` 提示同步更新。
+- 工程检查：`build`、`typecheck`（含 `vue-tsc`）、`lint` 通过；`npm run test` **66/66** 通过。
+- 运行证据：`npm run dev` 日志为“仅 JSON 接口”，4317 与 5173 均就绪后才打印地址；4317 `/` 返回 404 + `"静态页面未启用：开发时请使用 Vite 开发服务器"`，`/api/openapi.json`、`/api/projects` 为 200；5173 `/lib/client.ts` 200（不再被代理吞掉）、`/api/projects` 200；无头浏览器确认 5173 `#app` 渲染出工作区 DOM。
+- 发布态未回归：`npm run dev:api` 下 4317 `/` 为 200 `text/html`、`/assets/*` 200，打包页面 `#app` 同样渲染正常；`taskbar web` 默认仍分发页面。
+- 参数边界：`list --no-static` 报“仅用于 web”，`web --help` 列出该选项。
+- 未做：包拆分（`packages/taskbar-web`）按用户决定暂缓，提议留在 [package-split](package-split.md)；未提交、未发布、未更新本机全局安装。

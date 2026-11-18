@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue';
-import { api } from '../api/client';
-import type { FeishuSettings } from '../api/types';
+import { api } from '../lib/client';
+import type { FeishuSettings } from '../lib/types';
 import { useOpenDestination, useOpenSettings } from '../utils/navigation';
 const props = defineProps<{ projectId: string }>();
 const settings = ref<FeishuSettings>();

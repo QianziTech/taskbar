@@ -18,7 +18,7 @@ taskbar tui --config C:\TaskBar\config.json
 taskbar list --project my-project --state active
 ```
 
-`web` 默认使用系统分配的空闲端口，打印准确 URL，前台运行并只绑定 `127.0.0.1`；Ctrl+C 关闭。可显式 `--port 4317`，占用时直接报错。只有 `--open` 才自动打开浏览器；`--json` 返回启动 URL。页面默认汇总已配置项目的未归档任务；状态筛选中的“全部状态”包含归档，“已归档”同时包括 archive 目录和 archived 正式状态。支持模块、标题/ID 搜索和手动刷新，获取期间遮盖页面。使用 `/?projectId=<id>&taskId=<id>` 定位任务，归档深链接自动切到全部状态。
+`web` 默认使用系统分配的空闲端口，打印准确 URL，前台运行并只绑定 `127.0.0.1`；Ctrl+C 关闭。可显式 `--port 4317`，占用时直接报错。只有 `--open` 才自动打开浏览器；`--json` 返回启动 URL。`--no-static` 只提供 JSON API、不分发 `dist/web` 页面，供开发时配合 Vite 使用；访问其 `/` 会返回“静态页面未启用”。页面默认汇总已配置项目的未归档任务；状态筛选中的“全部状态”包含归档，“已归档”同时包括 archive 目录和 archived 正式状态。支持模块、标题/ID 搜索和手动刷新，获取期间遮盖页面。使用 `/?projectId=<id>&taskId=<id>` 定位任务，归档深链接自动切到全部状态。
 
 查询按更新时间从新到旧：优先读取 frontmatter 的 `updated_at`（YYYY-MM-DD 或带时区 ISO 时间），其次正文“最近更新/最后更新”，缺失或无效时回退 README 文件修改时间，并返回 `updatedAtSource`。文件时间可能受 clone/复制影响，需跨机器一致时维护声明日期。`priority: P0|P1|P2|P3` 为可选标识（紧急/高/普通/低），也兼容正文“优先级：P1”；缺失显示未标注，不改变时间排序。非法字段通过任务 warnings 提示，源文件不被改写。
 
@@ -125,13 +125,15 @@ npm run dev
 
 `dev` 用一个进程编排完整的回环开发环境，无需先手动构建或开两个终端：
 
-1. 若 `dist/cli.js` 或 `dist/web/index.html` 不存在，先依次运行 `tsc`、`openapi`、Vite 构建；已有产物则跳过。
+1. 若 `dist/cli.js` 或 `web/lib/schema.d.ts`（前端生成类型）不存在，先依次运行 `tsc`、`openapi`；已有产物则跳过。`dev` 不打包前端，页面由 Vite 直接提供。
 2. 启动 `tsc --watch` 增量编译后端到 `dist`。
-3. 启动 `node dist/cli.js web` 提供 API；监听 `dist`，产物变化后防抖重启，避免占用旧端口。
+3. 启动 `node dist/cli.js web --no-static` 只提供 JSON API；监听 `dist`，产物变化后防抖重启，避免占用旧端口。
 4. 启动 Vite 前端开发服务并开启热更新，`/api` 代理到后端 API。
-5. 后端就绪后打印地址并尝试打开浏览器；Ctrl+C 或 SIGTERM 时统一关闭所有子进程。
+5. API 与 Vite 都就绪后再打印地址并尝试打开浏览器；Ctrl+C 或 SIGTERM 时统一关闭所有子进程。
 
-默认配置为 `examples/config.json`（登记本仓库），前端 `127.0.0.1:5173`、API `127.0.0.1:4317`。可用环境变量覆盖：`TASKBAR_CONFIG` 指定配置，`TASKBAR_DEV_API_PORT` / `TASKBAR_DEV_WEB_PORT` 调整端口（前端代理会同步到新 API 端口）。不需要浏览器时加 `--no-open`；只起后端与增量编译时用 `npm run dev:api`。Vite 配置使用 `strictPort: true`，端口被占用时直接报错。
+默认配置为 `examples/config.json`（登记本仓库），前端 `127.0.0.1:5173`、API `127.0.0.1:4317`。可用环境变量覆盖：`TASKBAR_CONFIG` 指定配置，`TASKBAR_DEV_API_PORT` / `TASKBAR_DEV_WEB_PORT` 调整端口（前端代理会同步到新 API 端口）。不需要浏览器时加 `--no-open`；Vite 配置使用 `strictPort: true`，端口被占用时直接报错。
+
+开发态与发布态的页面来源是分开的：`dev` 下服务端只应答 JSON，访问 API 端口的 `/` 会返回“静态页面未启用”；页面只由 Vite 提供。需要检查打包后的页面时用 `npm run dev:api`，它会带 `--no-static` 以外的默认参数启动，继续从 `dist/web` 提供同源页面。
 
 临时验证单个 CLI 命令用 `dev:cli`：它先执行 `tsc` 再运行 `dist/cli.js`，参数通过 `--` 透传，因此不必手工 build：
 
@@ -141,6 +143,8 @@ npm run dev:cli -- sync --dry-run --config examples/config.json --json
 ```
 
 若只需要前端热更新、后端由 `dev:api` 或其他进程提供，可单独运行 `npm run dev:web`。Vite 固定监听 `127.0.0.1:5173`，把 `/api` 代理到 `127.0.0.1:4317`；可用 `TASKBAR_API_URL` 指向另一回环端口，其 hostname 必须是 `127.0.0.1`。正式运行由 `taskbar web` 提供同源页面，不需要 Vite。
+
+前端请求入口放在 `web/lib/` 而不是 `web/api/`：Vite 的代理键按前缀匹配，源码目录若叫 `api`，浏览器请求 `/api/client.ts` 会被当作接口转发到后端而 404，页面因入口模块加载失败变成空白。
 
 包名暂为 `taskbar-cli-local`，`private: true`，尚未发布 npm；命令名固定 `taskbar`。在组件目录执行 `npm pack`，或在根执行 `npm pack --workspace packages/taskbar-cli`，会先编译，仅打包 dist（含 web 静态资源）、包说明和无凭据的配置示例。安装该 tarball 后可在任意目录调用 `taskbar`，不依赖源码 checkout、根开发工具、其他组件或 Python。发布前另行确定 npm 名称并完成相应发布准备。
 
@@ -152,9 +156,9 @@ npm run dev:cli -- sync --dry-run --config examples/config.json --json
 npm run openapi --workspace packages/taskbar-cli
 ```
 
-该命令离线生成 `dist/openapi.json`、`web/api/schema.d.ts` 和本地 Swagger UI 资源；`build` 自动调用它。不手改生成类型。服务提供 `/api/openapi.json` 和 `/api-docs`，页面右上角可打开文档；Swagger 资源随 npm 包分发，不从 CDN 加载，在线校验器关闭。执行 API 声明 202 / 409；设置和优先级的请求体引用各自 schema，同一路径的 GET / PUT 均保留。
+该命令离线生成 `dist/openapi.json`、`web/lib/schema.d.ts` 和本地 Swagger UI 资源；`build` 自动调用它。不手改生成类型。服务提供 `/api/openapi.json` 和 `/api-docs`，页面右上角可打开文档；Swagger 资源随 npm 包分发，不从 CDN 加载，在线校验器关闭。执行 API 声明 202 / 409；设置和优先级的请求体引用各自 schema，同一路径的 GET / PUT 均保留。
 
-前端通过 `web/api/client.ts` 的 `openapi-fetch` 使用生成的 `paths`，请求参数、body 和返回类型来自同一 OpenAPI。`web/api/types.ts` 只导出生成类型的别名；不再在 Vue 中用 `api<T>()` 断言响应。运行时入参由 Zod 校验；响应不逐请求增加重复校验，应用返回类型和接口测试核对实际数据。
+前端通过 `web/lib/client.ts` 的 `openapi-fetch` 使用生成的 `paths`，请求参数、body 和返回类型来自同一 OpenAPI。`web/lib/types.ts` 只导出生成类型的别名；不再在 Vue 中用 `api<T>()` 断言响应。运行时入参由 Zod 校验；响应不逐请求增加重复校验，应用返回类型和接口测试核对实际数据。
 
 页面分工：
 
@@ -168,7 +172,7 @@ npm run openapi --workspace packages/taskbar-cli
 | `web/components/TaskMaterials.vue`、`MaterialIssues.vue` | 选定文件、必要缺口和普通引用来源 |
 | `web/components/SyncPreviewPanel.vue`                    | 预览范围、调用与结果             |
 | `web/composables/useTaskBrowser.ts`                      | 查询、筛选和异步页面状态         |
-| `web/api/`                                               | 生成类型及统一请求入口           |
+| `web/lib/`                                               | 生成类型及统一请求入口           |
 
 组件样式放在各自 `style scoped`；全局 token/基础样式留在 `web/style.css`，Markdown 生成内容样式单独放 `web/styles/markdown.css`。不因拆组件引入全局状态库或多页面路由。
 

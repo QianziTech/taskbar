@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ProjectSummary, ModuleSummary } from '../api/types';
+import type { ProjectSummary, ModuleSummary } from '../lib/types';
 defineProps<{
   projects: ProjectSummary[];
   modules: ModuleSummary[];

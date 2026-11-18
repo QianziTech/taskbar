@@ -22,6 +22,7 @@
 - 页面发起同步前显示目标项目、任务和目的地，结果按 Git 与飞书分别显示。
 - TUI 提供项目/模块/状态概览、打开原 Markdown 和跳 Web 对应任务；现有 `list` 文本/JSON 与非交互行为保留。TUI 不依赖 Web 在线，跳转时可以明确启动同包服务；不通过任意 shell 字符串拼接打开文件。
 - 页面初次打开/手动刷新重新读源；同步期间轮询进度，结束后停止轮询。第一版不需要文件 watcher、WebSocket 或 SSE。
+- 开发态与发布态分离（2026-11-18 已实施）：`taskbar web` 仅在默认发布态分发 `dist/web` 页面，`--no-static` 下服务端只应答 JSON；`scripts/dev.mjs` 只拉起 API 与 Vite。方案与取舍见 [dev-environment](dev-environment.md)。
 
 ### C. Git 原件备份
 

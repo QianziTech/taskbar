@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, watch } from 'vue';
-import type { TaskDetail, SyncPreview, SyncStatus } from '../api/types';
+import type { TaskDetail, SyncPreview, SyncStatus } from '../lib/types';
 import FeishuConnection from './FeishuConnection.vue';
-import { api } from '../api/client';
+import { api } from '../lib/client';
 const props = defineProps<{ detail: TaskDetail }>();
 const destination = ref<'all' | 'git' | 'feishu'>('all');
 const previewing = ref(false);

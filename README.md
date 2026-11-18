@@ -75,13 +75,13 @@ CLI 的独立打包方式为 `npm pack --workspace packages/taskbar-cli`；包�
 开发时无需先手动构建、再分别开两个终端。根命令转发到 CLI workspace：
 
 ```powershell
-npm run dev          # 一键启动完整 Web 控制台（后端 API + 前端热更新）
+npm run dev          # API（仅 JSON）+ Vite 热更新；页面只由 Vite 提供
 npm run dev:cli -- list --json --config packages/taskbar-cli/examples/config.json
-npm run dev:api      # 只启动后端 + 增量编译（前端用其他方式打开时）
+npm run dev:api      # 只启动后端（含构建页面）+ 增量编译，用于检查打包页面
 npm run dev:web      # 只启动 Vite 前端（需另有 API 在 4317）
 ```
 
-`dev` 使用示例配置 `packages/taskbar-cli/examples/config.json`（登记本仓库），先按需首次构建，再并行运行后端编译、API 与 Vite；改后端 TS 自动重编译并重启 API，改前端实时热更新，只监听回环地址，Ctrl+C 全部退出。可用 `TASKBAR_CONFIG` 指定其他配置，`TASKBAR_DEV_API_PORT` / `TASKBAR_DEV_WEB_PORT` 调整端口；`--no-open` 不自动打开浏览器（workspace 内 `npm run dev -- --no-open`）。`dev:cli` 每次先编译后端再运行命令，参数用 `--` 透传，适合临时验证单个命令。细节见 [CLI 说明](packages/taskbar-cli/README.md#开发与调用)。
+`dev` 使用示例配置 `packages/taskbar-cli/examples/config.json`（登记本仓库），先按需首次构建（仅 tsc 与 openapi 契约，不打包前端），再并行运行后端编译、API 与 Vite；API 以 `--no-static` 启动，只应答 JSON 接口，页面与热更新全部由 Vite 提供。改后端 TS 自动重编译并重启 API，改前端实时热更新，只监听回环地址，Ctrl+C 全部退出。可用 `TASKBAR_CONFIG` 指定其他配置，`TASKBAR_DEV_API_PORT` / `TASKBAR_DEV_WEB_PORT` 调整端口；`--no-open` 不自动打开浏览器（workspace 内 `npm run dev -- --no-open`）。`dev:api` 保留构建页面，用于检查打包后的控制台；`dev:cli` 每次先编译后端再运行命令，参数用 `--` 透传，适合临时验证单个命令。细节见 [CLI 说明](packages/taskbar-cli/README.md#开发与调用)。
 
 ## 可选 skill
 

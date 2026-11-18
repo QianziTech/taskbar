@@ -14,7 +14,7 @@ const labels: Record<string, string> = {
 export const stateLabel = (value: string | null) =>
   labels[value ?? 'unknown'] ?? value;
 export const filename = (value: string) => value.split('/').at(-1) ?? value;
-import type { Task } from '../api/types';
+import type { Task } from '../lib/types';
 
 export const taskState = (task: Pick<Task, 'area' | 'state'>) =>
   task.area === 'archive' ? 'archived' : (task.state ?? 'unknown');

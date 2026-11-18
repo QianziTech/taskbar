@@ -20,9 +20,9 @@ priority: P2
 
 > 状态：进行中
 > 立项日期：2026-11-08
-> 最近更新：2026-11-09
+> 最近更新：2026-11-18
 > 关联任务：TB-INGEST-001、TB-BACKUP-001、TB-BOARD-001、TB-SCHEDULE-001
-> 当前阶段：2026-11-09 已授权并实施 A/B 的共享查询、本地只读 Web、同步预览和 TUI；手动同步及结果联动等待 C/D，整包继续 active。
+> 当前阶段：2026-11-09 已授权并实施 A/B 的共享查询、本地只读 Web、同步预览和 TUI；手动同步及结果联动等待 C/D。2026-11-18 已实施 dev 环境下服务端与发布态页面的解耦（dev 只跑 API + Vite），包拆分提议待批准；整包继续 active。
 
 ## 目标
 
@@ -60,6 +60,15 @@ priority: P2
 - 用户确认后已将普通文档引用与必要材料缺口分开；Vue 按组件/composable 拆分，API 使用 schema → OpenAPI → 前端生成类型，提供本地 Swagger UI。
 - 验证与剩余项见 [verification](verification.md)。以下三端及同步架构结论继续作为 C/D/E 的接口依据。
 
+### dev 环境与服务端耦合（2026-11-18 已实施）
+
+- 原状：`scripts/dev.mjs` 并行拉起 `tsc --watch`、`taskbar web --port 4317` 和 Vite `5173`；而 `src/server/http.ts` 启动即对外提供 `dist/web`，于是 dev 下的 4317 实际上是一个发布态静态站，页面无热更新。
+- 已实测故障：Vite 页面 `#app` 空白。根因是 `web/vite.config.ts` 的代理键 `'/api'` 按前缀匹配，而前端源码目录为 `web/api/`，`/api/client.ts` 被转发到后端返回 404，入口 module 加载失败；换正则无效，属路径命名冲突。
+- 归本包处理：§1 已定「开发用 Vite、产品运行由 `taskbar web` 提供页面」，原 dev 违反该结论，属架构边界落实而非新功能，不另立新包。`scripts/dev.mjs` 是 TB-BOARD-001 实施期的脚手架、未纳入该包验收，本包承接其后续调整。
+- 已实施（方案与取舍见 [dev-environment](dev-environment.md)）：前端请求入口由 `web/api/` 改到 `web/lib/` 消除前缀碰撞；`taskbar web` 增加 `--no-static`，dev 下只应答 JSON，页面与 `/assets/*` 返回 404 与明确文案；`dev` 首次构建不再打包前端，并就绪探测改为 API + Vite 双服务。发布态（`taskbar web` 默认、`npm run dev:api`）行为不变。
+- 验证：`build`/`typecheck`/`lint` 通过，测试 66/66；5173 页面恢复渲染、4317 不再返回 HTML、打包页面仍可读，记录见 [verification](verification.md)。
+- 用户 2026-11-18 另提「`taskbar-web` 与 `taskbar-cli` 拆为两个包、构建时结合生成单一入口」：[package-split](package-split.md) 记录实测耦合清单、收益与代价、推荐形态与需同步改写的既有结论。该提议与本页 §1「暂不拆出独立包」冲突，**待批准**，本次未改代码结构、未改 AGENTS.md。
+
 ### 1. 三端职责分离，服务与页面随 CLI 包交付
 
 逻辑上分为三端：
@@ -68,7 +77,7 @@ priority: P2
 2. **本地 Web 服务端**：由 CLI 包内的 HTTP 适配器提供 JSON API 和静态资源服务；通过 `taskbar web` 按需启动，不随普通 CLI 命令常驻。
 3. **Web 页面端**：在浏览器中运行，使用本地 HTTP API 获取项目、模块、任务、正文、附件和同步结果；不直接读取 SQLite 或本机文件系统。
 
-交付上暂不拆出独立 `taskbar-web-server` 或 `taskbar-hub` 包。CLI 与服务端共用一个 npm 包和应用服务层，页面采用 Vite + Vue 3 + TypeScript，静态产物随 CLI 包分发。开发时使用 Vite dev server，产品运行仍由 `taskbar web` 提供本地服务。
+交付上暂不拆出独立 `taskbar-web-server` 或 `taskbar-hub` 包。CLI 与服务端共用一个 npm 包和应用服务层，页面采用 Vite + Vue 3 + TypeScript，静态产物随 CLI 包分发。开发时使用 Vite dev server，产品运行仍由 `taskbar web` 提供本地服务；开发态的服务端只应答 JSON 接口，不承担页面分发，两者差异由显式开关表达（见 [dev-environment](dev-environment.md)）。
 
 ```mermaid
 flowchart LR
@@ -141,3 +150,5 @@ Git 和飞书各自保存成功、失败、旧版本和待补项。Git 失败不
 按已有 TB-BACKUP-001 / TB-BOARD-001 的范围交付共用同步执行、目的地存储与适配器后，本包接通 Web 执行、真实同步结果筛选和运行期间轮询；TB-SCHEDULE-001 再复用同一执行入口。本轮没有把这些依赖替换为虚拟实现，也未进行整包完成申报或归档。
 
 开发验证阶段使用仓库示例配置和隔离的临时安装目录。用户后续授权的代码分组提交及 0.4.0 本机安装试用已落实，结果见 verification；全局项目配置和其他业务项目不在修改范围。
+
+dev 环境（2026-11-18 已完成）：`web/lib/` 消除了与 `/api` 代理的前缀冲突，`taskbar web --no-static` 让 dev 下的服务端只应答 JSON，`npm run dev` 现在只起 API 与 Vite，发布态行为不变；见 [dev-environment](dev-environment.md) 与 [verification](verification.md)。待用户决定的是 [package-split](package-split.md) 的包拆分提议（需同步改 §1、AGENTS.md 组件表与 `review_scope`），未批准前保持单包结构。

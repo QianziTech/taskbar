@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue';
-import type { Task, TaskDetail } from '../api/types';
+import type { Task, TaskDetail } from '../lib/types';
 import {
   stateLabel,
   taskState,
