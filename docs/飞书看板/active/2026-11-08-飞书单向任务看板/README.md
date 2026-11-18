@@ -34,10 +34,10 @@ priority: P1
 - C2 凭据：本机凭据文件 `~/.taskbar/credentials.json`（`0600`，`TASKBAR_CREDENTIALS` 可覆盖），环境变量优先；Secret 与用户令牌不进 `config.json`、不进备份、不返回页面。
 - C3 目的地导入：粘贴 Base/文件夹链接即可解析 token 与租户域名，读取表与字段，按说明键名或约定中文名自动生成 `fieldIds`；缺列列出并在显式勾选后创建；`inspect` 只读，`import` 才写配置。
 - C4 身份：应用身份与用户身份（设备码 OAuth，令牌过期刷新一次）二选一；设备码不可用时保留粘贴 `user_access_token` 入口。
-- C5 入口：侧栏底部「⚙ 全局配置」承载跨项目凭据与授权，侧栏项目下方「⚙ 项目目的地设置」为弹窗；任务同步预览内的飞书卡片改为只读状态 + 两个跳转；CLI 增 `feishu settings|set|inspect|import|login|logout`。全局页按 section 组织，后续接入其他渠道无需再改入口。
+- C5 入口：侧栏底部「⚙ 全局配置」承载跨项目凭据与授权，侧栏项目下方「⚙ 项目目的地设置」为弹窗；任务同步预览内的飞书卡片改为只读状态 + 两个跳转；CLI 增 `feishu settings|set|inspect|import|login|logout|browse|create-folder|create-base`；弹窗内可直接浏览云空间选目的地，也可新建文件夹或新建多维表格并写入受管字段。全局页按 section 组织，后续接入其他渠道无需再改入口。
 - C6 指南：全局配置页内嵌分步清单，操作版见 [飞书接入配置指南](../../SOP/飞书接入配置指南.md)。
 - C7 直接选择：新增只读云空间浏览（Web「从账号选择表格/文件夹」与 `taskbar feishu browse`），逐层列出文件夹与多维表格并回填链接；缺 `drive:drive:readonly` 时显示所需 scope 与官方申请链接，粘贴链接的退路保留。
-- 验证：`npm test` 61 项通过（含 11 项新用例）、typecheck/lint/format 通过、本地服务接口与跨源拒绝手工验证；侧栏入口、目的地弹窗与「从账号选择」两态已用本机 Playwright 实际渲染；真实实例只读探测确认凭据可用、应用缺云空间读取权限，见 [验证记录](verification.md)。
+- 验证：`npm test` 63 项通过（含 13 项新用例）、typecheck/lint/format 通过、本地服务接口与跨源拒绝手工验证；侧栏入口、目的地弹窗、「从账号选择」两态与新建入口已用本机 Playwright 实际渲染；真实实例只读探测确认凭据可用、应用缺云空间与多维表格权限，新建与导入因此尚未在真实账号执行，见 [验证记录](verification.md)。
 
 ## 上一轮推进（2026-11-16）
 

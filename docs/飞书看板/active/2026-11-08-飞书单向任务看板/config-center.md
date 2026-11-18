@@ -38,6 +38,19 @@
 - 弹窗里两个链接旁边各有一个「从账号选择」按钮：选表格回填 Base 链接，选文件夹回填文件夹链接；两者都齐了自动读取表与字段。仍保留粘贴，权限不足时不是死路。
 - 权限缺口不吞错：`99991672` 会解析出所需 scope 与官方申请链接，界面显示「去开放平台开通 ↗」和「重新读取」。原因是本机实测该应用只有多维表格与云文档权限，缺 `drive:drive` / `drive:drive:readonly` / `space:document:retrieve`。
 - 应用身份与用户身份都从各自根目录开始；应用只能看到被授权为协作者的资源，所以"选不到"通常意味着没加协作者，而不是接口坏了。
+- 真机联调修掉两处：`drive/v1/files` 的 `order_by` 只接受 `EditedTime|CreatedTime`（原来写 `name` 被飞书判 `99992402` 参数非法）；权限缺口不再在弹窗里糊成一整段英文——`FeishuError` 增加可选 `scope`（由 `parseScopeRequest()` 解析 `99991672`），弹窗把红条收成"哪个接口 + 错误码"，另起一行给出 scope 与「去开放平台开通 ↗」。
+
+## 新建目的地（2026-11-17 四次调整）
+
+用户进一步要求：选择器要能拿到具体列表，并且能直接新建多维表格（带字段）与文件夹。
+
+- 浏览接口保持只读；新建单独开写接口，且只在用户点按钮时调用：
+  - `POST /api/settings/feishu/drive/folder`（`{ name, parent? }`）：父目录缺省为云空间根目录，返回 `{ token, name, url }`。
+  - `POST /api/settings/feishu/base`（`{ name, folder? }`）：建 Base → 建一张「任务」数据表（默认视图「全部任务」）→ 按 `fieldPlan` 写入全部受管字段（说明写规范键名、单选列带 options）→ 回读字段确认映射，返回 `{ appToken, url, tableId, created, missing }`。
+- 适配层新增 `Setup.createTable()`；`createFields()` 复用既有实现，避免两处字段定义漂移。
+- CLI 同步提供 `taskbar feishu create-folder --name <名称> [--folder <父目录>]`、`taskbar feishu create-base --name <名称> [--folder <所在文件夹>]`；两者都属显式写操作，help 文本已注明会真的在飞书里建东西。
+- 弹窗选择器顶部加一行「新建」：在 base 页签下建表并写字段，在文件夹页签下建目录；建完自动回填链接，两个链接齐备时自动执行「读取表与字段」，不用回飞书翻地址。
+- 新建失败与浏览失败共用同一套权限提示（scope 列表 + 申请链接），因为写接口缺的通常是 `bitable:app` / `space:folder:create`。
 
 ## 实施步骤
 
