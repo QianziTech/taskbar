@@ -73,6 +73,10 @@ export const api = {
         params: { query: folder ? { folder } : {} },
       }),
     ),
+  createDriveFolder: async (body: { name: string; parent?: string }) =>
+    value(await client.POST('/api/settings/feishu/drive/folder', { body })),
+  createDriveBase: async (body: { name: string; folder?: string }) =>
+    value(await client.POST('/api/settings/feishu/base', { body })),
   saveSettingsFeishu: async (body: {
     appId?: string;
     identity?: 'app' | 'user';

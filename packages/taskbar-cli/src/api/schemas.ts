@@ -279,6 +279,31 @@ export const feishuApplySchema = z.object({
   settings: feishuDestinationSchema,
   created: z.array(text),
 });
+export const feishuCreatedFolderSchema = z.object({
+  token: text,
+  name: text,
+  url: text.nullable(),
+});
+
+export const feishuCreatedBaseSchema = z.object({
+  appToken: text,
+  name: text,
+  url: text.nullable(),
+  tableId: text.nullable(),
+  created: z.array(text),
+  missing: z.array(text),
+});
+
+export const feishuCreateFolderSchema = z.object({
+  name: text,
+  parent: text.optional(),
+});
+
+export const feishuCreateBaseSchema = z.object({
+  name: text,
+  folder: text.optional(),
+});
+
 export const feishuDriveSchema = z.object({
   folder: z
     .object({ token: text, name: text, url: text.nullable() })
@@ -346,6 +371,10 @@ export const schemas = {
   FeishuInspection: feishuInspectionSchema,
   FeishuApply: feishuApplySchema,
   FeishuDrive: feishuDriveSchema,
+  FeishuCreatedFolder: feishuCreatedFolderSchema,
+  FeishuCreatedBase: feishuCreatedBaseSchema,
+  FeishuCreateFolder: feishuCreateFolderSchema,
+  FeishuCreateBase: feishuCreateBaseSchema,
   SyncAccepted: syncAcceptedSchema,
   Error: errorSchema,
 };
@@ -505,5 +534,21 @@ export const endpoints = {
     summary: '只读列出云空间目录，供直接选择多维表格与根文件夹',
     query: z.object({ folder: text.optional() }),
     response: 'FeishuDrive',
+  },
+  feishuCreateFolder: {
+    method: 'post',
+    path: '/api/settings/feishu/drive/folder',
+    summary: '新建任务根文件夹（显式写操作）',
+    query: emptyQuerySchema,
+    body: feishuCreateFolderSchema,
+    response: 'FeishuCreatedFolder',
+  },
+  feishuCreateBase: {
+    method: 'post',
+    path: '/api/settings/feishu/base',
+    summary: '新建多维表格并写入受管字段（显式写操作）',
+    query: emptyQuerySchema,
+    body: feishuCreateBaseSchema,
+    response: 'FeishuCreatedBase',
   },
 } as const;

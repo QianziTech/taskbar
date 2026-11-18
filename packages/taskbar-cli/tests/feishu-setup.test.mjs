@@ -22,6 +22,8 @@ import { UserTokenSource } from '../dist/adapters/feishu/auth.js';
 import {
   apply,
   browse,
+  createBase,
+  createFolder,
   destinationView,
   inspect,
   integrationView,
@@ -504,4 +506,126 @@ test('missing drive scope returns a grant link instead of a dead end', async (t)
   ]);
   assert.match(result.permission.grantUrl, /cli_testapp\/auth\?q=drive:drive/);
   assert.match(result.message, /粘贴链接/);
+});
+
+function creatingRemote() {
+  const fieldBodies = [];
+  const fetch = async (input, init = {}) => {
+    const url = new URL(String(input));
+    const route = url.pathname.replace('/open-apis', '');
+    const method = init.method ?? 'GET';
+    const ok = (data) =>
+      new Response(JSON.stringify({ code: 0, data }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    if (route === '/oauth/v3/token')
+      return new Response(
+        JSON.stringify({ code: 0, access_token: 'TOKEN', expires_in: 3600 }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    if (route === '/drive/explorer/v2/root_folder/meta')
+      return ok({ token: 'nodROOT' });
+    if (route === '/drive/v1/files/create_folder') {
+      const body = JSON.parse(String(init.body ?? '{}'));
+      assert.equal(body.folder_token, 'nodROOT');
+      assert.equal(body.name, 'TaskBar 资料');
+      return ok({
+        token: 'fldNew',
+        url: 'https://demo.feishu.cn/drive/folder/fldNew',
+      });
+    }
+    if (route === '/bitable/v1/apps' && method === 'POST') {
+      const body = JSON.parse(String(init.body ?? '{}'));
+      assert.equal(body.name, 'TaskBar 看板');
+      // 没指定文件夹时不传 folder_token，让表格落在我的空间
+      assert.equal(body.folder_token, undefined);
+      return ok({
+        app: {
+          app_token: 'basNew',
+          url: 'https://demo.feishu.cn/base/basNew',
+        },
+      });
+    }
+    if (route === '/bitable/v1/apps/basNew/tables' && method === 'POST') {
+      const body = JSON.parse(String(init.body ?? '{}'));
+      assert.equal(body.table.name, '任务');
+      return ok({ table_id: 'tblNew' });
+    }
+    if (
+      route === '/bitable/v1/apps/basNew/tables/tblNew/fields' &&
+      method === 'POST'
+    ) {
+      const body = JSON.parse(String(init.body ?? '{}'));
+      fieldBodies.push(body);
+      return ok({ field: { field_id: `fld${fieldBodies.length}` } });
+    }
+    if (
+      route === '/bitable/v1/apps/basNew/tables/tblNew/fields' &&
+      method === 'GET'
+    )
+      return ok({
+        items: fieldBodies.map((body, index) => ({
+          field_id: `fld${index}`,
+          field_name: body.field_name,
+          type: body.type,
+          description: body.description,
+        })),
+        has_more: false,
+      });
+    throw new Error(`Unexpected API ${method} ${route}`);
+  };
+  return { fetch, fieldBodies };
+}
+
+test('creating a folder falls back to the drive root as parent', async (t) => {
+  const f = workspace(t);
+  saveIntegration(f.config, {
+    appId: 'cli_testapp',
+    appSecret: 'SECRET',
+    tenantDomain: 'demo.feishu.cn',
+  });
+  const remote = creatingRemote();
+  const created = await createFolder(
+    f.config,
+    { name: 'TaskBar 资料' },
+    remote.fetch,
+  );
+  assert.deepEqual(created, {
+    token: 'fldNew',
+    name: 'TaskBar 资料',
+    url: 'https://demo.feishu.cn/drive/folder/fldNew',
+  });
+});
+
+test('creating a base writes every managed field with canonical keys', async (t) => {
+  const f = workspace(t);
+  saveIntegration(f.config, {
+    appId: 'cli_testapp',
+    appSecret: 'SECRET',
+    tenantDomain: 'demo.feishu.cn',
+  });
+  const remote = creatingRemote();
+  const created = await createBase(
+    f.config,
+    { name: 'TaskBar 看板' },
+    remote.fetch,
+  );
+
+  assert.equal(created.appToken, 'basNew');
+  assert.equal(created.tableId, 'tblNew');
+  assert.equal(created.url, 'https://demo.feishu.cn/base/basNew');
+  assert.equal(created.created.length, fieldPlan.length);
+  assert.deepEqual(created.missing, []);
+
+  // 字段说明写规范键名，单选列带选项，发布时才能按 key 找到列。
+  assert.deepEqual(
+    remote.fieldBodies.map((body) => body.description.text),
+    fieldPlan.map((item) => item.key),
+  );
+  const select = remote.fieldBodies.find(
+    (body) => body.property?.options?.length,
+  );
+  assert.ok(select, '至少一个单选列带选项');
+  assert.ok(select.property.options.every((option) => option.name));
 });

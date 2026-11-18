@@ -29,9 +29,30 @@ export class FeishuError extends Error {
     message: string,
     public readonly uncertain = false,
     public readonly code = 0,
+    /** 缺权限时飞书给的申请信息，供界面直接给出开通入口 */
+    public readonly scope?: ScopeRequest,
   ) {
     super(message);
   }
+}
+
+export interface ScopeRequest {
+  scopes: string[];
+  grantUrl: string;
+}
+
+/** 从"缺少 scope"的报错里取出所需权限与官方申请链接。 */
+export function parseScopeRequest(message: string): ScopeRequest | null {
+  const scopes =
+    message
+      .match(/required: \[([^\]]+)\]/)?.[1]
+      ?.split(',')
+      .map((item) => item.trim())
+      .filter(Boolean) ?? [];
+  const grantUrl =
+    message.match(/https:\/\/open\.feishu\.cn\/\S+?(?=\s|$)/)?.[0] ?? '';
+  if (!scopes.length && !grantUrl) return null;
+  return { scopes, grantUrl };
 }
 
 export class FeishuClient {
@@ -138,12 +159,16 @@ export class FeishuClient {
         await this.delay(500 * 2 ** attempt);
         continue;
       }
+      const detail = typeof data.msg === 'string' ? data.msg : '';
+      const message = this.redact(
+        `${method} ${route.split('?')[0]} 失败 (HTTP ${response.status}, code ${code}): ${detail || '检查权限和请求参数'}`,
+      );
+      const scope = code === 99991672 ? parseScopeRequest(message) : null;
       throw new FeishuError(
-        this.redact(
-          `${method} ${route.split('?')[0]} 失败 (HTTP ${response.status}, code ${code}): ${typeof data.msg === 'string' ? data.msg : '检查权限和请求参数'}`,
-        ),
+        message,
         response.status >= 500 && method !== 'GET',
         code,
+        ...(scope ? [scope] : []),
       );
     }
   }

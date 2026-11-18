@@ -204,6 +204,9 @@ Web 入口分两层：侧栏底部「⚙ 全局配置」是整页视图，填凭
 ```powershell
 taskbar feishu settings --json
 "cli_xxxxxxxx" | taskbar feishu set --app-id cli_xxxxxxxx --secret-stdin
+taskbar feishu browse
+taskbar feishu create-base --name "TaskBar 看板" [--folder "https://<租户>.feishu.cn/drive/folder/xxxx"]
+taskbar feishu create-folder --name "TaskBar 资料" [--folder "https://<租户>.feishu.cn/drive/folder/父目录"]
 taskbar feishu inspect --base "https://<租户>.feishu.cn/base/xxxx" --folder "https://<租户>.feishu.cn/drive/folder/xxxx"
 taskbar feishu import --project my-project --base "https://<租户>.feishu.cn/base/xxxx" --folder "https://<租户>.feishu.cn/drive/folder/xxxx"
 taskbar feishu login
@@ -215,7 +218,7 @@ taskbar sync --destination feishu --project my-project --task T-1
 taskbar status --project my-project --task T-1
 ```
 
-`feishu set` 的 Secret 用 `--secret-stdin` 从标准输入读取，避免留在 shell 历史。`import` 默认启用目的地并写入解析出的 `fieldIds`；缺字段时先报错，加 `--create-missing-fields` 才写远端结构，加 `--disable` 只保存不启用。全部命令支持 `--config <file>`，示例省略。保存与检查都不发布，启用后仍需显式 `sync`；`check` 只获取 token、读取字段和根目录，读取成功不证明写权限与查看者可读。未配置目的地不会阻断另一个已启用目的地；显式选择未启用端返回失败结果。接入步骤与权限清单见 [飞书接入配置指南](../../docs/飞书看板/SOP/飞书接入配置指南.md)。
+`feishu browse` 只读列目录；`feishu create-base` 会真的建多维表格、一张「任务」表和全部受管字段，`feishu create-folder` 会真的建目录，二者都只在明确需要时执行。`feishu set` 的 Secret 用 `--secret-stdin` 从标准输入读取，避免留在 shell 历史。`import` 默认启用目的地并写入解析出的 `fieldIds`；缺字段时先报错，加 `--create-missing-fields` 才写远端结构，加 `--disable` 只保存不启用。全部命令支持 `--config <file>`，示例省略。保存与检查都不发布，启用后仍需显式 `sync`；`check` 只获取 token、读取字段和根目录，读取成功不证明写权限与查看者可读。未配置目的地不会阻断另一个已启用目的地；显式选择未启用端返回失败结果。接入步骤与权限清单见 [飞书接入配置指南](../../docs/飞书看板/SOP/飞书接入配置指南.md)。
 
 必填字段见示例：身份、标题、模块、原状态、下一步和结果说明为文本，priority/三个分项状态为单选，两个入口为超链接，last_sync_at 为日期。priority 预设“紧急/高/普通/低”；分项状态预设 `success/partial/failed/not_configured` 等实际状态。可选分类、展示状态、Git 链接/commit/状态见 `src/adapters/feishu/config.ts`；展示状态选项为源机器状态与 `archived/unknown`，Git 状态至少预设 `not_configured`。字段重命名不影响映射，因为映射按 `field_id` 保存；类型不符直接报错，不在发布时改表。
 

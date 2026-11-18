@@ -11,6 +11,8 @@ import {
   browse,
   clearSecret,
   completeLogin,
+  createBase,
+  createFolder,
   importToken,
   inspect,
   integrationView,
@@ -151,6 +153,16 @@ export async function apiRoute(
       return logout(app.configPath);
     case 'feishuDrive':
       return browse(app.configPath, parse(endpoints.feishuDrive.query, query));
+    case 'feishuCreateFolder':
+      return createFolder(
+        app.configPath,
+        parse(endpoints.feishuCreateFolder.body, await body()),
+      );
+    case 'feishuCreateBase':
+      return createBase(
+        app.configPath,
+        parse(endpoints.feishuCreateBase.body, await body()),
+      );
     default:
       throw new ApplicationError('接口或请求方法不存在', 404);
   }

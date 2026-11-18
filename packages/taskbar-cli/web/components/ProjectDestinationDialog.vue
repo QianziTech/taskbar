@@ -21,12 +21,83 @@ const notice = ref('');
 const busy = ref('');
 const checked = ref<{ ok: boolean; message: string }>();
 
+/** 飞书缺权限的报错里带申请链接，单独摘出来做成可点的入口。 */
+const errorGrant = computed(() => grantOf(error.value));
+
+/** 有权限缺口时只留"哪个接口、什么错误码"，重复的英文原文交给下面一行概括。 */
+const errorSummary = computed(() => {
+  if (!errorGrant.value) return error.value;
+  return error.value.split(/Access denied\.|应用尚未开通/)[0]?.trim() ?? '';
+});
+
 // 直接选择：只读列目录，按文件夹逐层进入，选中表格或文件夹后回填到输入框。
 const picker = ref<'' | 'base' | 'folder'>('');
 const drive = ref<FeishuDrive>();
 const trail = ref<{ token: string; name: string }[]>([]);
 const picking = ref('');
 const pickerError = ref('');
+const createName = ref('');
+
+const createLabel = computed(() => {
+  if (picking.value === 'create') return '新建中…';
+  return picker.value === 'base' ? '新建并写入字段' : '新建文件夹';
+});
+
+/** 飞书缺权限的报错里带申请链接，摘出来做成可点的入口（两处提示共用）。 */
+function grantOf(text: string) {
+  const url = text.match(/https:\/\/open\.feishu\.cn\/\S+?(?=\s|$)/)?.[0] ?? '';
+  const scopes =
+    text
+      .match(/required: \[([^\]]+)\]/)?.[1]
+      ?.split(',')
+      .map((item) => item.trim())
+      .filter(Boolean) ?? [];
+  return url ? { url, scopes } : null;
+}
+
+const pickerGrant = computed(() => grantOf(pickerError.value));
+
+/** 在当前浏览位置新建；建完直接回填链接，用户不必再回飞书找。 */
+async function createHere() {
+  const name = createName.value.trim();
+  if (!name || !picker.value) return;
+  picking.value = 'create';
+  pickerError.value = '';
+  const parent = trail.value.at(-1)?.token;
+  try {
+    if (picker.value === 'base') {
+      const created = await api.createDriveBase({
+        name,
+        ...(parent === undefined ? {} : { folder: parent }),
+      });
+      baseLink.value = created.url ?? created.appToken;
+      createName.value = '';
+      picker.value = '';
+      notice.value =
+        `已新建「${created.name}」，写入 ${created.created.length} 个受管字段` +
+        (created.missing.length
+          ? `；仍缺 ${created.missing.length} 个：${created.missing.join('、')}`
+          : '') +
+        (folderLink.value.trim()
+          ? ''
+          : '。还差文档根文件夹，点「从账号选择文件夹」继续');
+    } else {
+      const created = await api.createDriveFolder({
+        name,
+        ...(parent === undefined ? {} : { parent }),
+      });
+      folderLink.value = created.url ?? created.token;
+      createName.value = '';
+      picker.value = '';
+      notice.value = `已新建文件夹「${created.name}」并填入根目录链接`;
+    }
+    if (baseLink.value.trim() && folderLink.value.trim()) await runInspect();
+  } catch (reason) {
+    pickerError.value = reasonText(reason);
+  } finally {
+    picking.value = '';
+  }
+}
 
 /** fetch 包装会把错误包成 Error，直接拼字符串会带出 "Error: " 前缀。 */
 function reasonText(reason: unknown): string {
@@ -221,7 +292,14 @@ onUnmounted(() => document.removeEventListener('keydown', onKey));
         token、读取表与字段并自动映射，不需要手抄 Base token 或
         field_id。凭据在左侧「全局配置」里统一设置。
       </p>
-      <p v-if="error" class="alert" role="alert">{{ error }}</p>
+      <p v-if="error" class="alert" role="alert">{{ errorSummary }}</p>
+      <p v-if="errorGrant" class="muted small">
+        缺少应用权限：{{ errorGrant.scopes.join('、') || '见上' }} ·
+        <a :href="errorGrant.url" target="_blank" rel="noopener"
+          >去开放平台开通 ↗</a
+        >
+        （开通后需重新发布版本；在此之前仍可先粘贴链接）
+      </p>
       <p v-if="notice" class="notice" role="status">{{ notice }}</p>
 
       <div class="grid">
@@ -267,8 +345,37 @@ onUnmounted(() => document.removeEventListener('keydown', onKey));
           </span>
           <button class="link" @click="picker = ''">收起</button>
         </header>
+        <div class="create">
+          <input
+            v-model="createName"
+            :placeholder="
+              picker === 'base'
+                ? '新建多维表格名称，如「TaskBar 任务看板」'
+                : '新建文件夹名称，如「TaskBar 资料」'
+            "
+          />
+          <button
+            :disabled="!createName.trim() || picking === 'create'"
+            @click="createHere"
+          >
+            {{ createLabel }}
+          </button>
+        </div>
+        <p class="muted small">
+          {{
+            picker === 'base'
+              ? '会新建多维表格、一张「任务」表和全部受管字段（字段说明写规范键名，单选列带选项），建完自动读取。'
+              : '会在当前目录新建文件夹，并用它作为本项目的文档根目录。'
+          }}
+        </p>
         <p v-if="pickerError" class="issue" role="alert">{{ pickerError }}</p>
-        <div v-else-if="drive?.permission" class="permission">
+        <p v-if="pickerGrant" class="muted small">
+          缺少应用权限：{{ pickerGrant.scopes.join('、') || '见上' }} ·
+          <a :href="pickerGrant.url" target="_blank" rel="noopener"
+            >去开放平台开通 ↗</a
+          >
+        </p>
+        <div v-if="!pickerError && drive?.permission" class="permission">
           <p class="issue">{{ drive.message }}</p>
           <p class="muted small">
             需要的权限：{{ drive.permission.scopes.join('、') }}
@@ -285,7 +392,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKey));
           </p>
           <button @click="loadDrive(trail.at(-1)?.token)">重新读取</button>
         </div>
-        <template v-else>
+        <template v-if="!pickerError && !drive?.permission">
           <ul class="entries">
             <li v-if="trail.length">
               <button class="entry up" @click="goUp">↑ 返回上一级</button>
@@ -530,6 +637,19 @@ select {
   color: var(--accent);
   cursor: pointer;
   font-size: 12px;
+}
+.create {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.create input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.create button {
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 .entries {
   list-style: none;

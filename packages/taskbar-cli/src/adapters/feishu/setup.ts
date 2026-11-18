@@ -125,8 +125,9 @@ export class Setup {
     entries: DriveFile[];
     ignored: number;
   }> {
+    // 只按修改时间倒序，不传名称排序：drive/v1/files 只接受 EditedTime/CreatedTime。
     const items = await this.client.list(
-      `/drive/v1/files?folder_token=${encodeURIComponent(folderToken)}&page_size=200&order_by=name&direction=asc`,
+      `/drive/v1/files?folder_token=${encodeURIComponent(folderToken)}&page_size=200&order_by=EditedTime&direction=DESC`,
       'files',
     );
     const entries: DriveFile[] = [];
@@ -215,6 +216,18 @@ export class Setup {
       created.push(key);
     }
     return created;
+  }
+
+  /** 在多维表格里新建数据表；新表只带默认视图，受管列随后单独创建。 */
+  async createTable(appToken: string, name: string): Promise<string> {
+    const data = await this.client.request(
+      'POST',
+      `/bitable/v1/apps/${encodeURIComponent(appToken)}/tables`,
+      {
+        table: { name, default_view_name: '全部任务' },
+      },
+    );
+    return identifier(data.table_id);
   }
 
   async createBase(

@@ -16,7 +16,9 @@ import {
 } from '../credentials.js';
 import {
   parseFeishuConfig,
+  fieldPlan,
   type FeishuConfig,
+  type FieldName,
 } from '../adapters/feishu/config.js';
 import {
   createTokenSource,
@@ -384,22 +386,6 @@ export interface DriveBrowse {
   message: string | null;
 }
 
-/** 从飞书缺权限的报错里取出所需 scope 与申请入口，避免让用户自己去猜。 */
-function permissionFrom(message: string): {
-  scopes: string[];
-  grantUrl: string;
-} {
-  const scopes =
-    message
-      .match(/required: \[([^\]]+)\]/)?.[1]
-      ?.split(',')
-      .map((item) => item.trim())
-      .filter(Boolean) ?? [];
-  const grantUrl =
-    message.match(/https:\/\/open\.feishu\.cn\/\S+?(?=\s|$)/)?.[0] ?? '';
-  return { scopes, grantUrl };
-}
-
 /**
  * 只读浏览云空间：从根目录或指定文件夹列出"能作为目的地"的条目。
  * 应用没有 drive:drive:readonly / space:document:retrieve 时不是抛错，
@@ -445,7 +431,7 @@ export async function browse(
         folder: null,
         entries: [],
         ignored: 0,
-        permission: permissionFrom(error.message),
+        permission: error.scope ?? null,
         message:
           '当前应用还不能浏览云空间，开通下方任一权限并重新发布版本后即可直接选择；在此之前仍可粘贴链接。',
       };
@@ -454,6 +440,103 @@ export async function browse(
       error instanceof Error ? error.message : String(error),
     );
   }
+}
+
+export interface CreatedFolder {
+  token: string;
+  name: string;
+  url: string | null;
+}
+
+/**
+ * 新建任务根文件夹。父目录默认是云空间根目录；
+ * 这是显式写操作，只在用户点"新建文件夹"时调用。
+ */
+export async function createFolder(
+  file: string,
+  input: { name: string; parent?: string | undefined },
+  transport: typeof fetch = fetch,
+): Promise<CreatedFolder> {
+  const name = input.name.trim();
+  if (!name) throw new ApplicationError('请填写文件夹名称');
+  const config = loadConfig(file);
+  const origin = originOf(config);
+  const setup = setupFor(file, transport);
+  const parent = input.parent?.trim()
+    ? parseFeishuInput(input.parent, 'folder').token
+    : await setup.root();
+  try {
+    const created = await setup.createFolder(name, parent);
+    return {
+      token: created.token,
+      name,
+      url:
+        created.url ??
+        (origin ? `${origin}/drive/folder/${created.token}` : null),
+    };
+  } catch (error) {
+    throw new ApplicationError(
+      error instanceof Error ? error.message : String(error),
+    );
+  }
+}
+
+export interface CreatedBase {
+  appToken: string;
+  name: string;
+  url: string | null;
+  tableId: string | null;
+  /** 本次实际建好的受管列 */
+  created: FieldName[];
+  /** 建完仍缺的受管列（字段类型受限时会留在这里） */
+  missing: FieldName[];
+}
+
+/**
+ * 新建多维表格：建表 + 建一张"任务"数据表 + 写入全部受管字段
+ * （字段说明写规范键名，单选列带选项），返回可直接用于目的地的链接。
+ */
+export async function createBase(
+  file: string,
+  input: { name: string; folder?: string | undefined },
+  transport: typeof fetch = fetch,
+): Promise<CreatedBase> {
+  const name = input.name.trim();
+  if (!name) throw new ApplicationError('请填写多维表格名称');
+  const config = loadConfig(file);
+  const origin = originOf(config);
+  const setup = setupFor(file, transport);
+  try {
+    const folderToken = input.folder?.trim()
+      ? parseFeishuInput(input.folder, 'folder').token
+      : undefined;
+    const app = await setup.createBase(name, folderToken);
+    const tableId = await setup.createTable(app.appToken, '任务');
+    const created = await setup.createFields(
+      app.appToken,
+      tableId,
+      fieldPlan.map((item) => item.key),
+    );
+    const mapping = mapFields(await setup.fields(app.appToken, tableId));
+    return {
+      appToken: app.appToken,
+      name,
+      url: app.url ?? (origin ? `${origin}/base/${app.appToken}` : null),
+      tableId,
+      created,
+      missing: mapping.missing,
+    };
+  } catch (error) {
+    throw new ApplicationError(
+      error instanceof Error ? error.message : String(error),
+    );
+  }
+}
+
+/** 租户域名（用于拼可点击链接）；未配置时返回空串。 */
+function originOf(config: Config): string {
+  const domain = config.integrations?.feishu?.tenantDomain ?? '';
+  return domain ? `https://${domain}` : '';
 }
 
 export interface DestinationInput {

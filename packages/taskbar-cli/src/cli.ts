@@ -8,6 +8,8 @@ import {
   apply,
   browse,
   completeLogin,
+  createBase,
+  createFolder,
   inspect,
   integrationView,
   logout,
@@ -53,6 +55,8 @@ taskbar feishu settings [--config <file>] [--json]
 taskbar feishu set --app-id <cli_...> [--identity app|user] [--tenant <域名>] [--secret-stdin] [--config <file>]
 taskbar feishu inspect --base <链接> --folder <链接> [--table <表 ID>] [--config <file>] [--json]
 taskbar feishu browse [--folder <文件夹链接或 token>] [--config <file>] [--json]
+taskbar feishu create-folder --name <名称> [--folder <父目录链接>] [--config <file>] [--json]
+taskbar feishu create-base --name <名称> [--folder <所在文件夹链接>] [--config <file>] [--json]
 taskbar feishu import --project <id> --base <链接> --folder <链接> [--table <表 ID>] [--create-missing-fields] [--disable] [--config <file>]
 taskbar feishu login [--device-code <code>] [--config <file>] [--json]
 taskbar feishu logout [--config <file>]
@@ -72,6 +76,7 @@ list 读取任务与 tasks list 保存本机身份映射；dry-run 不写数据�
 feishu set 的 Secret 用 --secret-stdin 从标准输入读取，避免留在 shell 历史里。
 feishu inspect/import 直接接受浏览器链接，不需要手抄 Base token 或 field_id。
 feishu browse 只读列出云空间里的多维表格与文件夹，供直接选择目的地。
+feishu create-folder/create-base 会真的在飞书里建目录或表格，只在明确需要时执行。
 Git 备份、restore 与定时同步尚未实施。`;
 
 interface FeishuValues {
@@ -80,6 +85,7 @@ interface FeishuValues {
   json?: boolean | undefined;
   base?: string | undefined;
   folder?: string | undefined;
+  name?: string | undefined;
   table?: string | undefined;
   identity?: string | undefined;
   tenant?: string | undefined;
@@ -157,6 +163,32 @@ async function feishuCommand(
           configPath(),
           raw ? { folder: parseFeishuInput(raw, 'folder').token } : {},
         ),
+      );
+      return;
+    }
+    case 'feishu create-folder': {
+      if (!values.name)
+        throw new Error(
+          '用法：taskbar feishu create-folder --name <名称> [--folder <父目录链接>]',
+        );
+      print(
+        await createFolder(configPath(), {
+          name: values.name,
+          ...(values.folder === undefined ? {} : { parent: values.folder }),
+        }),
+      );
+      return;
+    }
+    case 'feishu create-base': {
+      if (!values.name)
+        throw new Error(
+          '用法：taskbar feishu create-base --name <名称> [--folder <所在文件夹链接>]',
+        );
+      print(
+        await createBase(configPath(), {
+          name: values.name,
+          ...(values.folder === undefined ? {} : { folder: values.folder }),
+        }),
       );
       return;
     }
