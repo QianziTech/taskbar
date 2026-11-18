@@ -15,6 +15,7 @@ export type FeishuInspection = components['schemas']['FeishuInspection'];
 export type FeishuApply = components['schemas']['FeishuApply'];
 export type FeishuLogin = components['schemas']['FeishuLogin'];
 export type FeishuDestination = components['schemas']['FeishuDestination'];
+export type FeishuDrive = components['schemas']['FeishuDrive'];
 export type FeishuIdentity = components['schemas']['FeishuIdentity'];
 export type Materials = components['schemas']['Materials'];
 export type MaterialIssue = components['schemas']['MaterialIssue'];

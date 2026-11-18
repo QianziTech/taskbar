@@ -27,7 +27,11 @@ import {
   type IdentityStatus,
   type TokenSource,
 } from '../adapters/feishu/auth.js';
-import { FeishuClient, setupClient } from '../adapters/feishu/client.js';
+import {
+  FeishuClient,
+  FeishuError,
+  setupClient,
+} from '../adapters/feishu/client.js';
 import {
   Setup,
   mapFields,
@@ -362,6 +366,94 @@ function sourceFor(
 export function setupFor(file: string, transport: typeof fetch = fetch): Setup {
   const { source } = sourceFor(file, transport);
   return new Setup(setupClient(transport, undefined, source));
+}
+
+export interface DriveEntry {
+  token: string;
+  name: string;
+  kind: 'folder' | 'base';
+  url: string | null;
+}
+
+export interface DriveBrowse {
+  folder: { token: string; name: string; url: string | null } | null;
+  entries: DriveEntry[];
+  /** 同目录下与目的地无关的条目数量，用于说明"为什么只看到几项" */
+  ignored: number;
+  permission: { scopes: string[]; grantUrl: string } | null;
+  message: string | null;
+}
+
+/** 从飞书缺权限的报错里取出所需 scope 与申请入口，避免让用户自己去猜。 */
+function permissionFrom(message: string): {
+  scopes: string[];
+  grantUrl: string;
+} {
+  const scopes =
+    message
+      .match(/required: \[([^\]]+)\]/)?.[1]
+      ?.split(',')
+      .map((item) => item.trim())
+      .filter(Boolean) ?? [];
+  const grantUrl =
+    message.match(/https:\/\/open\.feishu\.cn\/\S+?(?=\s|$)/)?.[0] ?? '';
+  return { scopes, grantUrl };
+}
+
+/**
+ * 只读浏览云空间：从根目录或指定文件夹列出"能作为目的地"的条目。
+ * 应用没有 drive:drive:readonly / space:document:retrieve 时不是抛错，
+ * 而是返回权限缺口，让界面给出申请入口并保留粘贴链接的退路。
+ */
+export async function browse(
+  file: string,
+  input: { folder?: string | undefined } = {},
+  transport: typeof fetch = fetch,
+): Promise<DriveBrowse> {
+  const config = loadConfig(file);
+  const domain = config.integrations?.feishu?.tenantDomain ?? '';
+  const origin = domain ? `https://${domain}` : '';
+  const setup = setupFor(file, transport);
+  const wanted = input.folder?.trim() ?? '';
+  try {
+    const token = wanted || (await setup.root());
+    const current = wanted ? await setup.folder(wanted) : null;
+    const listing = await setup.files(token);
+    return {
+      folder: {
+        token,
+        name: current?.name ?? '我的空间',
+        url: current?.url ?? null,
+      },
+      entries: listing.entries.map((entry) => ({
+        token: entry.token,
+        name: entry.name || entry.token,
+        kind: entry.kind,
+        url:
+          entry.url ??
+          (origin
+            ? `${origin}${entry.kind === 'folder' ? '/drive/folder/' : '/base/'}${entry.token}`
+            : null),
+      })),
+      ignored: listing.ignored,
+      permission: null,
+      message: null,
+    };
+  } catch (error) {
+    if (error instanceof FeishuError && error.code === 99991672) {
+      return {
+        folder: null,
+        entries: [],
+        ignored: 0,
+        permission: permissionFrom(error.message),
+        message:
+          '当前应用还不能浏览云空间，开通下方任一权限并重新发布版本后即可直接选择；在此之前仍可粘贴链接。',
+      };
+    }
+    throw new ApplicationError(
+      error instanceof Error ? error.message : String(error),
+    );
+  }
 }
 
 export interface DestinationInput {

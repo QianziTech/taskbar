@@ -279,6 +279,22 @@ export const feishuApplySchema = z.object({
   settings: feishuDestinationSchema,
   created: z.array(text),
 });
+export const feishuDriveSchema = z.object({
+  folder: z
+    .object({ token: text, name: text, url: text.nullable() })
+    .nullable(),
+  entries: z.array(
+    z.object({
+      token: text,
+      name: text,
+      kind: z.enum(['folder', 'base']),
+      url: text.nullable(),
+    }),
+  ),
+  ignored: z.number().int(),
+  permission: z.object({ scopes: z.array(text), grantUrl: text }).nullable(),
+  message: text.nullable(),
+});
 export const syncAcceptedSchema = z.object({ accepted: z.literal(true) });
 export const errorSchema = z.object({ ok: z.literal(false), error: text });
 
@@ -329,6 +345,7 @@ export const schemas = {
   FeishuImport: feishuImportSchema,
   FeishuInspection: feishuInspectionSchema,
   FeishuApply: feishuApplySchema,
+  FeishuDrive: feishuDriveSchema,
   SyncAccepted: syncAcceptedSchema,
   Error: errorSchema,
 };
@@ -481,5 +498,12 @@ export const endpoints = {
     summary: '清除本机保存的用户令牌，不影响远端授权',
     body: emptyQuerySchema,
     response: 'FeishuIntegration',
+  },
+  feishuDrive: {
+    method: 'get',
+    path: '/api/settings/feishu/drive',
+    summary: '只读列出云空间目录，供直接选择多维表格与根文件夹',
+    query: z.object({ folder: text.optional() }),
+    response: 'FeishuDrive',
   },
 } as const;

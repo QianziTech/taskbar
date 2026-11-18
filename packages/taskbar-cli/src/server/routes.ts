@@ -8,6 +8,7 @@ import {
 } from '../application/feishu.js';
 import {
   apply,
+  browse,
   clearSecret,
   completeLogin,
   importToken,
@@ -148,6 +149,8 @@ export async function apiRoute(
       );
     case 'feishuLogout':
       return logout(app.configPath);
+    case 'feishuDrive':
+      return browse(app.configPath, parse(endpoints.feishuDrive.query, query));
     default:
       throw new ApplicationError('接口或请求方法不存在', 404);
   }

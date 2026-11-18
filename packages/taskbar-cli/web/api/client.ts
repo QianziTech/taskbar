@@ -67,6 +67,12 @@ export const api = {
       }),
     ),
   settingsFeishu: async () => value(await client.GET('/api/settings/feishu')),
+  browseDrive: async (folder?: string) =>
+    value(
+      await client.GET('/api/settings/feishu/drive', {
+        params: { query: folder ? { folder } : {} },
+      }),
+    ),
   saveSettingsFeishu: async (body: {
     appId?: string;
     identity?: 'app' | 'user';

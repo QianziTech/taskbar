@@ -21,6 +21,7 @@ import { fieldPlan, fieldTypes } from '../dist/adapters/feishu/config.js';
 import { UserTokenSource } from '../dist/adapters/feishu/auth.js';
 import {
   apply,
+  browse,
   destinationView,
   inspect,
   integrationView,
@@ -383,4 +384,124 @@ test('configuration rejects unknown integration fields instead of silently ignor
   raw.integrations.feishu.unknown = true;
   writeFileSync(f.config, JSON.stringify(raw));
   assert.throws(() => loadConfig(f.config), /不支持字段 unknown/);
+});
+
+function driveRemote({ permission = false } = {}) {
+  const calls = [];
+  const fetch = async (input) => {
+    const url = new URL(String(input));
+    const route = url.pathname.replace('/open-apis', '');
+    calls.push({ route, folder: url.searchParams.get('folder_token') });
+    if (route === '/oauth/v3/token')
+      return new Response(
+        JSON.stringify({ code: 0, access_token: 'TOKEN', expires_in: 3600 }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    if (permission)
+      return new Response(
+        JSON.stringify({
+          code: 99991672,
+          msg: 'Access denied. One of the following scopes is required: [drive:drive, drive:drive:readonly]. 点击链接申请并开通任一权限即可：https://open.feishu.cn/app/cli_testapp/auth?q=drive:drive&token_type=tenant',
+        }),
+        { status: 400, headers: { 'Content-Type': 'application/json' } },
+      );
+    const success = (data) =>
+      new Response(JSON.stringify({ code: 0, data }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    if (route === '/drive/explorer/v2/root_folder/meta')
+      return success({ token: 'nodROOT', id: 'nodROOT' });
+    if (route === '/drive/v1/files') {
+      if (url.searchParams.get('folder_token') === 'fldSub')
+        return success({
+          files: [{ token: 'basInner', name: '子目录里的表', type: 'bitable' }],
+          has_more: false,
+        });
+      return success({
+        files: [
+          { token: 'fldSub', name: '子目录', type: 'folder' },
+          { token: 'basMain', name: '任务看板', type: 'bitable' },
+          { token: 'docOne', name: '说明文档', type: 'docx' },
+          {
+            token: 'sctShortcut',
+            name: 'wiki 里的表',
+            type: 'shortcut',
+            shortcut_info: { target_type: 'bitable', target_token: 'basWiki' },
+          },
+        ],
+        has_more: false,
+      });
+    }
+    if (route === '/drive/v1/metas/batch_query')
+      return success({
+        metas: [
+          {
+            doc_token: 'fldSub',
+            title: '子目录',
+            url: 'https://demo.feishu.cn/drive/folder/fldSub',
+          },
+        ],
+        failed_list: [],
+      });
+    throw new Error(`Unexpected API ${route}`);
+  };
+  return { fetch, calls };
+}
+
+test('browsing lists folders and bitables so links need not be pasted', async (t) => {
+  const f = workspace(t);
+  saveIntegration(f.config, {
+    appId: 'cli_testapp',
+    appSecret: 'SECRET',
+    tenantDomain: 'demo.feishu.cn',
+  });
+  const remoteDrive = driveRemote();
+
+  const root = await browse(f.config, {}, remoteDrive.fetch);
+  assert.deepEqual(
+    root.entries.map((entry) => [entry.kind, entry.token, entry.name]),
+    [
+      ['folder', 'fldSub', '子目录'],
+      ['base', 'basMain', '任务看板'],
+      // 快捷方式按目标 token 走，避免选中 wiki 链接后无法继续解析。
+      ['base', 'basWiki', 'wiki 里的表'],
+    ],
+  );
+  assert.equal(root.ignored, 1);
+  assert.equal(root.folder.name, '我的空间');
+  assert.equal(
+    root.entries[0].url,
+    'https://demo.feishu.cn/drive/folder/fldSub',
+  );
+  assert.equal(root.entries[1].url, 'https://demo.feishu.cn/base/basMain');
+  assert.equal(root.permission, null);
+
+  const sub = await browse(f.config, { folder: 'fldSub' }, remoteDrive.fetch);
+  assert.equal(sub.folder.name, '子目录');
+  assert.deepEqual(
+    sub.entries.map((entry) => entry.token),
+    ['basInner'],
+  );
+});
+
+test('missing drive scope returns a grant link instead of a dead end', async (t) => {
+  const f = workspace(t);
+  saveIntegration(f.config, {
+    appId: 'cli_testapp',
+    appSecret: 'SECRET',
+    tenantDomain: 'demo.feishu.cn',
+  });
+  const result = await browse(
+    f.config,
+    {},
+    driveRemote({ permission: true }).fetch,
+  );
+  assert.deepEqual(result.entries, []);
+  assert.deepEqual(result.permission.scopes, [
+    'drive:drive',
+    'drive:drive:readonly',
+  ]);
+  assert.match(result.permission.grantUrl, /cli_testapp\/auth\?q=drive:drive/);
+  assert.match(result.message, /粘贴链接/);
 });

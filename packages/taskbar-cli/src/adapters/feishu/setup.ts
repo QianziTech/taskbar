@@ -19,6 +19,14 @@ export interface RemoteField {
   description: string;
 }
 
+/** 云空间目录里的一个条目；只保留能作为目的地的类型，其余在适配层就被过滤。 */
+export interface DriveFile {
+  token: string;
+  name: string;
+  kind: 'folder' | 'base';
+  url?: string;
+}
+
 export interface FieldMapping {
   fieldIds: Partial<Record<FieldName, string>>;
   /** 远端缺少的受管列，按创建顺序 */
@@ -97,6 +105,67 @@ export function mapFields(fields: RemoteField[]): FieldMapping {
 
 export class Setup {
   constructor(private client: FeishuClient) {}
+
+  /** 云空间根目录 token；应用身份与用户身份都可用，用于从"我的空间"开始浏览。 */
+  async root(): Promise<string> {
+    const data = await this.client.request(
+      'GET',
+      '/drive/explorer/v2/root_folder/meta',
+      undefined,
+      true,
+    );
+    return identifier(data.token ?? data.id);
+  }
+
+  /**
+   * 列出目录内容。只返回文件夹与多维表格：
+   * 快捷方式指向多维表格时按目标 token 走，避免用户选中后才发现解析不了。
+   */
+  async files(folderToken: string): Promise<{
+    entries: DriveFile[];
+    ignored: number;
+  }> {
+    const items = await this.client.list(
+      `/drive/v1/files?folder_token=${encodeURIComponent(folderToken)}&page_size=200&order_by=name&direction=asc`,
+      'files',
+    );
+    const entries: DriveFile[] = [];
+    let ignored = 0;
+    for (const item of items) {
+      const type = typeof item.type === 'string' ? item.type : '';
+      const shortcut =
+        item.shortcut_info && typeof item.shortcut_info === 'object'
+          ? (item.shortcut_info as Record<string, unknown>)
+          : undefined;
+      const target = shortcut ? String(shortcut.target_type ?? '') : type;
+      if (type === 'folder') {
+        entries.push({
+          token: identifier(item.token),
+          name: typeof item.name === 'string' ? item.name : '',
+          kind: 'folder',
+          ...(typeof item.url === 'string' ? { url: item.url } : {}),
+        });
+        continue;
+      }
+      if (target === 'bitable') {
+        entries.push({
+          token: identifier(
+            shortcut ? (shortcut.target_token ?? item.token) : item.token,
+          ),
+          name: typeof item.name === 'string' ? item.name : '',
+          kind: 'base',
+          // 快捷方式保留原链接：wiki 托管的表格要靠链接里的 token 继续解析。
+          ...(typeof item.url === 'string' ? { url: item.url } : {}),
+        });
+        continue;
+      }
+      ignored += 1;
+    }
+    return {
+      entries,
+      ignored,
+    };
+  }
 
   async tables(appToken: string): Promise<TableSummary[]> {
     const items = await this.client.list(

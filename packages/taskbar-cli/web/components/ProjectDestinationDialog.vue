@@ -1,7 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { api } from '../api/client';
-import type { FeishuInspection, FeishuSettings } from '../api/types';
+import type {
+  FeishuDrive,
+  FeishuInspection,
+  FeishuSettings,
+} from '../api/types';
 
 const props = defineProps<{ projectId: string }>();
 const emit = defineEmits<{ close: []; saved: [] }>();
@@ -16,6 +20,80 @@ const error = ref('');
 const notice = ref('');
 const busy = ref('');
 const checked = ref<{ ok: boolean; message: string }>();
+
+// 直接选择：只读列目录，按文件夹逐层进入，选中表格或文件夹后回填到输入框。
+const picker = ref<'' | 'base' | 'folder'>('');
+const drive = ref<FeishuDrive>();
+const trail = ref<{ token: string; name: string }[]>([]);
+const picking = ref('');
+const pickerError = ref('');
+
+/** fetch 包装会把错误包成 Error，直接拼字符串会带出 "Error: " 前缀。 */
+function reasonText(reason: unknown): string {
+  const text = reason instanceof Error ? reason.message : String(reason);
+  return text.replace(/^Error:\s*/, '');
+}
+
+async function openPicker(kind: 'base' | 'folder') {
+  picker.value = kind;
+  trail.value = [];
+  pickerError.value = '';
+  await loadDrive();
+}
+
+async function loadDrive(token?: string) {
+  picking.value = 'load';
+  pickerError.value = '';
+  try {
+    drive.value = await api.browseDrive(token);
+  } catch (reason) {
+    pickerError.value = reasonText(reason);
+  } finally {
+    picking.value = '';
+  }
+}
+
+function enterFolder(token: string, name: string) {
+  trail.value.push({ token, name });
+  void loadDrive(token);
+}
+
+function goUp() {
+  trail.value.pop();
+  void loadDrive(trail.value.at(-1)?.token);
+}
+
+function pickFolder(entry: {
+  token: string;
+  name: string;
+  url: string | null;
+}) {
+  folderLink.value = entry.url ?? entry.token;
+  picker.value = '';
+  pickerError.value = '';
+}
+
+function pickCurrentFolder() {
+  if (drive.value?.folder) pickFolder(drive.value.folder);
+}
+
+async function pick(entry: {
+  token: string;
+  name: string;
+  kind: 'folder' | 'base';
+  url: string | null;
+}) {
+  if (entry.kind === 'folder') {
+    if (picker.value === 'folder') pickFolder(entry);
+    else enterFolder(entry.token, entry.name);
+    return;
+  }
+  if (picker.value !== 'base') return;
+  baseLink.value = entry.url ?? entry.token;
+  picker.value = '';
+  // 两个链接都齐了才自动读取，否则先让用户补另一个。
+  if (folderLink.value.trim()) await runInspect();
+}
 
 const destination = computed(() => settings.value?.destination);
 const missing = computed(() => inspection.value?.mapping.missing ?? []);
@@ -48,7 +126,7 @@ async function load() {
       notice.value = `当前目的地：${value.destination.appToken} / ${value.destination.tableId}`;
     }
   } catch (reason) {
-    error.value = String(reason);
+    error.value = reasonText(reason);
   } finally {
     busy.value = '';
   }
@@ -65,7 +143,7 @@ async function runInspect() {
     });
     tableId.value = inspection.value.table?.id ?? '';
   } catch (reason) {
-    error.value = String(reason);
+    error.value = reasonText(reason);
   } finally {
     busy.value = '';
   }
@@ -89,7 +167,7 @@ async function apply() {
     emit('saved');
     await load();
   } catch (reason) {
-    error.value = String(reason);
+    error.value = reasonText(reason);
   } finally {
     busy.value = '';
   }
@@ -105,7 +183,7 @@ async function check() {
       message: result.diagnostic?.message ?? '未返回诊断',
     };
   } catch (reason) {
-    checked.value = { ok: false, message: String(reason) };
+    checked.value = { ok: false, message: reasonText(reason) };
   } finally {
     busy.value = '';
   }
@@ -164,11 +242,91 @@ onUnmounted(() => document.removeEventListener('keydown', onKey));
         <button :disabled="busy === 'inspect'" @click="runInspect">
           {{ busy === 'inspect' ? '读取中…' : '读取表与字段' }}
         </button>
+        <button :disabled="picking === 'load'" @click="openPicker('base')">
+          从账号选择表格
+        </button>
+        <button :disabled="picking === 'load'" @click="openPicker('folder')">
+          从账号选择文件夹
+        </button>
         <span v-if="destination?.tableId" class="muted small">
           当前 {{ destination.appToken }} / {{ destination.tableId }} · 已映射
           {{ destination.mappedFields }} 个字段 ·
           {{ destination.enabled ? '已启用' : '未启用' }}
         </span>
+      </div>
+
+      <div v-if="picker" class="picker">
+        <header class="picker-head">
+          <strong>{{
+            picker === 'base' ? '选择多维表格' : '选择根文件夹'
+          }}</strong>
+          <span class="muted small">
+            {{
+              trail.length ? trail.map((i) => i.name).join(' / ') : '我的空间'
+            }}
+          </span>
+          <button class="link" @click="picker = ''">收起</button>
+        </header>
+        <p v-if="pickerError" class="issue" role="alert">{{ pickerError }}</p>
+        <div v-else-if="drive?.permission" class="permission">
+          <p class="issue">{{ drive.message }}</p>
+          <p class="muted small">
+            需要的权限：{{ drive.permission.scopes.join('、') }}
+          </p>
+          <a
+            v-if="drive.permission.grantUrl"
+            :href="drive.permission.grantUrl"
+            target="_blank"
+            rel="noopener"
+            >去开放平台开通 ↗</a
+          >
+          <p class="muted small">
+            开通后需重新发布版本，再点下面的「重新读取」。也可以直接粘贴链接。
+          </p>
+          <button @click="loadDrive(trail.at(-1)?.token)">重新读取</button>
+        </div>
+        <template v-else>
+          <ul class="entries">
+            <li v-if="trail.length">
+              <button class="entry up" @click="goUp">↑ 返回上一级</button>
+            </li>
+            <li
+              v-for="entry in drive?.entries ?? []"
+              :key="`${entry.kind}:${entry.token}`"
+            >
+              <button
+                class="entry"
+                :disabled="picker === 'folder' && entry.kind === 'base'"
+                :title="
+                  picker === 'folder' && entry.kind === 'base'
+                    ? '这里只能选文件夹'
+                    : entry.token
+                "
+                @click="pick(entry)"
+              >
+                <span class="kind">{{
+                  entry.kind === 'folder' ? '文件夹' : '表格'
+                }}</span>
+                <span class="name">{{ entry.name }}</span>
+              </button>
+            </li>
+          </ul>
+          <p v-if="drive && !drive.entries.length" class="muted small">
+            这个位置没有可选的{{
+              picker === 'base' ? '多维表格' : '文件夹'
+            }}；换个目录试试。
+          </p>
+          <p v-if="drive?.ignored" class="muted small">
+            同目录另有
+            {{ drive.ignored }} 个文档或文件，不能作为目的地，已略过。
+          </p>
+          <button
+            v-if="picker === 'folder' && trail.length && drive?.folder"
+            @click="pickCurrentFolder"
+          >
+            就用当前文件夹：{{ drive.folder.name }}
+          </button>
+        </template>
       </div>
 
       <div v-if="inspection" class="inspection">
@@ -351,6 +509,76 @@ select {
 .fallback {
   margin-top: 10px;
   font-size: 12px;
+}
+.picker {
+  margin-top: 14px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 12px 14px;
+  background: #fbfdfe;
+}
+.picker-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.picker-head .link {
+  margin-left: auto;
+  background: none;
+  border: 0;
+  color: var(--accent);
+  cursor: pointer;
+  font-size: 12px;
+}
+.entries {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 240px;
+  overflow: auto;
+}
+.entry {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  padding: 7px 8px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.entry:hover:not(:disabled) {
+  background: #eef4f8;
+}
+.entry:disabled {
+  cursor: default;
+  color: var(--muted);
+}
+.entry .kind {
+  flex: 0 0 auto;
+  font-size: 11px;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 0 7px;
+}
+.entry .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.permission {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+  font-size: 12px;
+}
+.permission a {
+  color: var(--accent);
 }
 .fallback summary {
   cursor: pointer;

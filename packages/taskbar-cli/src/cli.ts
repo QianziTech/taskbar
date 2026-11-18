@@ -6,6 +6,7 @@ import { SyncBusyError } from './application/sync-lock.js';
 import { saveFeishuSettings, checkFeishu } from './application/feishu.js';
 import {
   apply,
+  browse,
   completeLogin,
   inspect,
   integrationView,
@@ -14,6 +15,7 @@ import {
   startLogin,
 } from './application/feishu-setup.js';
 import { TaskApplication } from './application/tasks.js';
+import { parseFeishuInput } from './adapters/feishu/links.js';
 import { selectionSchema } from './api/schemas.js';
 import {
   loadConfig,
@@ -50,6 +52,7 @@ taskbar status [--project <id>] [--task <id>] [--config <file>] [--json]
 taskbar feishu settings [--config <file>] [--json]
 taskbar feishu set --app-id <cli_...> [--identity app|user] [--tenant <域名>] [--secret-stdin] [--config <file>]
 taskbar feishu inspect --base <链接> --folder <链接> [--table <表 ID>] [--config <file>] [--json]
+taskbar feishu browse [--folder <文件夹链接或 token>] [--config <file>] [--json]
 taskbar feishu import --project <id> --base <链接> --folder <链接> [--table <表 ID>] [--create-missing-fields] [--disable] [--config <file>]
 taskbar feishu login [--device-code <code>] [--config <file>] [--json]
 taskbar feishu logout [--config <file>]
@@ -68,6 +71,7 @@ list 读取任务与 tasks list 保存本机身份映射；dry-run 不写数据�
 飞书凭据保存在本机凭据文件，项目只保存目的地；保存配置和预览不上传。
 feishu set 的 Secret 用 --secret-stdin 从标准输入读取，避免留在 shell 历史里。
 feishu inspect/import 直接接受浏览器链接，不需要手抄 Base token 或 field_id。
+feishu browse 只读列出云空间里的多维表格与文件夹，供直接选择目的地。
 Git 备份、restore 与定时同步尚未实施。`;
 
 interface FeishuValues {
@@ -143,6 +147,16 @@ async function feishuCommand(
           folder: values.folder,
           ...(values.table === undefined ? {} : { tableId: values.table }),
         }),
+      );
+      return;
+    }
+    case 'feishu browse': {
+      const raw = values.folder?.trim();
+      print(
+        await browse(
+          configPath(),
+          raw ? { folder: parseFeishuInput(raw, 'folder').token } : {},
+        ),
       );
       return;
     }

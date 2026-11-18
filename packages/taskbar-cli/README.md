@@ -199,7 +199,7 @@ Node.js、浏览器和 Vite 工具分别由 `tsconfig.json`、`web/tsconfig.json
 
 支持自建应用身份（`client_credentials`）与用户身份（设备码 OAuth）。凭据分两层：**全局** `integrations.feishu` 保存 App ID、身份、租户域名与环境变量名，**项目** `destinations.feishu` 只保存发布到哪（Base、表、根文件夹、字段映射）。App Secret 与用户令牌存在本机凭据文件（默认 `~/.taskbar/credentials.json`，`0600`，可用 `TASKBAR_CREDENTIALS` 覆盖），环境变量存在时优先；两者都不写入项目配置、不进入资料备份、不返回页面。仍直接调用 OpenAPI，不读取 lark-cli 的登录缓存。
 
-Web 入口分两层：侧栏底部「⚙ 全局配置」是整页视图，填凭据 →（用户身份）授权 → 查看项目目的地总表与权限清单；侧栏项目下方「⚙ 项目目的地设置」是弹窗，粘贴多维表格与文件夹链接 → 确认字段映射 → 保存并启用。**不需要手抄 Base token、Table ID、文件夹 token 或 field_id**：链接里的 token 与租户域名会被解析，表和字段会被读取，字段按说明里的规范键名或约定中文名自动映射，缺失列逐项列出并要求显式勾选才创建。任务「同步预览」里的飞书卡片只显示状态，并给出「配置本项目」与「全局配置」两个跳转。
+Web 入口分两层：侧栏底部「⚙ 全局配置」是整页视图，填凭据 →（用户身份）授权 → 查看项目目的地总表与权限清单；侧栏项目下方「⚙ 项目目的地设置」是弹窗，可「从账号选择表格 / 文件夹」逐层浏览云空间直接选，也可粘贴链接 → 确认字段映射 → 保存并启用。**不需要手抄 Base token、Table ID、文件夹 token 或 field_id**：链接里的 token 与租户域名会被解析，表和字段会被读取，字段按说明里的规范键名或约定中文名自动映射，缺失列逐项列出并要求显式勾选才创建。浏览需要云空间读取权限（`drive:drive:readonly` 或 `space:document:retrieve`）；缺权限时弹窗列出所需 scope 与官方申请链接，粘贴链接的路径始终可用。任务「同步预览」里的飞书卡片只显示状态，并给出「配置本项目」与「全局配置」两个跳转。
 
 ```powershell
 taskbar feishu settings --json
