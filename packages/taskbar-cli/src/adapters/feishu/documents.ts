@@ -53,6 +53,7 @@ export function adaptMarkdown(
 ) {
   const assets = new Map<string, Asset>();
   const issues: string[] = [];
+  const notes: string[] = [];
   const edits: { start: number; end: number; value: string }[] = [];
   const nodes: Node[] = [];
   function visit(node: Node) {
@@ -96,20 +97,21 @@ export function adaptMarkdown(
         );
         const remote = links.get(target);
         if (!remote || anchor || /^[a-z]+:|^\//i.test(raw ?? '')) {
-          issues.push(
-            `${file}: 链接 ${url} ${anchor ? '锚点尚待实际阅读验证' : '未选入本轮发布范围'}`,
+          // 链接降级只保留可读路径说明，不改变正文提交状态。
+          notes.push(
+            `${file}: 链接 ${url} ${anchor ? '锚点未验证，已保留路径说明' : '未选入本轮发布范围，已保留路径说明'}`,
           );
           replacement = `${label}（引用路径：${path.win32.isAbsolute(url) ? '范围外路径' : url}）`;
         } else replacement = `[${label}](${remote})`;
       } catch {
-        issues.push(`${file}: 无效引用`);
+        notes.push(`${file}: 无效引用，已保留原文`);
         replacement = label;
       }
     } else if (
       node.type === 'html' &&
       /<(?:img|iframe|script)\b/i.test(node.value ?? '')
     ) {
-      issues.push(`${file}: HTML 嵌入内容未转换`);
+      notes.push(`${file}: HTML 嵌入内容未转换，已保留源码`);
     }
     if (
       replacement !== undefined &&
@@ -125,7 +127,7 @@ export function adaptMarkdown(
   for (const edit of edits.sort((a, b) => b.start - a.start))
     markdown =
       markdown.slice(0, edit.start) + edit.value + markdown.slice(edit.end);
-  return { markdown, assets, issues };
+  return { markdown, assets, issues, notes };
 }
 
 export class Documents {
@@ -208,6 +210,7 @@ export class Documents {
     const { root, file, identity, material, links, selected, save } = options;
     const issues: string[] = [];
     const attachmentIssues: string[] = [];
+    const notes: string[] = [];
     if (material.replacementReady) {
       await this.remove(material.token, material.blocks);
       material.blocks = material.pendingBlocks;
@@ -226,6 +229,7 @@ export class Documents {
     const markdown = readFileSync(sourcePath(root, file), 'utf8');
     const adapted = adaptMarkdown(markdown, file, links);
     issues.push(...adapted.issues);
+    notes.push(...adapted.notes);
     const converted = await this.client.request(
       'POST',
       '/docx/v1/documents/blocks/convert',
@@ -402,7 +406,9 @@ export class Documents {
         const message = this.client.redact(
           `${file}: ${asset.type === 'mermaid' ? '图表' : '图片'}失败: ${error instanceof Error ? error.message : String(error)}`,
         );
-        (asset.type === 'mermaid' ? issues : attachmentIssues).push(message);
+        // 正文内嵌素材失败会让页面缺内容，仍算正文问题；
+        // 未被正文引用的上下文附件由 materials.unresolved 单独记录，不在此处降级。
+        issues.push(message);
       }
     }
     if (!issues.length && !attachmentIssues.length) {
@@ -414,7 +420,7 @@ export class Documents {
       delete material.replacementReady;
       save();
     }
-    return { issues, attachmentIssues };
+    return { issues, attachmentIssues, notes };
   }
   async recover(material: RemoteMaterial, identity: string) {
     const blocks = await this.blocks(material.token);

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
 import { api } from '../lib/client';
+import PermissionDialog from './PermissionDialog.vue';
 import type { FeishuIntegration, FeishuLogin } from '../lib/types';
 
 // 全局配置只放跨项目的东西：凭据、身份、权限清单。
@@ -21,6 +22,17 @@ const login = ref<FeishuLogin>();
 const tokenInput = ref('');
 const showTokenFallback = ref(false);
 const identity = computed(() => settings.value?.credentials);
+
+// 「查看所需权限」弹窗：清单来自后端 permissions.ts，申请链接在这里按当前
+// App ID 拼，没填 App ID 时只展示清单。
+const showPermissions = ref(false);
+const permissions = computed(() => settings.value?.permissions ?? []);
+const requiredScopes = computed(
+  () =>
+    permissions.value
+      .flatMap((group) => group.items)
+      .filter((item) => item.need === 'required').length,
+);
 
 function apply(value: FeishuIntegration) {
   settings.value = value;
@@ -203,6 +215,12 @@ onMounted(load);
         >
           删除本机 Secret
         </button>
+        <button :disabled="!permissions.length" @click="showPermissions = true">
+          查看所需权限
+        </button>
+        <span class="muted small">
+          共 {{ requiredScopes }} 项必填；点开可跳到飞书按 App ID 申请
+        </span>
       </div>
     </section>
 
@@ -328,10 +346,16 @@ onMounted(load);
       <p class="muted small">
         配置文件 <code>{{ settings?.configPath }}</code> 只保存 App ID
         与项目目的地；App Secret
-        与用户令牌保存在本机凭据文件，不进入资料备份。操作步骤见
-        《飞书接入配置指南》。
+        与用户令牌保存在本机凭据文件，不进入资料备份。逐接口的完整清单与申请链接见上方「查看所需权限」，操作步骤见《飞书接入配置指南》。
       </p>
     </section>
+
+    <PermissionDialog
+      v-if="showPermissions"
+      :app-id="form.appId"
+      :groups="permissions"
+      @close="showPermissions = false"
+    />
   </div>
 </template>
 <style scoped>

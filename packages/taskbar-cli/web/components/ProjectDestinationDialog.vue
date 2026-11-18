@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { api } from '../lib/client';
+import BaseDialog from './BaseDialog.vue';
 import type {
   FeishuDrive,
   FeishuInspection,
@@ -325,300 +326,239 @@ async function check() {
   }
 }
 
-function onKey(event: KeyboardEvent) {
-  if (event.key === 'Escape') emit('close');
-}
-onMounted(() => {
-  void load();
-  document.addEventListener('keydown', onKey);
-});
-onUnmounted(() => document.removeEventListener('keydown', onKey));
+// Esc 关闭由 BaseDialog 统一处理。
+onMounted(() => void load());
 </script>
 <template>
-  <div class="backdrop" role="presentation" @click.self="emit('close')">
-    <div
-      class="dialog"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="destination-title"
-    >
-      <header>
-        <div>
-          <div class="eyebrow">项目设置 · {{ projectId }}</div>
-          <h2 id="destination-title">飞书目的地</h2>
-        </div>
-        <button class="close" aria-label="关闭" @click="emit('close')">
-          ✕
-        </button>
-      </header>
+  <BaseDialog
+    title="飞书目的地"
+    :eyebrow="`项目设置 · ${projectId}`"
+    @close="emit('close')"
+  >
+    <p class="muted small">
+      粘贴多维表格和文件夹链接即可，向导会解析
+      token、读取表与字段并自动映射，不需要手抄 Base token 或
+      field_id。凭据在左侧「全局配置」里统一设置。
+    </p>
+    <p v-if="error" class="alert" role="alert">{{ errorSummary }}</p>
+    <p v-if="errorGrant" class="muted small">
+      缺少应用权限：{{ errorGrant.scopes.join('、') || '见上' }} ·
+      <a :href="errorGrant.url" target="_blank" rel="noopener"
+        >去开放平台开通 ↗</a
+      >
+      （开通后需重新发布版本；在此之前仍可先粘贴链接）
+    </p>
+    <p v-if="notice" class="notice" role="status">{{ notice }}</p>
 
+    <div class="grid">
+      <label
+        >多维表格链接<input
+          v-model="baseLink"
+          placeholder="https://<租户>.feishu.cn/base/xxxx"
+          spellcheck="false"
+      /></label>
+      <label
+        >文档根文件夹链接<input
+          v-model="folderLink"
+          placeholder="https://<租户>.feishu.cn/drive/folder/xxxx"
+          spellcheck="false"
+      /></label>
+    </div>
+    <div class="row">
+      <button :disabled="busy === 'inspect'" @click="runInspect">
+        {{ busy === 'inspect' ? '读取中…' : '读取表与字段' }}
+      </button>
+      <button :disabled="picking === 'load'" @click="openPicker('base')">
+        从账号选择表格
+      </button>
+      <button :disabled="picking === 'load'" @click="openPicker('folder')">
+        从账号选择文件夹
+      </button>
+      <span v-if="destination?.tableId" class="muted small">
+        当前 {{ destination.appToken }} / {{ destination.tableId }} · 已映射
+        {{ destination.mappedFields }} 个字段 ·
+        {{ destination.enabled ? '已启用' : '未启用' }}
+      </span>
+    </div>
+
+    <div v-if="picker" class="picker">
+      <header class="picker-head">
+        <strong>{{
+          picker === 'base' ? '选择多维表格' : '选择根文件夹'
+        }}</strong>
+        <span class="muted small">
+          {{ trail.length ? trail.map((i) => i.name).join(' / ') : '我的空间' }}
+        </span>
+        <button class="link" @click="picker = ''">收起</button>
+      </header>
+      <div class="create">
+        <input
+          v-model="createName"
+          :placeholder="
+            picker === 'base'
+              ? '新建多维表格名称，如「TaskBar 任务看板」'
+              : '新建文件夹名称，如「TaskBar 资料」'
+          "
+        />
+        <button
+          :disabled="!createName.trim() || picking === 'create'"
+          @click="createHere"
+        >
+          {{ createLabel }}
+        </button>
+      </div>
       <p class="muted small">
-        粘贴多维表格和文件夹链接即可，向导会解析
-        token、读取表与字段并自动映射，不需要手抄 Base token 或
-        field_id。凭据在左侧「全局配置」里统一设置。
+        {{
+          picker === 'base'
+            ? '会新建多维表格并一次建好「任务」表与全部受管列（「任务标题」作为首列索引列，单选列带选项），同时清掉飞书自带的默认数据表；建完自动读取。'
+            : '会在当前目录新建文件夹，并用它作为本项目的文档根目录。'
+        }}
       </p>
-      <p v-if="error" class="alert" role="alert">{{ errorSummary }}</p>
-      <p v-if="errorGrant" class="muted small">
-        缺少应用权限：{{ errorGrant.scopes.join('、') || '见上' }} ·
-        <a :href="errorGrant.url" target="_blank" rel="noopener"
+      <p v-if="pickerError" class="issue" role="alert">{{ pickerError }}</p>
+      <p v-if="pickerGrant" class="muted small">
+        缺少应用权限：{{ pickerGrant.scopes.join('、') || '见上' }} ·
+        <a :href="pickerGrant.url" target="_blank" rel="noopener"
           >去开放平台开通 ↗</a
         >
-        （开通后需重新发布版本；在此之前仍可先粘贴链接）
       </p>
-      <p v-if="notice" class="notice" role="status">{{ notice }}</p>
-
-      <div class="grid">
-        <label
-          >多维表格链接<input
-            v-model="baseLink"
-            placeholder="https://<租户>.feishu.cn/base/xxxx"
-            spellcheck="false"
-        /></label>
-        <label
-          >文档根文件夹链接<input
-            v-model="folderLink"
-            placeholder="https://<租户>.feishu.cn/drive/folder/xxxx"
-            spellcheck="false"
-        /></label>
-      </div>
-      <div class="row">
-        <button :disabled="busy === 'inspect'" @click="runInspect">
-          {{ busy === 'inspect' ? '读取中…' : '读取表与字段' }}
-        </button>
-        <button :disabled="picking === 'load'" @click="openPicker('base')">
-          从账号选择表格
-        </button>
-        <button :disabled="picking === 'load'" @click="openPicker('folder')">
-          从账号选择文件夹
-        </button>
-        <span v-if="destination?.tableId" class="muted small">
-          当前 {{ destination.appToken }} / {{ destination.tableId }} · 已映射
-          {{ destination.mappedFields }} 个字段 ·
-          {{ destination.enabled ? '已启用' : '未启用' }}
-        </span>
-      </div>
-
-      <div v-if="picker" class="picker">
-        <header class="picker-head">
-          <strong>{{
-            picker === 'base' ? '选择多维表格' : '选择根文件夹'
-          }}</strong>
-          <span class="muted small">
-            {{
-              trail.length ? trail.map((i) => i.name).join(' / ') : '我的空间'
-            }}
-          </span>
-          <button class="link" @click="picker = ''">收起</button>
-        </header>
-        <div class="create">
-          <input
-            v-model="createName"
-            :placeholder="
-              picker === 'base'
-                ? '新建多维表格名称，如「TaskBar 任务看板」'
-                : '新建文件夹名称，如「TaskBar 资料」'
-            "
-          />
-          <button
-            :disabled="!createName.trim() || picking === 'create'"
-            @click="createHere"
-          >
-            {{ createLabel }}
-          </button>
-        </div>
+      <div v-if="!pickerError && drive?.permission" class="permission">
+        <p class="issue">{{ drive.message }}</p>
         <p class="muted small">
-          {{
-            picker === 'base'
-              ? '会新建多维表格并一次建好「任务」表与全部受管列（「任务标题」作为首列索引列，单选列带选项），同时清掉飞书自带的默认数据表；建完自动读取。'
-              : '会在当前目录新建文件夹，并用它作为本项目的文档根目录。'
-          }}
+          需要的权限：{{ drive.permission.scopes.join('、') }}
         </p>
-        <p v-if="pickerError" class="issue" role="alert">{{ pickerError }}</p>
-        <p v-if="pickerGrant" class="muted small">
-          缺少应用权限：{{ pickerGrant.scopes.join('、') || '见上' }} ·
-          <a :href="pickerGrant.url" target="_blank" rel="noopener"
-            >去开放平台开通 ↗</a
-          >
+        <a
+          v-if="drive.permission.grantUrl"
+          :href="drive.permission.grantUrl"
+          target="_blank"
+          rel="noopener"
+          >去开放平台开通 ↗</a
+        >
+        <p class="muted small">
+          开通后需重新发布版本，再点下面的「重新读取」。也可以直接粘贴链接。
         </p>
-        <div v-if="!pickerError && drive?.permission" class="permission">
-          <p class="issue">{{ drive.message }}</p>
-          <p class="muted small">
-            需要的权限：{{ drive.permission.scopes.join('、') }}
-          </p>
-          <a
-            v-if="drive.permission.grantUrl"
-            :href="drive.permission.grantUrl"
-            target="_blank"
-            rel="noopener"
-            >去开放平台开通 ↗</a
+        <button @click="loadDrive(trail.at(-1)?.token)">重新读取</button>
+      </div>
+      <template v-if="!pickerError && !drive?.permission">
+        <ul class="entries">
+          <li v-if="trail.length">
+            <button class="entry up" @click="goUp">↑ 返回上一级</button>
+          </li>
+          <li
+            v-for="entry in drive?.entries ?? []"
+            :key="`${entry.kind}:${entry.token}`"
           >
-          <p class="muted small">
-            开通后需重新发布版本，再点下面的「重新读取」。也可以直接粘贴链接。
-          </p>
-          <button @click="loadDrive(trail.at(-1)?.token)">重新读取</button>
-        </div>
-        <template v-if="!pickerError && !drive?.permission">
-          <ul class="entries">
-            <li v-if="trail.length">
-              <button class="entry up" @click="goUp">↑ 返回上一级</button>
-            </li>
-            <li
-              v-for="entry in drive?.entries ?? []"
-              :key="`${entry.kind}:${entry.token}`"
+            <button
+              class="entry"
+              :disabled="picker === 'folder' && entry.kind === 'base'"
+              :title="
+                picker === 'folder' && entry.kind === 'base'
+                  ? '这里只能选文件夹'
+                  : entry.token
+              "
+              @click="pick(entry)"
             >
-              <button
-                class="entry"
-                :disabled="picker === 'folder' && entry.kind === 'base'"
-                :title="
-                  picker === 'folder' && entry.kind === 'base'
-                    ? '这里只能选文件夹'
-                    : entry.token
-                "
-                @click="pick(entry)"
-              >
-                <span class="kind">{{
-                  entry.kind === 'folder' ? '文件夹' : '表格'
-                }}</span>
-                <span class="name">{{ entry.name }}</span>
-              </button>
-            </li>
-          </ul>
-          <p v-if="drive && !drive.entries.length" class="muted small">
-            这个位置没有可选的{{
-              picker === 'base' ? '多维表格' : '文件夹'
-            }}；换个目录试试。
-          </p>
-          <p v-if="drive?.ignored" class="muted small">
-            同目录另有
-            {{ drive.ignored }} 个文档或文件，不能作为目的地，已略过。
-          </p>
-          <button
-            v-if="picker === 'folder' && trail.length && drive?.folder"
-            @click="pickCurrentFolder"
-          >
-            就用当前文件夹：{{ drive.folder.name }}
-          </button>
-        </template>
-      </div>
-
-      <div v-if="inspection" class="inspection">
-        <p>
-          <strong>{{ inspection.base.name }}</strong> · 文件夹
-          {{ inspection.folder.name }} · 正文前缀
-          <code>{{ inspection.documentUrlBase }}</code>
+              <span class="kind">{{
+                entry.kind === 'folder' ? '文件夹' : '表格'
+              }}</span>
+              <span class="name">{{ entry.name }}</span>
+            </button>
+          </li>
+        </ul>
+        <p v-if="drive && !drive.entries.length" class="muted small">
+          这个位置没有可选的{{
+            picker === 'base' ? '多维表格' : '文件夹'
+          }}；换个目录试试。
         </p>
-        <p v-for="(issue, i) in inspection.issues" :key="i" class="issue">
-          {{ issue }}
+        <p v-if="drive?.ignored" class="muted small">
+          同目录另有
+          {{ drive.ignored }} 个文档或文件，不能作为目的地，已略过。
         </p>
-        <label v-if="inspection.tables.length > 1" class="inline">
-          任务表
-          <select v-model="tableId" @change="runInspect">
-            <option value="">请选择</option>
-            <option v-for="t in inspection.tables" :key="t.id" :value="t.id">
-              {{ t.name }}（{{ t.id }}）
-            </option>
-          </select>
-        </label>
-        <p v-if="inspection.table" class="muted small">
-          已自动映射 {{ bound.length }} 个字段：
-          <span v-for="item in bound" :key="item.key" class="chip"
-            >{{ item.name }} → {{ item.key }}</span
-          >
-        </p>
-        <p v-if="missing.length" class="issue">
-          缺少受管字段：{{ missing.join('、') }}
-        </p>
-        <label v-if="missing.length" class="inline">
-          <input
-            v-model="createMissing"
-            type="checkbox"
-          />同意在飞书表中创建这些字段（会写远端结构）
-        </label>
-        <details v-if="unbound.length" class="fallback">
-          <summary>
-            {{ unbound.length }} 个未识别的远端字段（不会写入，可手工删除）
-          </summary>
-          <p class="muted small">
-            {{ unbound.map((f) => `${f.name}(${f.id})`).join('、') }}
-          </p>
-        </details>
-      </div>
-
-      <footer>
         <button
-          class="primary"
-          :disabled="busy === 'apply' || !inspection?.table"
-          @click="apply"
+          v-if="picker === 'folder' && trail.length && drive?.folder"
+          @click="pickCurrentFolder"
         >
-          {{ busy === 'apply' ? '保存中…' : '保存并启用' }}
+          就用当前文件夹：{{ drive.folder.name }}
         </button>
-        <button
-          :disabled="!destination?.tableId || busy === 'check' || dirty"
-          :title="
-            dirty
-              ? '表单还有未保存的改动，检查连接只读取已保存的目的地'
-              : '只读取已保存目的地的字段与目录'
-          "
-          @click="check"
-        >
-          {{ busy === 'check' ? '检查中…' : '检查连接' }}
-        </button>
-        <button @click="emit('close')">关闭</button>
-        <span v-if="dirty" class="muted small"
-          >表单还有未保存的改动：先「保存并启用」，再检查连接</span
-        >
-        <span
-          v-if="checked"
-          :class="checked.ok ? 'ok' : 'issue'"
-          class="check-result"
-          >{{ checked.message }}</span
-        >
-      </footer>
+      </template>
     </div>
-  </div>
+
+    <div v-if="inspection" class="inspection">
+      <p>
+        <strong>{{ inspection.base.name }}</strong> · 文件夹
+        {{ inspection.folder.name }} · 正文前缀
+        <code>{{ inspection.documentUrlBase }}</code>
+      </p>
+      <p v-for="(issue, i) in inspection.issues" :key="i" class="issue">
+        {{ issue }}
+      </p>
+      <label v-if="inspection.tables.length > 1" class="inline">
+        任务表
+        <select v-model="tableId" @change="runInspect">
+          <option value="">请选择</option>
+          <option v-for="t in inspection.tables" :key="t.id" :value="t.id">
+            {{ t.name }}（{{ t.id }}）
+          </option>
+        </select>
+      </label>
+      <p v-if="inspection.table" class="muted small">
+        已自动映射 {{ bound.length }} 个字段：
+        <span v-for="item in bound" :key="item.key" class="chip"
+          >{{ item.name }} → {{ item.key }}</span
+        >
+      </p>
+      <p v-if="missing.length" class="issue">
+        缺少受管字段：{{ missing.join('、') }}
+      </p>
+      <label v-if="missing.length" class="inline">
+        <input
+          v-model="createMissing"
+          type="checkbox"
+        />同意在飞书表中创建这些字段（会写远端结构）
+      </label>
+      <details v-if="unbound.length" class="fallback">
+        <summary>
+          {{ unbound.length }} 个未识别的远端字段（不会写入，可手工删除）
+        </summary>
+        <p class="muted small">
+          {{ unbound.map((f) => `${f.name}(${f.id})`).join('、') }}
+        </p>
+      </details>
+    </div>
+
+    <template #footer>
+      <button
+        class="primary"
+        :disabled="busy === 'apply' || !inspection?.table"
+        @click="apply"
+      >
+        {{ busy === 'apply' ? '保存中…' : '保存并启用' }}
+      </button>
+      <button
+        :disabled="!destination?.tableId || busy === 'check' || dirty"
+        :title="
+          dirty
+            ? '表单还有未保存的改动，检查连接只读取已保存的目的地'
+            : '只读取已保存目的地的字段与目录'
+        "
+        @click="check"
+      >
+        {{ busy === 'check' ? '检查中…' : '检查连接' }}
+      </button>
+      <button @click="emit('close')">关闭</button>
+      <span v-if="dirty" class="muted small"
+        >表单还有未保存的改动：先「保存并启用」，再检查连接</span
+      >
+      <span
+        v-if="checked"
+        :class="checked.ok ? 'ok' : 'issue'"
+        class="check-result"
+        >{{ checked.message }}</span
+      >
+    </template>
+  </BaseDialog>
 </template>
 <style scoped>
-.backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 30;
-  background: rgb(32 55 68 / 42%);
-  display: grid;
-  place-items: center;
-  padding: 24px;
-}
-.dialog {
-  background: white;
-  border-radius: 10px;
-  width: min(760px, 100%);
-  max-height: calc(100vh - 48px);
-  overflow: auto;
-  padding: 22px 24px 18px;
-  box-shadow: 0 18px 60px #16232b40;
-}
-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-}
-header h2 {
-  font-size: 18px;
-  margin-top: 4px;
-}
-.close {
-  border: 0;
-  background: none;
-  font-size: 16px;
-  cursor: pointer;
-  color: var(--muted);
-}
-.eyebrow {
-  font-size: 11px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
+/* 弹窗外壳（遮罩、标题栏、底部操作区）来自 BaseDialog，这里只留内容样式。 */
 .grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -778,15 +718,6 @@ select {
 .fallback summary {
   cursor: pointer;
   color: var(--muted);
-}
-footer {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-top: 18px;
-  padding-top: 14px;
-  border-top: 1px solid var(--line);
 }
 .check-result {
   flex-basis: 100%;

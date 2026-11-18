@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { displayStates } from '../../states.js';
 
 const resource = z
   .string()
@@ -49,16 +50,7 @@ export const fieldPlan: readonly {
     key: 'display_state',
     name: '任务状态',
     required: false,
-    select: [
-      '进行中',
-      '调研中',
-      '计划中',
-      '阻塞',
-      '已完成',
-      '已取消',
-      '已替代',
-      '待确认',
-    ],
+    select: displayStates,
   },
   {
     key: 'priority',
@@ -98,6 +90,22 @@ export const fieldPlan: readonly {
   { key: 'last_sync_at', name: '最近完整同步', required: true },
   { key: 'sync_message', name: '同步说明', required: true },
 ];
+
+/**
+ * 发布分项状态 → 看板中文文案。库里记机器状态（success/partial/…），
+ * 单选列只接受这组固定选项，未识别状态落到「未覆盖」而不是新建选项。
+ */
+export const statusLabels: Record<string, string> = {
+  success: '成功',
+  partial: '部分完成',
+  failed: '失败',
+  pending: '未覆盖',
+  not_configured: '不适用',
+  source_missing: '失败',
+  outdated: '部分完成',
+};
+export const statusLabel = (value: string): string =>
+  statusLabels[value] ?? '未覆盖';
 
 const fieldIds = z
   .strictObject({

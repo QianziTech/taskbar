@@ -6,6 +6,7 @@ import {
   type FeishuUserToken,
 } from '../../credentials.js';
 import { FeishuError, object, type ObjectData } from './client.js';
+import { defaultScopes } from './permissions.js';
 
 /** 官方 token 端点；应用身份与用户身份共用，靠 grant_type 区分。 */
 export const tokenEndpoint = 'https://accounts.feishu.cn/oauth/v3/token';
@@ -330,22 +331,12 @@ export function createTokenSource(options: TokenSourceOptions): TokenSource {
   return new AppTokenSource(options.appId, secret.value, transport);
 }
 
-/** 设备码授权需要的默认用户权限；可用 TASKBAR_FEISHU_SCOPES 覆盖。 */
-export const defaultUserScopes = [
-  'base:app:read',
-  'base:table:read',
-  'base:field:read',
-  'base:field:create',
-  'base:record:create',
-  'base:record:update',
-  'base:record:read',
-  'docx:document:create',
-  'docx:document:readonly',
-  'docx:document:write_only',
-  'docs:document.media:upload',
-  'drive:drive.metadata:readonly',
-  'space:folder:create',
-].join(' ');
+/**
+ * 设备码授权需要的默认用户权限；可用 TASKBAR_FEISHU_SCOPES 覆盖。
+ * 清单本身在 permissions.ts（docs/SOP §2.1 的唯一代码来源），这里只取
+ * default=true 的项——申请应用未开通的 scope 会让授权页直接报错。
+ */
+export const defaultUserScopes = defaultScopes.join(' ');
 
 export function requestedScopes(): string {
   const scope = process.env.TASKBAR_FEISHU_SCOPES?.trim() || defaultUserScopes;

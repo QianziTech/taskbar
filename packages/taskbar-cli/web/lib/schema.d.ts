@@ -682,6 +682,19 @@ export interface components {
         status: 'done' | 'todo' | 'unknown';
         detail: string;
       }[];
+      permissions: {
+        id: string;
+        title: string;
+        detail: string;
+        items: {
+          scope: string;
+          purpose: string;
+          call: string;
+          /** @enum {string} */
+          need: 'required' | 'conditional' | 'optional';
+          hint: string;
+        }[];
+      }[];
     };
     FeishuIntegrationUpdate: {
       appId?: string;

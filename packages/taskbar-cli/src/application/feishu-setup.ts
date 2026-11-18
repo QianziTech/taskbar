@@ -34,6 +34,7 @@ import {
   FeishuError,
   setupClient,
 } from '../adapters/feishu/client.js';
+import { permissionGroups } from '../adapters/feishu/permissions.js';
 import {
   Setup,
   mapFields,
@@ -55,6 +56,38 @@ export interface GuideStep {
   title: string;
   status: 'done' | 'todo' | 'unknown';
   detail: string;
+}
+
+/** 全局配置页「查看所需权限」弹窗的数据，来源是 permissions.ts。 */
+export interface PermissionItemView {
+  scope: string;
+  purpose: string;
+  call: string;
+  need: 'required' | 'conditional' | 'optional';
+  hint: string;
+}
+
+export interface PermissionGroupView {
+  id: string;
+  title: string;
+  detail: string;
+  items: PermissionItemView[];
+}
+
+/** 申请链接由页面按当前 App ID 拼（格式见 web/utils/feishu.ts）。 */
+export function permissionView(): PermissionGroupView[] {
+  return permissionGroups.map((group) => ({
+    id: group.id,
+    title: group.title,
+    detail: group.detail,
+    items: group.items.map((item) => ({
+      scope: item.scope,
+      purpose: item.purpose,
+      call: item.call,
+      need: item.need,
+      hint: item.hint ?? '',
+    })),
+  }));
 }
 
 export interface ProjectDestinationView {
@@ -81,6 +114,7 @@ export interface FeishuIntegrationView {
   credentialsPath: string;
   projects: ProjectDestinationView[];
   guide: GuideStep[];
+  permissions: PermissionGroupView[];
 }
 
 export interface GuideInput {
@@ -90,6 +124,15 @@ export interface GuideInput {
   user?: { openId: string; name?: string } | null;
   destinationReady: boolean;
   checked: boolean;
+}
+
+/** 按 need 拼一段 scope 文案，供指南第 3 步直接引用权限清单。 */
+function scopeList(need: 'required' | 'conditional' | 'optional'): string {
+  const scopes = permissionGroups
+    .flatMap((group) => group.items)
+    .filter((item) => item.need === need)
+    .map((item) => item.scope);
+  return scopes.length ? scopes.join('、') : '无';
 }
 
 /**
@@ -119,8 +162,14 @@ export function guide(input: GuideInput): GuideStep[] {
       id: 'scopes',
       title: '3. 开通接口权限',
       status: 'unknown',
+      // 直接从权限清单拼，避免指南文案与 permissions.ts 各写一份而慢慢漂移。
       detail:
-        '至少需要多维表格读写（base:app:read、base:table:read、base:field:read、base:field:create、base:record:read、base:record:create、base:record:update）、云文档（docx:document:create、docx:document:readonly、docx:document:write_only、docs:document.media:upload）、云空间（drive:drive.metadata:readonly、space:folder:create）。开通后需重新发布版本。',
+        '权限按接口授予，不按「多维表格 / 云文档」整包下发。' +
+        `必填：${scopeList('required')}；` +
+        `按需：${scopeList('conditional')}；` +
+        `可选：${scopeList('optional')}。` +
+        '点「查看所需权限」可按 App ID 生成飞书申请链接并复制清单。' +
+        '改完必须重新创建版本并发布；用户身份还要重新授权一次，因为令牌 scope 是授权时的快照。',
     },
   ];
   if (input.identity === 'user') {
@@ -239,6 +288,7 @@ export function integrationView(file: string): FeishuIntegrationView {
       destinationReady: projects.some((item) => item.tableId !== null),
       checked: false,
     }),
+    permissions: permissionView(),
   };
 }
 
@@ -319,7 +369,7 @@ export function clearSecret(file: string): FeishuIntegrationView {
   return integrationView(file);
 }
 
-function sourceFor(
+export function sourceFor(
   file: string,
   transport: typeof fetch,
   legacy?: {

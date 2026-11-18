@@ -19,7 +19,7 @@ import { acquireSync, SyncBusyError } from '../dist/application/sync-lock.js';
 import { saveFeishuSettings, checkFeishu } from '../dist/application/feishu.js';
 import { FeishuClient } from '../dist/adapters/feishu/client.js';
 import { FeishuPublisher } from '../dist/adapters/feishu/publish.js';
-import { fieldTypes } from '../dist/adapters/feishu/config.js';
+import { fieldTypes, fieldPlan } from '../dist/adapters/feishu/config.js';
 import { adaptMarkdown } from '../dist/adapters/feishu/documents.js';
 import { collectMaterials } from '../dist/materials.js';
 import { discover } from '../dist/packages.js';
@@ -60,24 +60,16 @@ function fakeFeishu() {
   const documents = new Map();
   const requests = new Map();
   const boards = new Map();
+  // 单选列的选项与真实建表一致（来自 fieldPlan），避免测试里的词表比线上宽松。
+  const planOptions = new Map(fieldPlan.map((item) => [item.key, item.select]));
   const fields = Object.entries(fieldTypes).map(([name, type]) => ({
     field_id: `fld_${name}`,
     field_name: `列_${name}`,
     type,
     property: {
-      options: [
-        '紧急',
-        '高',
-        '普通',
-        '低',
-        'active',
-        'archived',
-        'success',
-        'partial',
-        'failed',
-        'pending',
-        'not_configured',
-      ].map((name) => ({ name })),
+      options: (planOptions.get(name) ?? ['未覆盖']).map((name) => ({
+        name,
+      })),
     },
   }));
   const controls = {
@@ -90,6 +82,7 @@ function fakeFeishu() {
     authFail: false,
     insertTimeout: false,
     mermaidFail: false,
+    recordsDenied: false,
   };
   const success = (data) => Response.json({ code: 0, data });
   const error = (code, msg = 'permission denied', status = 400) =>
@@ -149,6 +142,14 @@ function fakeFeishu() {
           page_token: 'records2',
         });
       return success({ items: matching, has_more: false });
+    }
+    if (p.endsWith('/records') && method === 'GET') {
+      if (controls.recordsDenied)
+        return error(
+          99991679,
+          'Unauthorized. You do not have permission to perform the requested operation on the resource. required one of these privileges under the user identity: [bitable:app, bitable:app:readonly, base:record:retrieve]',
+        );
+      return success({ items: records.slice(0, 1), has_more: false });
     }
     if (p.endsWith('/records/batch_create')) {
       const key = url.searchParams.get('client_token');
@@ -514,7 +515,9 @@ test('image and final status failures remain partial, preserve old readable bloc
   f.remote.controls.imageFail = true;
   const partial = await f.publish();
   assert.equal(partial.status, 'partial');
-  assert.equal(partial.parts.attachments, 'partial');
+  // 正文内嵌图片属于正文可读性，不再占用附件分项。
+  assert.equal(partial.parts.body, 'partial');
+  assert.equal(partial.parts.attachments, 'success');
   assert.equal(partial.lastSuccessAt, success.lastSuccessAt);
   for (const id of oldBlocks)
     assert.ok(
@@ -531,6 +534,26 @@ test('image and final status failures remain partial, preserve old readable bloc
   assert.equal(failedStatus.lastSuccessAt, success.lastSuccessAt);
   f.remote.controls.finalFail = false;
   assert.equal((await f.publish()).status, 'success');
+});
+
+test('board state column receives the Chinese label instead of the machine state', async (t) => {
+  const f = await fixture(t);
+  const result = await f.publish();
+  assert.equal(result.status, 'success', result.message);
+  // 单选列是给人看的，写机器状态会被飞书当成新选项（或直接报缺少选项）。
+  assert.equal(f.remote.records[0].fields['列_display_state'], '进行中');
+  assert.equal(f.remote.records[0].fields['列_state'], 'active');
+});
+
+test('access check surfaces a missing record-read scope before the first submit', async (t) => {
+  const f = await fixture(t);
+  f.remote.controls.recordsDenied = true;
+  const checked = await checkFeishu(f.config, 'demo', f.remote.fetch);
+  assert.equal(checked.diagnostic.ok, false);
+  assert.match(checked.diagnostic.message, /base:record:retrieve/);
+  f.remote.controls.recordsDenied = false;
+  const passed = await checkFeishu(f.config, 'demo', f.remote.fetch);
+  assert.equal(passed.diagnostic.ok, true, passed.diagnostic.message);
 });
 
 test('configuration preserves project fields, preview stays offline and checks perform no remote mutations', async (t) => {
@@ -606,6 +629,29 @@ test('same state file excludes concurrent CLI/Web work, independent Git unconfig
   assert.equal((await syncStatus(f.config)).running, false);
 });
 
+test('sync resolves the App ID from global integration settings, not only the environment', async (t) => {
+  const f = await fixture(t);
+  // 模拟「全局配置」页保存 appId 的真实形态：项目目的地只留环境变量名，
+  // appId 只在 integrations.feishu 里，且对应环境变量未设置。
+  const config = JSON.parse(readFileSync(f.config, 'utf8'));
+  config.projects[0].destinations.feishu.identity = {
+    type: 'app',
+    appSecretEnv: 'TB_TEST_SECRET',
+  };
+  config.integrations = {
+    feishu: { appId: 'cli_global', identity: 'app' },
+  };
+  writeFileSync(f.config, JSON.stringify(config));
+  delete process.env.TB_TEST_APP;
+  const result = await new SyncService(f.config, f.remote.fetch).start({
+    projectId: 'demo',
+  }).completion;
+  const feishu = result.results.find((row) => row.destination === 'feishu');
+  assert.doesNotMatch(feishu.message, /App ID/);
+  assert.equal(feishu.status, 'success', feishu.message);
+  assert.ok(f.remote.calls.some((call) => call.p === '/oauth/v3/token'));
+});
+
 test('token calls are shared, errors redact credentials, and changed destination cannot reuse existing objects', async (t) => {
   const f = await fixture(t);
   const client = new FeishuClient(settings(), f.remote.fetch, async () => {});
@@ -628,7 +674,7 @@ test('token calls are shared, errors redact credentials, and changed destination
   assert.equal(f.remote.records.length, 1);
 });
 
-test('Markdown preserves code, rewrites only selected references and reports unresolved anchors', () => {
+test('Markdown preserves code, rewrites only selected references and degrades unresolved anchors to notes', () => {
   const result = adaptMarkdown(
     '[P](plan.md)\n\n![I](image.png)\n\n```mermaid\nA-->B\n```\n\n[H](#title)\n',
     'docs/README.md',
@@ -637,7 +683,8 @@ test('Markdown preserves code, rewrites only selected references and reports unr
   assert.match(result.markdown, /https:\/\/demo.feishu.cn\/docx\/plan/);
   assert.match(result.markdown, /A-->B/);
   assert.equal(result.assets.size, 2);
-  assert.equal(result.issues.length, 1);
+  assert.equal(result.issues.length, 0);
+  assert.equal(result.notes.length, 1);
   assert.doesNotMatch(result.markdown, /\]\(#title\)/);
 });
 
@@ -653,6 +700,18 @@ test('missing SQLite mappings recover through record and document identities wit
   assert.equal(result.status, 'success', result.message);
   assert.equal(f.remote.files.size, count);
   assert.equal(f.remote.records.length, 1);
+});
+
+test('links outside the publish set degrade to notes without failing the body', async (t) => {
+  const f = await fixture(t);
+  f.file(
+    `${f.taskPath}/README.md`,
+    '---\ntask_id: T-1\nstate: active\n---\n# Title\n\n[Plan](plan.md)\n[指南](../../reference/guide.md#part)\n[Thread](codex://threads/01a1)\n',
+  );
+  const result = await f.publish();
+  assert.equal(result.status, 'success', result.message);
+  assert.equal(result.parts.body, 'success');
+  assert.match(result.message, /引用降级/);
 });
 
 test('first batch prepares both task objects before converting cross-task links', async (t) => {

@@ -6,6 +6,7 @@ import { FeishuClient } from '../adapters/feishu/client.js';
 import { FeishuPublisher } from '../adapters/feishu/publish.js';
 import { credentials } from '../adapters/feishu/config.js';
 import { acquireSync, isSyncBusy } from './sync-lock.js';
+import { sourceFor } from './feishu-setup.js';
 import { filterTasks } from './tasks.js';
 import type { Selection, DestinationResult } from '../contracts.js';
 import type { SyncResult } from '../sync-state.js';
@@ -129,8 +130,20 @@ export class SyncService {
           selected.length
         ) {
           try {
+            // 同步与「全局配置」共用同一份身份解析：appId 与身份来自
+            // integrations.feishu，缺省才回落到项目级的旧字段。
+            const { source } = sourceFor(
+              this.file,
+              this.transport,
+              project.destinations.feishu.identity,
+            );
             publisher = new FeishuPublisher(
-              new FeishuClient(project.destinations.feishu, this.transport),
+              new FeishuClient(
+                project.destinations.feishu,
+                this.transport,
+                undefined,
+                source,
+              ),
               store,
             );
             await publisher.initialize();
@@ -221,7 +234,7 @@ export function feishuPreview(
     status: 'pending',
     message:
       present.appIdPresent && present.appSecretPresent
-        ? '将发布任务字段、逐文件正文、图片、原生 Mermaid 与附件；超过 20 MB 和未选中链接报告具体缺口'
+        ? '将发布任务字段、逐文件正文、图片、原生 Mermaid 与必要附件；普通引用与外部目录只降级为路径说明，超过 20 MB 或必要材料缺失报告具体缺口'
         : '已启用，缺少运行凭据；预览不连接飞书',
   };
 }

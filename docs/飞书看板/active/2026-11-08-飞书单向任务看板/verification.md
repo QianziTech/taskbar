@@ -1,5 +1,170 @@
 # 验证记录
 
+## 2026-11-18 权限清单入口与弹窗基础组件
+
+### 目标
+
+全局配置页要能直接看到「需要哪些权限」并跳到飞书申请，链接必须带 App ID；先把弹窗外壳抽成公共组件，风格与现有页面一致后再做新弹窗。
+
+### 调整
+
+| 项 | 调整前 | 调整后 |
+| --- | --- | --- |
+| 弹窗外壳 | 只在 `ProjectDestinationDialog` 内，遮罩/标题/Esc/底部区各写一遍 | 抽成 `web/components/BaseDialog.vue`：遮罩、标题栏、关闭、Esc、滚动锁、`footer` 插槽统一提供 |
+| 项目目的地弹窗 | 自带 60 行外壳样式 + 本地 keydown | 改用 `BaseDialog`，只剩内容样式；Esc 由外壳统一处理 |
+| 权限清单 | 只在指南 §2.1 的表格里，页面仅有一段长文案 | 新增「查看所需权限」弹窗：按组列出 scope / 用途 / 调用接口 / 实测提示，标注必填、按需、可选 |
+| 申请链接 | 只在报错时由 `FeishuError` 带出 | 弹窗按当前 App ID 现拼 `open.feishu.cn/app/{appId}/auth?q=…`；未填 App ID 只展示清单不出链接 |
+| 授权范围 | 硬编码在 `auth.ts` | 统一在 `src/adapters/feishu/permissions.ts`，`defaultUserScopes` 取 `default=true` 的项（仍是原 15 条，不扩大申请） |
+| 单一来源 | 文档、页面、`auth.ts` 三处各写一份 | 代码 `permissionGroups` → `/api/settings/feishu.permissions` → 弹窗；文档 §2.1 与之同源 |
+
+### 结果
+
+| 项 | 状态 | 依据 |
+| --- | --- | --- |
+| 清单接口 | 通过 | `/api/settings/feishu` 返回 8 组 22 项，必填 14 项；`base:record:retrieve`、`docx:document.block:convert` 均在列且带提示 |
+| 默认授权范围不变 | 通过 | `requestedScopes()` 仍是原 15 条 + `offline_access`，改结构不改申请面 |
+| 清单一致性 | 通过 | 新增用例：scope 不重复、格式合法、标「必填」的必须落在默认授权范围、两条专项权限必须在列 |
+| 前端编译 | 通过 | `vue-tsc --noEmit`、`vite build` 通过；新组件随全局配置页打包 |
+| 弹窗渲染 | 通过 | 用 Vite SSR 管线加载真实 SFC 渲染：22 项 / 必填 14 / 分组与提示齐全 / 链接形如 `open.feishu.cn/app/cli_…/auth?q=…&token_type=user` / 未填 App ID 时不出链接并给出提示 |
+| 弹窗抽离无回归 | 通过 | 同一管线渲染 `ProjectDestinationDialog`：只有一层 `.backdrop`、`role=dialog`、`aria-labelledby` 正常、标题与「保存并启用 / 检查连接」仍在 |
+| 真实浏览器点击 | 未执行 | 本轮未起 dev 实例；Esc 关闭、背景滚动锁、点击遮罩关闭这三条交互只经代码路径检查，需下次起服务时点一遍 |
+
+```text
+npm test            → # tests 72 / # pass 72 / # fail 0
+npm run lint        → 通过
+npm run format:check→ 通过
+GET /api/settings/feishu → permissions: 8 组 / 22 项 / 必填 14
+```
+
+
+## 2026-11-18 提交链路：身份解析与权限前置检查
+
+### 背景
+
+在 `npm run dev` 实例（API 4317 / Vite 5173，配置 `examples/config.json`）里手动点「执行本次同步」没有任何可见反馈。查库发现 12:58 与 12:59 两次尝试都留了记录，失败原因均为「缺少 App ID」，但同一时刻「接入检查」却显示通过。
+
+### 根因
+
+| # | 现象 | 原因 |
+| --- | --- | --- |
+| 1 | 提交必失败于「缺少 App ID」 | `application/sync.ts` 直接 `new FeishuClient(destination)`，构造函数只从环境变量取 appId；`integrations.feishu.appId` 从未传入。`feishu-setup.ts` 走 `sourceFor`，所以检查能过、提交必挂 |
+| 2 | 点按钮像没反应 | 未生成预览时按钮禁用且无提示；提交后失败文案与上一次完全相同，界面看不出变化 |
+| 3 | 检查通过但提交失败 | `check` 只验 `fields`，不验记录检索；缺 `base:record:retrieve` 时字段可读、记录不可读 |
+
+### 调整
+
+| 项 | 调整前 | 调整后 |
+| --- | --- | --- |
+| 同步身份解析 | 只读环境变量 | 复用 `sourceFor`：`integrations.feishu.appId` → 项目级旧字段 → 环境变量 |
+| 授权范围 | 有 `base:record:read` | 补 `base:record:retrieve`（记录检索只认 `bitable:app` 系或它） |
+| 权限错误识别 | 只解析 `99991672` | 同时解析 `99991679`，附所需 scope 与申请链接 |
+| 接入检查 | 只验字段与目录 | 增加「读 1 条记录」探测，缺权限在提交前暴露 |
+| 提交按钮 | 禁用无说明 | 显示具体原因（未预览 / Git 未接入 / 飞书未启用 / 同步中） |
+| 提交后反馈 | 静默刷新 | 「已提交同步请求，正在等待结果…」→ 轮询至结果变化 → 「同步结束 — 飞书 失败：…」 |
+
+### 权限缺口实测顺序
+
+按真实提交的实际顺序记录。每一步都在前一步通过之后才失败，所以单次检查不足以判断权限是否齐备。
+
+| # | 触发点 | 报错 | 缺的权限 | 结论 |
+| --- | --- | --- | --- | --- |
+| 0 | 初始化 | `缺少 App ID` | 非权限问题：`sync` 只读环境变量 | 已修，见上表 |
+| 1 | `POST .../records/search` | `99991679`，`required one of: [bitable:app, bitable:app:readonly, base:record:retrieve]` | `base:record:retrieve` | `base:record:read` 不覆盖检索 |
+| 2 | `GET /drive/v1/files`（「从账号选择」） | `99991672` | `drive:drive:readonly` 或 `space:document:retrieve` | 只影响选目的地，可退回粘贴链接 |
+| 3 | `POST /bitable/v1/apps`（新建 Base） | `99991672` | `bitable:app` | 仅新建时需要 |
+| 4 | `POST /drive/v1/files/create_folder` | `99991672` | `space:folder:create` | 建任务文件夹需要 |
+| 5 | `POST /docx/v1/documents/blocks/convert` | `99991679`，`required: [docx:document.block:convert]` | `docx:document.block:convert` | 缺它正文只能建出空文档 |
+| 6 | 字段写入 | `字段 display_state 缺少预先配置的单选值: active` | 非权限问题：机器状态写进中文单选列 | 已修，见下节 |
+
+补充事实：
+
+- 第 1、5 条都发生在「已能读表、已能写字段」之后，说明飞书把 `records/search` 与 `blocks/convert` 归为独立权限，不随 `base:record:read` / `docx:document:write_only` 授予。
+- 用户令牌的 scope 是授权时快照。补完权限后仅发布版本不够，还要在全局配置重新授权；否则报错与补权限前完全一致（本轮因此重复失败一次）。
+- 全量权限对照与报错码解释见 [飞书接入配置指南 §2.1](../../SOP/飞书接入配置指南.md#21-权限清单) 与 [§2.3 报错对照](../../SOP/飞书接入配置指南.md#23-报错对照)。
+
+### 字段值口径（同轮修复）
+
+权限打通后接连暴露两处「机器值写进中文单选列」的问题，都属于口径不一致：
+
+| 现象 | 原因 | 调整 |
+| --- | --- | --- |
+| `字段 display_state 缺少预先配置的单选值: active` | 看板「任务状态」是中文单选（进行中/已验收…），代码直接写 frontmatter 机器状态 `active` | 新增 `states.ts` 作为唯一映射；`publish` 写 `stateLabel(...)`；`fieldPlan` 的选项改为由该映射生成 |
+| `字段 backup_status 缺少预先配置的单选值: not_configured` | 发布分项状态是机器值（success/partial/…），单选列只收中文（成功/部分完成/失败/未覆盖/不适用） | `config.ts` 新增 `statusLabel`；四处状态列统一转换，库里仍记机器值 |
+| 未知状态会污染词表 | 单选列写入未知值会被飞书自动建选项 | `display_state` 允许扩项（看板状态会随生命周期增加）；发布状态列仍按固定词表校验，写错直接报错 |
+| 一次权限失败刷屏 9 条同样错误 | 每个文件各拼一段 | `collapse()` 同因合并为「N 个文件（含 xxx）：原因」，单条错误保持原样 |
+
+### 结果
+
+| 项 | 状态 | 依据 |
+| --- | --- | --- |
+| 同步能拿到全局配置里的 appId | 通过 | 新增「sync resolves the App ID from global integration settings, not only the environment」 |
+| 检查能提前发现缺记录权限 | 通过 | 新增「access check surfaces a missing record-read scope before the first submit」 |
+| 任务状态写中文 | 通过 | 新增「board state column receives the Chinese label instead of the machine state」；真实记录回读为「进行中」 |
+| 发布状态写中文 | 通过 | 测试 fixture 的单选词表改为与 `fieldPlan` 一致，不再比线上宽松 |
+| 真实提交已打到飞书 | 通过 | 失败信息由「缺少 App ID」→ `records/search` → `backup_status` → 现在只剩 `blocks/convert` |
+| 字段与附件分项 | 通过 | 真实记录回读：字段=成功、附件=成功、任务文件夹与任务正文链接已写回 |
+| 正文分项 | 未通过 | 缺 `docx:document.block:convert`，见未完成项 |
+
+```text
+npm test            → # tests 71 / # pass 71 / # fail 0
+npm run lint        → 通过
+npm run format:check→ 通过
+POST /api/sync（Origin 同源）      → 202 accepted
+GET  /api/sync/status              → feishu partial：fields=success body=partial attachments=success
+POST /api/integrations/feishu/check→ ok=false，直接给出缺的 scope（修前为 ok=true）
+```
+
+### 未完成项
+
+- **还缺一个正文权限**：`POST /docx/v1/documents/blocks/convert`（Markdown → 原生块）需要 `docx:document.block:convert`。开通并发布版本后，需在「全局配置」重新授权一次用户身份（令牌 scope 是授权时快照）。
+- 首轮提交仍需人工确认：任务文件夹、任务正文两个链接已生成，但正文内容尚未写入（转换未通过），需在权限补齐后重跑核对阅读效果。
+- 授权范围由 `TASKBAR_FEISHU_SCOPES` 覆盖时，需自行包含 `base:record:retrieve` 与 `docx:document.block:convert`。
+
+## 2026-11-18 引用与附件的容缺口径
+
+### 背景
+
+本机滚动预览显示 19 个任务（33 条）带"必要材料缺口"，且 81 个任务有普通引用提示。核对后确认多数阻断来自判定口径而非材料真缺：源码/配置/日志引用被当作必要附件、`codex://` 自定义 scheme 与 `D:/` 盘符路径被判成越界、正文链接降级与锚点被直接计入 partial。飞书只承担可读正文与必要素材，不需要按 Git 原字节口径要求同一套材料。
+
+### 调整
+
+| 项 | 调整前 | 调整后 |
+| --- | --- | --- |
+| 必要材料判定 | 扩展名白名单外的一律算必要 | 仅内嵌图片与二进制附件（pdf/docx/xlsx/pptx/zip/7z/rar/tar/gz/csv/mp3/mp4/wav/mov 及图片格式）算必要；代码、配置、日志、普通文档一律提示 |
+| 外部 URL | `scheme:` 一律判越界 | 仅 `scheme:` 且非盘符视为外部 URL，不产生缺口；盘符路径按本地路径解析 |
+| 项目外引用 | 计入 `unresolved` 阻断 | 计入 `references` 提示，理由写明"未拉取；需要时显式加入 materials" |
+| 正文链接降级 | 计入 `issues` → `body=partial` | 计入 `notes`：保留路径说明，正文仍为 success；Mermaid 写入失败、图片上传失败仍为 partial |
+| 正文内嵌素材失败 | 计入 `attachments`，与上下文附件混在一起 | 计入正文问题（`body=partial`）：缺图、图表为空、图片回读不一致都属"飞书支持范围内的检测项" |
+| 提交成功判定 | 任一附件缺口即 partial | 字段与正文可读即 success；上下文附件缺口只体现在 `attachments_status` 与 `sync_message` |
+| 结果文案 | 无 | `sync_message` 追加"N 处引用降级为路径说明"与"N 项附件未随飞书交付，完整上下文以原件或 Git 为准" |
+
+### 结果
+
+口径确认（用户 2026-11-18）：线上只需能读计划正文；完整上下文不必由飞书承担，后续推送到其他机器也不以飞书为来源。飞书支持范围内的能力仍逐项检测、如实报告，包括 Markdown 转换、单元格、图片/Mermaid 写入与回读、20 MB 素材上限、1000 块插入上限。
+
+| 项 | 状态 | 依据 |
+| --- | --- | --- |
+| 真实项目预览缺口收敛 | 通过 | 102 个任务：19 → 2 个任务、33 → 2 条缺口；TB-ARCH-001 的设计稿 DOCX 与 `base-20261024-failed-item-flow-copy` 的确认截图保留 |
+| 跨任务链接不影响提交状态 | 通过 | `tests/feishu.test.mjs` 新增「links outside the publish set degrade to notes without failing the body」 |
+| 代码/日志/配置/scheme 不阻断 | 通过 | `tests/materials.test.mjs` 新增「code, logs, config and custom-scheme links never block Feishu delivery」 |
+| 必要图片与附件仍被识别 | 通过 | `missing or unselected images and attachments remain required and are not auto-selected` 保持；缺口记入 `attachments_status`，不再阻断整条记录 |
+| 附件缺口不阻断正文提交 | 通过 | `publish` 的 `successful` 只取正文问题；文案列出"N 项附件未随飞书交付，完整上下文以原件或 Git 为准" |
+| 正文素材失败仍为 partial | 通过 | `image and final status failures remain partial...`：缺图/图表为空/回读不一致仍判 `body=partial` |
+| 越界安全边界不变 | 通过 | 越界仍不读取，仅从阻断降为提示；junction/符号链接仍阻断（`selection is explicit and external paths and junctions are not traversed`） |
+
+```text
+npm test            → # tests 68 / # pass 68 / # fail 0
+npm run lint        → 通过
+npm run format:check→ 通过
+node dist/cli.js sync --dry-run → 有缺口任务 2、缺口 2、引用提示 436
+```
+
+### 未完成项
+
+- **真实发布仍未执行**：本机 `config.json` 没有项目级飞书目的地（`enabled=false`，无 appToken/tableId/folderToken），集成视图 `appId` 为空；用户令牌 access 已于 2026-11-18T11:33Z 到期，refresh 可用至 11-25，但刷新需要 `client_id`。应用 ID 只在 `~/.lark-cli/config.json` 查到 `cli_exampleappid`，按既定约定未自动导入 TaskBar 配置。缺 appId 与目的地，因此只能验证到"可提交"而非"已提交"。
+- 任务级材料声明尚未支持：现在只有项目级 `materials`，把某个任务引用的外部目录拉进来会同时进入该项目所有任务。是否改为 README frontmatter 声明任务级材料，待确认。
+- 未验证：真实 Docx 正文中链接降级后的阅读效果、`sync_message` 文案在表格中的长度表现。
+
 ## 2026-11-17 接入配置中心
 
 ### 结果

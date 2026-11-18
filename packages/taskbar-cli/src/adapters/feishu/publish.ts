@@ -10,7 +10,36 @@ import { FeishuClient, FeishuError, type Json } from './client.js';
 import { Records } from './records.js';
 import { Drive } from './drive.js';
 import { Documents } from './documents.js';
-import type { FieldName } from './config.js';
+import { statusLabel, type FieldName } from './config.js';
+import { stateLabel } from '../../states.js';
+
+/**
+ * 同一原因命中多个文件时只写一次，避免 sync_message 被同一条权限错误刷屏。
+ * 只有重复出现才折叠，单条问题保持「文件: 原因」原样。
+ */
+function collapse(list: string[]): string {
+  const groups = new Map<string, { file: string; count: number }>();
+  const order: string[] = [];
+  for (const item of list) {
+    const index = item.indexOf(': ');
+    const file = index < 0 ? '' : item.slice(0, index);
+    const reason = index < 0 ? item : item.slice(index + 2);
+    const hit = groups.get(reason);
+    if (hit) hit.count += 1;
+    else {
+      groups.set(reason, { file, count: 1 });
+      order.push(reason);
+    }
+  }
+  return order
+    .map((reason) => {
+      const { file, count } = groups.get(reason)!;
+      return count > 1
+        ? `${count} 个文件（含 ${file}）：${reason}`
+        : `${file}: ${reason}`;
+    })
+    .join('; ');
+}
 
 function link(value: Json): string | undefined {
   return value &&
@@ -89,6 +118,7 @@ export class FeishuPublisher {
     const save = () => this.store.saveFeishu(project.id, task.taskId, current);
     const drive = new Drive(this.client, current, save);
     const issues: string[] = [];
+    const notes: string[] = [];
     const attachmentIssues = materials.unresolved.map(
       (issue) => `${issue.path}: ${issue.reason}`,
     );
@@ -98,8 +128,9 @@ export class FeishuPublisher {
       module: task.module,
       classification: task.classification,
       state: task.state ?? '待确认',
-      display_state:
-        task.area === 'archive' ? 'archived' : (task.state ?? 'unknown'),
+      display_state: stateLabel(
+        task.area === 'archive' ? 'archived' : task.state,
+      ),
       priority: task.priority
         ? { P0: '紧急', P1: '高', P2: '普通', P3: '低' }[task.priority]
         : null,
@@ -282,6 +313,7 @@ export class FeishuPublisher {
               });
               issues.push(...published.issues);
               attachmentIssues.push(...published.attachmentIssues);
+              notes.push(...published.notes);
               item.material.status =
                 published.issues.length || published.attachmentIssues.length
                   ? 'partial'
@@ -289,6 +321,7 @@ export class FeishuPublisher {
               item.material.message = [
                 ...published.issues,
                 ...published.attachmentIssues,
+                ...published.notes,
               ].join('; ');
             } catch (error) {
               item.material.status = 'failed';
@@ -309,14 +342,26 @@ export class FeishuPublisher {
           result.parts.attachments = attachmentIssues.length
             ? 'partial'
             : 'success';
-          const successful = !issues.length && !attachmentIssues.length;
+          // 线上主要需求是能读计划正文：正文可读即视为提交成功；
+          // 上下文附件由分项状态和文案单独暴露，不把整条记录降级。
+          const successful = !issues.length;
           const finished = new Date().toISOString();
           const backup = this.store
             .results(project.id, task.taskId)
             .find((item) => item.destination === 'git');
-          result.message =
-            [...issues, ...attachmentIssues].join('; ') ||
-            '字段、正文、图表和必要附件已发布；查看者权限仍需实际验收';
+          const summary: string[] = [];
+          if (issues.length) summary.push(collapse(issues));
+          if (attachmentIssues.length)
+            summary.push(
+              `${attachmentIssues.length} 项附件未随飞书交付（完整上下文以原件或 Git 为准）：${collapse(attachmentIssues)}`,
+            );
+          if (!summary.length)
+            summary.push(
+              '字段、正文、图表和必要附件已发布；查看者权限仍需实际验收',
+            );
+          if (notes.length)
+            summary.push(`${notes.length} 处引用降级为路径说明`);
+          result.message = summary.join('；');
           writingFields = true;
           await this.records.update(record, {
             ...fields,
@@ -328,10 +373,10 @@ export class FeishuPublisher {
               ? { text: 'Git 备份', link: backup.url }
               : null,
             backup_commit: backup?.version ?? null,
-            backup_status: backup?.status ?? 'not_configured',
-            fields_status: 'success',
-            body_status: result.parts.body,
-            attachments_status: result.parts.attachments,
+            backup_status: statusLabel(backup?.status ?? 'not_configured'),
+            fields_status: statusLabel('success'),
+            body_status: statusLabel(result.parts.body),
+            attachments_status: statusLabel(result.parts.attachments),
             last_sync_at: successful
               ? Date.parse(finished)
               : previous?.lastSuccessAt

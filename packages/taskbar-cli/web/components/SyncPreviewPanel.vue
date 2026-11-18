@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, watch } from 'vue';
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 import type { TaskDetail, SyncPreview, SyncStatus } from '../lib/types';
 import FeishuConnection from './FeishuConnection.vue';
 import { api } from '../lib/client';
@@ -18,20 +18,59 @@ const labels: Record<string, string> = {
 };
 const status = ref<SyncStatus>();
 const starting = ref(false);
+const note = ref('');
 let timer: ReturnType<typeof setTimeout> | undefined;
 let active = true;
+let attempts = 0;
 const selection = () => ({
   projectId: props.detail.task.projectId,
   taskId: props.detail.task.taskId,
   destination: destination.value,
 });
-async function poll() {
+// 目的地卡片本身不带 lastAttemptAt（运行时带，契约里没有），
+// 因此用 results 与 destinations 的并集比较，任一处更新都能感知。
+type StatusRow = {
+  destination: string;
+  status: string;
+  lastAttemptAt?: string;
+};
+const signature = (result: SyncStatus) =>
+  ([...result.results, ...result.destinations] as StatusRow[])
+    .map(
+      (item) =>
+        `${item.destination}:${item.status}:${item.lastAttemptAt ?? ''}`,
+    )
+    .join('|');
+function summary(result: SyncStatus) {
+  const scope = result.destinations.filter(
+    (item) =>
+      destination.value === 'all' || item.destination === destination.value,
+  );
+  const text = scope
+    .map(
+      (item) =>
+        `${item.destination === 'git' ? 'Git' : '飞书'} ${labels[item.status] ?? item.status}`,
+    )
+    .join(' · ');
+  const detail = scope.find(
+    (item) => item.status !== 'success' && item.message,
+  );
+  return `同步结束 — ${text}${detail ? `：${detail.message}` : ''}`;
+}
+async function poll(waitForChange = false) {
   if (timer) clearTimeout(timer);
+  const before = status.value ? signature(status.value) : undefined;
   try {
     const result = await api.status(selection());
     if (!active) return;
     status.value = result;
-    if (result.running) timer = setTimeout(() => void poll(), 1000);
+    const changed = before !== undefined && signature(result) !== before;
+    if (result.running || (waitForChange && !changed && attempts < 30)) {
+      attempts += 1;
+      timer = setTimeout(() => void poll(waitForChange), 900);
+      return;
+    }
+    if (waitForChange) note.value = summary(result);
   } catch (reason) {
     error.value = String(reason);
   }
@@ -39,18 +78,32 @@ async function poll() {
 async function execute() {
   starting.value = true;
   error.value = '';
+  note.value = '已提交同步请求，正在等待结果…';
+  attempts = 0;
   try {
     await api.sync(selection());
-    await poll();
+    await poll(true);
   } catch (reason) {
     error.value = String(reason);
+    note.value = '';
   } finally {
     starting.value = false;
   }
 }
 watch(destination, () => {
   preview.value = undefined;
+  note.value = '';
+  attempts = 0;
   void poll();
+});
+const blockReason = computed(() => {
+  if (starting.value) return '正在提交同步请求…';
+  if (status.value?.running) return '同步进行中，完成后可再次执行';
+  if (!status.value?.available) return '飞书目的地未启用，请先在下方完成接入';
+  if (destination.value === 'git')
+    return 'Git 备份执行尚未接入，请选择「飞书阅读副本」或「Git 与飞书」';
+  if (!preview.value) return '请先点「生成同步预览」，确认本次范围后才可执行';
+  return '';
 });
 onMounted(() => void poll());
 onUnmounted(() => {
@@ -170,8 +223,12 @@ async function makePreview() {
       "
       @click="execute"
     >
-      {{ status?.running ? '正在同步…' : '执行本次同步' }}
+      {{
+        starting ? '正在提交…' : status?.running ? '正在同步…' : '执行本次同步'
+      }}
     </button>
+    <p v-if="blockReason" class="muted small">{{ blockReason }}</p>
+    <p v-if="note" class="muted small" role="status">{{ note }}</p>
   </div>
 </template>
 

@@ -52,7 +52,7 @@ fieldIds 为节选，实施时按下表验证所需列。Base appToken 是资源
 - 先明确操作者与资源所有者，再选 Base 和文档文件夹。若选择应用身份，按官方 Docx 创建限制准备应用创建的文件夹，并单独验证目标用户阅读权限。
 - 应用 Token 按 OAuth v3 的 `access_token/expires_in` 在 Node 进程内缓存并重新获取，勿混用旧接口 `tenant_access_token/expire`；Secret 只从明确环境变量取。用户身份若被选中，另按 server-integration 的一次性 refresh token 与系统凭据存储方案处理。页面、索引、日志与异常不含密钥。
 - 若选择用户身份，实施前落实独立运行时的授权/刷新方式，不读取 lark-cli 私有缓存，不偷偷换应用身份。先只实现选定身份，避免无实际使用方时同时维护两套登录流程。
-- 权限应覆盖实际使用的记录/字段读写、Docx 创建编辑和读取、文档块转换、素材上传/下载、任务子目录创建/查询及选定的画板 API。scope 与资源 ACL 分别核对。试验缺少 `space:document:retrieve`，文档搜索 `search:docs:read` 当时待审批；按选定恢复路径补齐必要权限，不自动扩大授权。
+- 权限应覆盖实际使用的记录/字段读写、Docx 创建编辑和读取、文档块转换、素材上传/下载、任务子目录创建/查询及选定的画板 API。scope 与资源 ACL 分别核对。试验缺少 `space:document:retrieve`，文档搜索 `search:docs:read` 当时待审批；按选定恢复路径补齐必要权限，不自动扩大授权。逐接口清单与 2026-11-18 实测缺口（`base:record:retrieve`、`docx:document.block:convert`）见 [接入配置指南 §2.1](../../SOP/飞书接入配置指南.md#21-权限清单)。
 - 项目 Base/Table/字段与项目根文件夹的接入是一次性操作；sync 在已配置根文件夹及选定材料范围内创建、复用任务子目录和逐文件对象，不创建未配置项目的资源，无需完整远端资源管理 CLI。
 
 ## 3. 字段及记录机制

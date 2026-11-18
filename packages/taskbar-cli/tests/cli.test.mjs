@@ -342,7 +342,8 @@ test('selection is explicit and external paths and junctions are not traversed',
   assert.equal(result.code, 1);
   assert.equal(result.data.tasks.length, 1);
   assert.equal(result.data.plans[0].materials.files.length, 1);
-  assert.equal(result.data.plans[0].materials.unresolved.length, 2);
+  assert.equal(result.data.plans[0].materials.unresolved.length, 1);
+  assert.equal(result.data.plans[0].materials.references.length, 1);
   f.configure({ materials: ['../outside'] });
   assert.equal(f.run(['sync', '--dry-run']).code, 2);
 });

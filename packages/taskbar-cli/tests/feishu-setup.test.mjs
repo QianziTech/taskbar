@@ -18,7 +18,10 @@ import {
 } from '../dist/adapters/feishu/links.js';
 import { mapFields } from '../dist/adapters/feishu/setup.js';
 import { fieldPlan, fieldTypes } from '../dist/adapters/feishu/config.js';
-import { UserTokenSource } from '../dist/adapters/feishu/auth.js';
+import {
+  UserTokenSource,
+  requestedScopes,
+} from '../dist/adapters/feishu/auth.js';
 import {
   apply,
   browse,
@@ -198,6 +201,38 @@ test('credentials live in the local file, never in config.json', (t) => {
   assert.ok(!config.includes('SECRETVALUE'));
   assert.equal(loadConfig(f.config).integrations.feishu.appId, 'cli_testapp');
   assert.equal(readCredentials(f.credentials).feishu.appSecret, 'SECRETVALUE');
+});
+
+test('permission catalogue stays the single source for the granted scope list', (t) => {
+  const f = workspace(t);
+  saveIntegration(f.config, { appId: 'cli_testapp', appSecret: 'SECRET' });
+  const view = integrationView(f.config);
+  const items = view.permissions.flatMap((group) => group.items);
+  assert.ok(view.permissions.length >= 4);
+  assert.equal(
+    new Set(items.map((item) => item.scope)).size,
+    items.length,
+    '清单里不应有重复 scope',
+  );
+  for (const item of items) {
+    assert.match(item.scope, /^[a-z][a-z0-9:._]*$/);
+    assert.ok(item.purpose.length > 0);
+    assert.ok(['required', 'conditional', 'optional'].includes(item.need));
+  }
+  // 2026-11-18 实测漏掉的两条专项权限必须留在清单里。
+  for (const scope of ['base:record:retrieve', 'docx:document.block:convert'])
+    assert.ok(
+      items.some((item) => item.scope === scope),
+      scope,
+    );
+  // 凡标「必填」的都要在默认授权范围里，否则授权完仍然报 99991679。
+  const granted = new Set(requestedScopes().split(/\s+/));
+  assert.deepEqual(
+    items
+      .filter((item) => item.need === 'required' && !granted.has(item.scope))
+      .map((item) => item.scope),
+    [],
+  );
 });
 
 test('environment variables win over the local secret file', (t) => {

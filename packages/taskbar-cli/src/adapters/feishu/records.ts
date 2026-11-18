@@ -24,6 +24,12 @@ function cell(value: Json | undefined): Json {
 export class Records {
   readonly base: string;
   private fields = new Map<FieldName, ObjectData>();
+  /**
+   * 允许写入新选项的列。飞书在写入未知单选值时会自动创建选项，看板状态
+   * 随任务生命周期扩展（新增「已归档」等），因此这一列不做受控词表校验；
+   * 发布状态、优先级仍是固定词表，写错直接报错。
+   */
+  private readonly openOptions = new Set<FieldName>(['display_state']);
   constructor(private client: FeishuClient) {
     const c = client.config;
     this.base = `/bitable/v1/apps/${c.appToken}/tables/${c.tableId}`;
@@ -41,6 +47,13 @@ export class Records {
       this.fields.set(name, field);
     }
   }
+  /**
+   * 只读探测：读一条记录即可确认当前身份能否检索任务表。
+   * 字段可读不等于记录可读——缺 base:record:retrieve 时只有走到这里才会暴露。
+   */
+  async probe() {
+    await this.client.request('GET', `${this.base}/records?page_size=1`);
+  }
   values(values: Partial<Record<FieldName, Json>>): ObjectData {
     const result: ObjectData = {};
     for (const [key, value] of Object.entries(values)) {
@@ -49,6 +62,7 @@ export class Records {
       if (
         field.type === 3 &&
         value !== null &&
+        !this.openOptions.has(key as FieldName) &&
         !rows(object(field.property ?? {}).options ?? []).some(
           (option) => option.name === value,
         )

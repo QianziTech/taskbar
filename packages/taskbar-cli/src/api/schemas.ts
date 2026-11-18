@@ -190,6 +190,19 @@ export const guideStepSchema = z.object({
   status: z.enum(['done', 'todo', 'unknown']),
   detail: text,
 });
+export const permissionItemSchema = z.object({
+  scope: text,
+  purpose: text,
+  call: text,
+  need: z.enum(['required', 'conditional', 'optional']),
+  hint: text,
+});
+export const permissionGroupSchema = z.object({
+  id: text,
+  title: text,
+  detail: text,
+  items: z.array(permissionItemSchema),
+});
 export const feishuIntegrationSchema = z.object({
   appId: text,
   identity: z.enum(['app', 'user']),
@@ -201,6 +214,7 @@ export const feishuIntegrationSchema = z.object({
   credentialsPath: text,
   projects: z.array(feishuDestinationSchema),
   guide: z.array(guideStepSchema),
+  permissions: z.array(permissionGroupSchema),
 });
 export const feishuSettingsSchema = z.object({
   projectId: text,

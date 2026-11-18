@@ -77,6 +77,7 @@ export async function checkFeishu(
     await client.accessToken();
     const records = new Records(client);
     await records.schema();
+    await records.probe();
     const drive = new Drive(
       client,
       { target: 'check', materials: {}, creating: [] },
@@ -87,7 +88,7 @@ export async function checkFeishu(
       throw new Error('项目目录元数据缺少链接');
     await drive.children(destination.folderToken);
     ok = true;
-    message = `鉴权（${client.identity === 'user' ? '用户身份' : '应用身份'}）、字段和项目目录读取通过；写权限、图片/画板及查看者阅读待试点验证`;
+    message = `鉴权（${client.identity === 'user' ? '用户身份' : '应用身份'}）、任务字段、记录检索和项目目录读取通过；写权限、图片/画板及查看者阅读待试点验证`;
   } catch (error) {
     message = error instanceof Error ? error.message : String(error);
   }

@@ -2,13 +2,13 @@
 
 跨项目任务包同步、原始资料备份与可见看板；后续逐步扩展为任务中枢。
 
-当前已进入首期实施。[任务中心](docs/README.md) 汇总 6 个正式任务包、依赖和下一步。项目初始化及 P1 本地只读接入已有实现与验证；当前开发源码已支持本地 Web/TUI 查看，后续推进 **本地任务包 → Git 原件备份 + 飞书阅读副本**。
+当前处于首期实施。[任务中心](docs/README.md) 汇总 6 个正式任务包、依赖与下一步。项目初始化与 P1 本地只读接入已有实现和验证，开发源码支持本地 Web/TUI 查看；正在推进 **本地任务包 → Git 原件备份 + 飞书阅读副本**。
 
-2026-11-10 已确认任务包接入成功，后续按需优化。下一步沿用 [TB-BACKUP-001](docs/同步备份/active/2026-11-08-原件备份与取回/README.md) 与 [TB-BOARD-001](docs/飞书看板/active/2026-11-08-飞书单向任务看板/README.md)，已展开资料仓库、共用同步执行及飞书字段/正文/附件的机制预调研和实施计划；开发分支已实施共用手动同步、飞书应用身份适配与 CLI/Web 联动；2026-11-17 已实施飞书接入配置中心（全局凭据、侧栏全局配置页与项目目的地弹窗、链接导入目的地与字段自动映射、设备码授权，见[接入配置指南](docs/飞书看板/SOP/飞书接入配置指南.md)）；Git 备份和正式资源接入仍待实施/验收。
+2026-11-10 确认任务包接入成功，后续按需优化。资料备份与飞书看板分别由 [TB-BACKUP-001](docs/同步备份/active/2026-11-08-原件备份与取回/README.md) 和 [TB-BOARD-001](docs/飞书看板/active/2026-11-08-飞书单向任务看板/README.md) 承接：Git 备份待实施；飞书已接入共用手动同步、应用身份适配与 CLI/Web 联动，2026-11-18 真实提交打通字段与附件，正文还差 `docx:document.block:convert` 一个权限，逐项清单见[接入配置指南 §2.1](docs/飞书看板/SOP/飞书接入配置指南.md#21-权限清单)。
 
 [本地看板与同步架构结论](docs/任务包接入/active/2026-11-08-本地看板与同步架构收敛/README.md)采用三端职责分离：Web 页面独立组织，HTTP 服务内置于 CLI 包，CLI 和服务端共享业务层。`taskbar web` 按需启动并只监听 `127.0.0.1`，页面静态资源随 CLI 分发；普通命令和定时同步不依赖 Web 服务。Git 与飞书是独立接收目的地，分别记录范围、版本与结果。本地查询与预览已实现；飞书执行及结果联动已在源码接通；Git 执行待对应任务实施。
 
-CLI 位于 [packages/taskbar-cli](packages/taskbar-cli/README.md)，采用 Node.js >=24.9.0 + TypeScript strict、Prettier 和 ESLint；运行时为编译后的 JavaScript，SQLite 使用 Node.js 内置实现。当前 0.6.0 支持 `init` 当前目录登记、`modules set` 分类登记和目录感知的 `list`：项目内直接按分类列任务，项目外先选项目再选模块；`--all` 显式汇总任务，`--modules`、`--module` 和 `--unclassified` 提供分类入口及筛选。保留 `tasks list` 和 `sync --dry-run` 的汇总范围，发现任务、保存本机身份映射、展示字段和材料缺口。0.4.0 新增 `web` / `tui`、`--state` 状态筛选、OpenAPI/Swagger 和材料诊断区分，通过本地 tarball 安装试用。正式 npm 名称尚未确定，开发包 `taskbar-cli-local` 设为 private，通过本地 tarball 更新本机安装，未发布 npm。
+CLI 位于 [packages/taskbar-cli](packages/taskbar-cli/README.md)，采用 Node.js >=24.9.0 + TypeScript strict、Prettier 与 ESLint；运行时为编译后的 JavaScript，SQLite 使用 Node.js 内置实现。当前 0.6.0 支持 `init` 当前目录登记、`modules set` 分类登记与目录感知的 `list`：项目内按分类列任务，项目外先选项目再选模块；`--all` 显式汇总，`--modules`、`--module`、`--unclassified` 提供分类入口与筛选。`tasks list` 与 `sync --dry-run` 保留汇总范围：发现任务、保存本机身份映射、展示字段与材料缺口。0.4.0 新增 `web` / `tui`、`--state` 状态筛选、OpenAPI/Swagger 与材料诊断区分，通过本地 tarball 安装试用。正式 npm 名称未定，开发包 `taskbar-cli-local` 为 private，经本地 tarball 更新本机安装，未发布 npm。
 
 安装后在项目目录运行 `taskbar init`，再运行 `taskbar list`。项目根可包含多个仓库；分类与建包由 Agent 使用对应 skill 维护，CLI 不自动按客户、功能或前后端替项目决定分类。具体命令、配置和兼容规则见 [CLI 说明](packages/taskbar-cli/README.md#首次使用与登记)。
 
@@ -114,7 +114,7 @@ node packages/taskbar-cli/dist/cli.js tasks list --config packages/taskbar-cli/e
 node packages/taskbar-cli/dist/cli.js sync --dry-run --config packages/taskbar-cli/examples/config.json --json
 ```
 
-示例仅登记本项目；预览遇到未选入的关联材料会返回退出码 1 和具体路径，不会自动扩展到其他项目。实际备份/推送、飞书客户端、新同步 skill 与定时运行仍待对应任务实施；目标仓库、Base、账号和自动操作范围尚未选定。
+示例仅登记本项目，不会自动扩展到其他项目。`sync --dry-run` 只在存在必要材料缺口（内嵌图片、二进制附件）时返回退出码 1；代码、配置、日志与普通文档引用只作提示，不改变退出码。实际备份/推送、飞书正式资源与定时运行仍待验收；目标仓库、Base、账号和自动操作范围尚未最终确定。
 
 ## Git 提交规范
 

@@ -163,7 +163,10 @@ export class FeishuClient {
       const message = this.redact(
         `${method} ${route.split('?')[0]} 失败 (HTTP ${response.status}, code ${code}): ${detail || '检查权限和请求参数'}`,
       );
-      const scope = code === 99991672 ? parseScopeRequest(message) : null;
+      // 99991672 与 99991679 都是"用户身份缺权限"，附带所需 scope 与申请链接。
+      const scope = [99991672, 99991679].includes(code)
+        ? parseScopeRequest(message)
+        : null;
       throw new FeishuError(
         message,
         response.status >= 500 && method !== 'GET',
