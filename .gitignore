@@ -23,6 +23,10 @@ task-materials/
 /.claude/skills/
 /.workbuddy/skills/
 
+# Local agent scratch files (screenshots, temporary probes) and notes
+/.workbuddy/tmp/
+/.workbuddy/memory/
+
 # Python caches from the existing documentation skill
 __pycache__/
 *.py[cod]
