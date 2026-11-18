@@ -1,5 +1,7 @@
 # 任务包接入
 
+- [DSH 展示层接入设计 · TB-DSH-001](active/2026-11-18-DSH展示层接入设计/README.md)：从 DSH 浏览任务及材料。已完成 Skill 与单次 CLI 调用验证，Host／Client、静态资源和进程方案已记录，产品实现待授权。
+
 - [页面图表与任务材料查询 · TB-READ-001](active/2026-11-12-页面图表与任务材料查询/README.md)：Mermaid 页面渲染、链接切换回顶/锚点、taskbar 向 skill 提供任务与物料查询；建包与调研完成，代码待实施。
 
 - [优先级编辑与渠道字段 · TB-PRIORITY-001](archive/2026-11-09-优先级编辑与渠道字段/README.md)：TaskBar 页面编辑优先级，写回 README 和 SQLite，飞书补同步字段规划；同步 Warehousing skill。（已归档）
