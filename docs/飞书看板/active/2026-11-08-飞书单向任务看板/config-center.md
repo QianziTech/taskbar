@@ -30,6 +30,15 @@
 - 弹窗再次打开已有目的地时，用 `destinationView()` 新增的 `baseUrl` / `folderUrl`（由已存 `documentUrlBase` 的 origin 反推）回填输入框，"修改"不必重新翻飞书找链接。
 - 后端提示语统一指向「全局配置」页（原为"设置页"），避免用户在弹窗里找不到入口。
 
+## 直接选择目的地（2026-11-17 三次调整）
+
+用户反馈即便能解析链接，也不该逼人回飞书复制；既然凭据已配好，应能直接选。
+
+- 新增只读浏览：`GET /api/settings/feishu/drive?folder=<token>` 与 CLI `taskbar feishu browse`。从根目录（`drive/explorer/v2/root_folder/meta` 取 token）逐层列出 `drive/v1/files`，只保留 `folder` 与 `bitable`；`shortcut` 指向多维表格时按 `target_token` 走，避免选中 wiki 链接后解析不了。其余类型计入 `ignored` 并在界面注明"已略过"。
+- 弹窗里两个链接旁边各有一个「从账号选择」按钮：选表格回填 Base 链接，选文件夹回填文件夹链接；两者都齐了自动读取表与字段。仍保留粘贴，权限不足时不是死路。
+- 权限缺口不吞错：`99991672` 会解析出所需 scope 与官方申请链接，界面显示「去开放平台开通 ↗」和「重新读取」。原因是本机实测该应用只有多维表格与云文档权限，缺 `drive:drive` / `drive:drive:readonly` / `space:document:retrieve`。
+- 应用身份与用户身份都从各自根目录开始；应用只能看到被授权为协作者的资源，所以"选不到"通常意味着没加协作者，而不是接口坏了。
+
 ## 实施步骤
 
 1. `src/credentials.ts`：本机凭据读写，原子写、`0600`、无 secret 回显。

@@ -18,12 +18,14 @@
 | 未知集成字段被拒绝 | 通过 | `configuration rejects unknown integration fields...` |
 | 设置页/接口同源与跨源拒绝 | 通过 | `npm test`（web 契约用例）+ 手工 curl 403 |
 | 已存目的地可反推回可粘贴链接（修改时回填） | 通过 | `saved destination can be turned back into paste-ready links` |
+| 云空间浏览只返回文件夹与多维表格，快捷方式取目标 token | 通过 | `browsing lists folders and bitables so links need not be pasted` |
+| 缺 `drive:drive` 时返回 scope 与申请链接，不抛死路 | 通过 | `missing drive scope returns a grant link instead of a dead end` |
 | 旧配置（无 `integrations`、项目级 `identity.appIdEnv`） | 通过 | 既有 `tests/feishu.test.mjs` 11 项全部通过 |
 
 ### 命令与输出摘要
 
 ```text
-npm test            → # tests 59 / # pass 59 / # fail 0
+npm test            → # tests 61 / # pass 61 / # fail 0
 npm run typecheck   → 通过（tsc + tsconfig.tools + vue-tsc）
 npm run lint        → 通过
 npm run format:check→ 通过
@@ -49,7 +51,7 @@ curl POST 同接口 + Origin: https://evil.test     → 403
 npm run typecheck   → 通过（含 vue-tsc，4 个改动组件与 1 个新弹窗无类型错误）
 npm run lint        → 通过
 npx prettier --write → 4 个组件重排格式后 format:check 通过
-npm test            → # tests 59 / # pass 59 / # fail 0
+npm test            → # tests 61 / # pass 61 / # fail 0
 ```
 
 入口关系由 `web/utils/navigation.ts` 的两个注入键串起：`openSettingsKey`（侧栏 → 全局页视图）与 `openDestinationKey`（侧栏、全局页项目表、同步预览状态卡 → 项目弹窗），`TaskWorkspace.vue` 以 `provide` 下发，避免组件层层转发事件。
@@ -67,6 +69,23 @@ npm test            → # tests 59 / # pass 59 / # fail 0
 | Esc 关闭弹窗 | 通过，`[role=dialog]` 数量回到 0 |
 | 空凭据读取失败提示 | 通过，弹窗内显示「尚未配置飞书 App ID；请先到「全局配置」页填写，或设置 TASKBAR_FEISHU_APP_ID」 |
 | 780px 窄视口 | 通过：侧栏转为两列网格，两个入口按钮整行显示，无横向溢出 |
+| 「从账号选择」列表态 | 通过：用拦截响应渲染，文件夹/表格分区标签清晰，"已略过 4 个文档"提示正常 |
+| 「从账号选择」权限态 | 通过：显示缺的 scope、申请链接与「重新读取」，按钮为自然宽度不撑满 |
+
+### 真实实例只读探测（2026-11-17）
+
+本机已配置应用身份（App ID `cli_aa4f01...`，租户 `dcnvno78mjgq.feishu.cn`，Secret 在本机凭据文件）。只读探测结果：
+
+| 接口 | 结果 |
+| --- | --- |
+| `oauth/v3/token`（client_credentials） | 通过，取到应用 token |
+| `drive/explorer/v2/root_folder/meta` | 200，返回根目录 token |
+| `drive/v1/files`（含空 `folder_token`） | 400 `99991672`，缺 `drive:drive` / `drive:drive:readonly` / `space:document:retrieve`，响应含官方申请链接 |
+| `wiki/v2/spaces` | 400 `99991672`，缺 `wiki:wiki` / `wiki:wiki:readonly` / `wiki:space:retrieve` |
+
+结论：凭据可用，选择器代码路径可走通到"列目录"这一步；当前应用缺云空间读取权限，界面据实显示申请入口。**未执行任何远端写操作**（未建字段、未建 Base、未发布、未同步）。
+
+探测结束后本机外网出口中断（`curl` 直连与代理均返回 000），因此"开通权限后能列出真实目录"这一步**本轮未能实测**，需在能出网时重跑 `taskbar feishu browse` 或弹窗里的「重新读取」。
 
 - 本地服务 `taskbar web --port 34615/34617` 启动成功，`/` 与 `/api/settings/feishu` 正常，跨源写请求被拒绝。
 - 截图为临时产物（`.workbuddy/tmp/`），不入库；本轮只验证空凭据下的空态与错误态，**有真实 Base 的映射展示仍未目视**。

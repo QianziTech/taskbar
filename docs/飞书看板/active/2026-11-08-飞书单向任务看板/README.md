@@ -36,7 +36,8 @@ priority: P1
 - C4 身份：应用身份与用户身份（设备码 OAuth，令牌过期刷新一次）二选一；设备码不可用时保留粘贴 `user_access_token` 入口。
 - C5 入口：侧栏底部「⚙ 全局配置」承载跨项目凭据与授权，侧栏项目下方「⚙ 项目目的地设置」为弹窗；任务同步预览内的飞书卡片改为只读状态 + 两个跳转；CLI 增 `feishu settings|set|inspect|import|login|logout`。全局页按 section 组织，后续接入其他渠道无需再改入口。
 - C6 指南：全局配置页内嵌分步清单，操作版见 [飞书接入配置指南](../../SOP/飞书接入配置指南.md)。
-- 验证：`npm test` 59 项通过（含 9 项新用例）、typecheck/lint/format 通过、本地服务接口与跨源拒绝手工验证；侧栏入口与目的地弹窗已用本机 Playwright 实际渲染（空态、错误提示、Esc 关闭、780px 窄视口）；设备码真实授权与真实导入仍未执行，见 [验证记录](verification.md)。
+- C7 直接选择：新增只读云空间浏览（Web「从账号选择表格/文件夹」与 `taskbar feishu browse`），逐层列出文件夹与多维表格并回填链接；缺 `drive:drive:readonly` 时显示所需 scope 与官方申请链接，粘贴链接的退路保留。
+- 验证：`npm test` 61 项通过（含 11 项新用例）、typecheck/lint/format 通过、本地服务接口与跨源拒绝手工验证；侧栏入口、目的地弹窗与「从账号选择」两态已用本机 Playwright 实际渲染；真实实例只读探测确认凭据可用、应用缺云空间读取权限，见 [验证记录](verification.md)。
 
 ## 上一轮推进（2026-11-16）
 
