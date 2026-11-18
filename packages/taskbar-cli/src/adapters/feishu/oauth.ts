@@ -37,20 +37,20 @@ async function json(
   } catch {
     throw new FeishuError('飞书授权响应无效');
   }
-  if (!response.ok) {
+  const oauthError = typeof data.error === 'string' ? data.error : '';
+  const code = typeof data.code === 'number' ? data.code : 0;
+  if (!response.ok || oauthError || code !== 0) {
     const reason =
       typeof data.error_description === 'string'
         ? data.error_description
-        : typeof data.error === 'string'
-          ? data.error
-          : typeof data.msg === 'string'
+        : oauthError ||
+          (typeof data.msg === 'string'
             ? data.msg
-            : '检查应用是否已开通用户授权';
+            : '检查应用是否已开通用户授权');
     const error = new FeishuError(
-      `飞书授权失败 (HTTP ${response.status}): ${reason}`,
+      `飞书授权失败 (HTTP ${response.status}${code ? `, code ${code}` : ''}): ${reason}`,
     );
-    (error as FeishuError & { oauthError?: string }).oauthError =
-      typeof data.error === 'string' ? data.error : '';
+    (error as FeishuError & { oauthError?: string }).oauthError = oauthError;
     throw error;
   }
   return data;
@@ -159,28 +159,29 @@ export async function pollDeviceToken(
       throw error;
     }
     const accessToken = data.access_token;
-    const refreshToken = data.refresh_token;
     const expiresIn = data.expires_in;
+    if (typeof accessToken !== 'string' || !accessToken)
+      throw new FeishuError('飞书授权响应缺少 access_token');
     if (
-      typeof accessToken !== 'string' ||
-      !accessToken ||
-      typeof refreshToken !== 'string' ||
-      !refreshToken ||
       typeof expiresIn !== 'number' ||
+      !Number.isFinite(expiresIn) ||
       expiresIn <= 0
     )
-      throw new FeishuError('飞书授权响应缺少 access_token / refresh_token');
-    const user = await fetchUserInfo(accessToken, transport);
+      throw new FeishuError('飞书授权响应的 expires_in 无效');
+    const now = Date.now();
+    const refreshToken =
+      typeof data.refresh_token === 'string' ? data.refresh_token : '';
     const refreshExpires =
       typeof data.refresh_token_expires_in === 'number' &&
       data.refresh_token_expires_in > 0
         ? data.refresh_token_expires_in
         : 30 * 24 * 60 * 60;
+    const user = await fetchUserInfo(accessToken, transport);
     return {
       accessToken,
-      expiresAt: Date.now() + expiresIn * 1000,
+      expiresAt: now + expiresIn * 1000,
       refreshToken,
-      refreshExpiresAt: Date.now() + refreshExpires * 1000,
+      refreshExpiresAt: refreshToken ? now + refreshExpires * 1000 : 0,
       scope: typeof data.scope === 'string' ? data.scope : '',
       openId: user.openId,
       ...(user.name === undefined ? {} : { name: user.name }),

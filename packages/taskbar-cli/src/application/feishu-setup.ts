@@ -490,11 +490,15 @@ export interface CreatedBase {
   created: FieldName[];
   /** 建完仍缺的受管列（字段类型受限时会留在这里） */
   missing: FieldName[];
+  /** 建表后清掉的飞书默认数据表名；新建多维表格自带一张 */
+  removed: string[];
+  /** 想清但没清掉的默认表，界面要提示仍会看到 */
+  residue: string[];
 }
 
 /**
- * 新建多维表格：建表 + 建一张"任务"数据表 + 写入全部受管字段
- * （字段说明写规范键名，单选列带选项），返回可直接用于目的地的链接。
+ * 新建多维表格：建表时一次写入全部受管列（首列为「任务标题」，满足索引列限制），
+ * 再删掉飞书自带的默认「数据表」，返回可直接用于目的地的链接。
  */
 export async function createBase(
   file: string,
@@ -511,20 +515,34 @@ export async function createBase(
       ? parseFeishuInput(input.folder, 'folder').token
       : undefined;
     const app = await setup.createBase(name, folderToken);
-    const tableId = await setup.createTable(app.appToken, '任务');
-    const created = await setup.createFields(
+    const table = await setup.createTable(
       app.appToken,
-      tableId,
+      '任务',
       fieldPlan.map((item) => item.key),
     );
-    const mapping = mapFields(await setup.fields(app.appToken, tableId));
+    // 新建的多维表格自带一张默认「数据表」，首列索引列删不掉；整张删掉，
+    // 否则看板里永远多一张飞书默认表。删除失败不阻断，留在 residue 里提示。
+    const removed: string[] = [];
+    const residue: string[] = [];
+    for (const item of await setup.tables(app.appToken)) {
+      if (item.id === table.tableId) continue;
+      try {
+        await setup.deleteTable(app.appToken, item.id);
+        removed.push(item.name || item.id);
+      } catch {
+        residue.push(item.name || item.id);
+      }
+    }
+    const mapping = mapFields(await setup.fields(app.appToken, table.tableId));
     return {
       appToken: app.appToken,
       name,
       url: app.url ?? (origin ? `${origin}/base/${app.appToken}` : null),
-      tableId,
-      created,
+      tableId: table.tableId,
+      created: table.created.filter((key) => !mapping.missing.includes(key)),
       missing: mapping.missing,
+      removed,
+      residue,
     };
   } catch (error) {
     throw new ApplicationError(
@@ -588,15 +606,34 @@ export async function inspect(
     throw new ApplicationError(
       '该多维表格没有数据表，请先在飞书中建一张任务表',
     );
-  const wanted = input.tableId ?? baseInput.tableId;
-  const table =
-    wanted === undefined
-      ? tables.length === 1
-        ? tables[0]!
-        : null
-      : tables.find((item) => item.id === wanted);
-  if (wanted !== undefined && !table)
-    throw new ApplicationError(`该多维表格没有数据表 ${wanted}`);
+  const requested = input.tableId?.trim() ?? '';
+  const linked = baseInput.tableId;
+  const byId = (id: string | undefined) =>
+    id ? tables.find((item) => item.id === id) : undefined;
+  let table: { id: string; name: string } | null = byId(requested) ?? null;
+  if (!table && requested) {
+    // 目的地换了多维表格、表单还带着旧表 ID：表 ID 不跨 Base 通用。
+    // 链接里的 table 参数优先，其次退回唯一的一张表，避免"换个表就报错"。
+    const fromLink = byId(linked);
+    if (fromLink) {
+      table = fromLink;
+      issues.push(
+        `旧任务表 ${requested} 不在该多维表格中，已改用链接里的 ${fromLink.id}`,
+      );
+    } else if (tables.length === 1) {
+      table = tables[0]!;
+      issues.push(
+        `旧任务表 ${requested} 不在该多维表格中，已改用唯一的数据表「${table.name}」`,
+      );
+    } else {
+      throw new ApplicationError(
+        `多维表格「${base.name}」中没有数据表 ${requested}；当前有 ${tables
+          .map((item) => `${item.name}（${item.id}）`)
+          .join('、')}。更换多维表格后请重新选择任务表`,
+      );
+    }
+  }
+  if (!table && !requested) table = tables.length === 1 ? tables[0]! : null;
   if (!table) issues.push('该多维表格有多张数据表，请选择用作任务看板的那一张');
   let fields: RemoteField[] = [];
   let mapping: FieldMapping = {

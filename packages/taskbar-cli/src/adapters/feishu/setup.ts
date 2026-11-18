@@ -5,6 +5,7 @@ import {
   identifier,
   object,
   rows,
+  type ObjectData,
 } from './client.js';
 
 export interface TableSummary {
@@ -57,6 +58,31 @@ function canonical(descriptionText: string): string {
 
 const planByKey = new Map(fieldPlan.map((item) => [item.key, item]));
 const knownKeys = new Set(fieldPlan.map((item) => item.key as string));
+
+/** 单列的建列参数；说明里写规范键名，单选列带选项。 */
+function fieldPayload(key: FieldName, withDescription = true) {
+  const plan = planByKey.get(key);
+  if (!plan) throw new Error(`未知受管列 ${key}`);
+  return {
+    field_name: plan.name,
+    type: fieldTypes[key],
+    ...(plan.select
+      ? { property: { options: plan.select.map((name) => ({ name })) } }
+      : {}),
+    ...(withDescription ? { description: { text: key } } : {}),
+  };
+}
+
+/**
+ * 数据表首列是索引列：不能删除、移动或隐藏，且只支持文本、数字、日期等少数类型。
+ * 因此建表时把文本列「任务标题」排在最前，避免留下一列删不掉的默认「文本」。
+ */
+function withIndexFirst(keys: FieldName[]): FieldName[] {
+  return [
+    ...keys.filter((key) => key === 'title'),
+    ...keys.filter((key) => key !== 'title'),
+  ];
+}
 
 /**
  * 字段映射：先按字段说明里的规范键名，再按约定中文名，最后不做猜测。
@@ -198,19 +224,10 @@ export class Setup {
   ): Promise<FieldName[]> {
     const created: FieldName[] = [];
     for (const key of keys) {
-      const plan = planByKey.get(key);
-      if (!plan) continue;
       await this.client.request(
         'POST',
         `/bitable/v1/apps/${encodeURIComponent(appToken)}/tables/${encodeURIComponent(tableId)}/fields`,
-        {
-          field_name: plan.name,
-          type: fieldTypes[key],
-          description: { text: key },
-          ...(plan.select
-            ? { property: { options: plan.select.map((name) => ({ name })) } }
-            : {}),
-        },
+        fieldPayload(key),
         true,
       );
       created.push(key);
@@ -218,16 +235,50 @@ export class Setup {
     return created;
   }
 
-  /** 在多维表格里新建数据表；新表只带默认视图，受管列随后单独创建。 */
-  async createTable(appToken: string, name: string): Promise<string> {
-    const data = await this.client.request(
-      'POST',
-      `/bitable/v1/apps/${encodeURIComponent(appToken)}/tables`,
-      {
-        table: { name, default_view_name: '全部任务' },
+  /**
+   * 新建数据表，并把受管列一起建好。
+   * 必须与 `fields` 一次提交：只建表时飞书会补一列默认「文本」作为索引列，
+   * 而索引列不能删除、移动或隐藏，那列就会永远残留在看板里。
+   * `default_view_name` 也只能和 `fields` 一起提交，单给视图名会被判 1254001。
+   */
+  async createTable(
+    appToken: string,
+    name: string,
+    keys: FieldName[],
+  ): Promise<{ tableId: string; created: FieldName[] }> {
+    const tables = `/bitable/v1/apps/${encodeURIComponent(appToken)}/tables`;
+    const ordered = withIndexFirst(keys);
+    const payload = (withDescription: boolean): ObjectData => ({
+      table: {
+        name,
+        default_view_name: '全部任务',
+        fields: ordered.map((key) => fieldPayload(key, withDescription)),
       },
+    });
+    let data: ObjectData;
+    try {
+      data = await this.client.request('POST', tables, payload(true));
+    } catch (error) {
+      // 个别租户不接受建表时携带字段说明；去掉说明重试一次，映射退回按中文列名匹配。
+      // 只在请求体被拒时重试，网络中断重试可能建出重复表。
+      if (!(error instanceof FeishuError) || error.uncertain) throw error;
+      if (![1254000, 1254001].includes(error.code)) throw error;
+      data = await this.client.request('POST', tables, payload(false));
+    }
+    return {
+      tableId: identifier(data.table_id),
+      created: ordered,
+    };
+  }
+
+  /** 删除数据表；用于清掉新建多维表格时飞书自带的默认表。 */
+  async deleteTable(appToken: string, tableId: string): Promise<void> {
+    await this.client.request(
+      'DELETE',
+      `/bitable/v1/apps/${encodeURIComponent(appToken)}/tables/${encodeURIComponent(tableId)}`,
+      undefined,
+      true,
     );
-    return identifier(data.table_id);
   }
 
   async createBase(

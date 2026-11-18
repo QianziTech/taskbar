@@ -801,6 +801,10 @@ export interface components {
       tableId: string | null;
       created: string[];
       missing: string[];
+      /** @description 已删除的飞书默认数据表 */
+      removed: string[];
+      /** @description 未能删除的默认数据表，需人工清理 */
+      residue: string[];
     };
     FeishuCreateFolder: {
       name: string;

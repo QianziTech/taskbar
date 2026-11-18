@@ -22,12 +22,14 @@ import { UserTokenSource } from '../dist/adapters/feishu/auth.js';
 import {
   apply,
   browse,
+  completeLogin,
   createBase,
   createFolder,
   destinationView,
   inspect,
   integrationView,
   saveIntegration,
+  startLogin,
 } from '../dist/application/feishu-setup.js';
 
 function workspace(t) {
@@ -96,7 +98,7 @@ function remote({ fields = fieldSet(), tables } = {}) {
       });
     if (route === '/bitable/v1/apps/baseToken/tables')
       return success({ items: tableList, has_more: false });
-    if (route === '/bitable/v1/apps/baseToken/tables/tblTask/fields') {
+    if (/^\/bitable\/v1\/apps\/baseToken\/tables\/[\w]+\/fields$/.test(route)) {
       if (method === 'POST') {
         const body = JSON.parse(init.body);
         const created = {
@@ -318,6 +320,54 @@ test('saved destination can be turned back into paste-ready links', async (t) =>
   );
 });
 
+test('device login requests offline access and accepts a token without refresh credentials', async (t) => {
+  const f = workspace(t);
+  saveIntegration(f.config, {
+    appId: 'cli_testapp',
+    appSecret: 'SECRET',
+    identity: 'user',
+  });
+  let polls = 0;
+  const fetch = async (input, init) => {
+    switch (new URL(input).pathname) {
+      case '/oauth/v1/device_authorization': {
+        assert.ok(
+          init.body.get('scope').split(/\s+/).includes('offline_access'),
+        );
+        return Response.json({
+          device_code: 'device-test',
+          user_code: 'test',
+          verification_uri: 'https://accounts.feishu.cn/test',
+          expires_in: 60,
+          interval: 0.001,
+        });
+      }
+      case '/oauth/v3/token':
+        assert.equal(init.body.get('device_code'), 'device-test');
+        return Response.json(
+          ++polls === 1
+            ? { error: 'authorization_pending' }
+            : { code: 0, access_token: 'ACCESS', expires_in: 7200 },
+        );
+      case '/open-apis/authen/v1/user_info':
+        assert.equal(init.headers.Authorization, 'Bearer ACCESS');
+        return Response.json({ code: 0, data: { open_id: 'ou_test' } });
+      default:
+        assert.fail(`unexpected URL: ${input}`);
+    }
+  };
+  const { deviceCode } = await startLogin(f.config, fetch);
+  const status = await completeLogin(f.config, deviceCode, fetch);
+  const token = readCredentials(f.credentials).feishu.user;
+  assert.equal(polls, 2);
+  assert.equal(token.accessToken, 'ACCESS');
+  assert.equal(token.refreshToken, '');
+  assert.equal(status.credentials.user.openId, 'ou_test');
+  assert.equal(status.credentials.user.refreshExpiresAt, 0);
+  const source = new UserTokenSource(token, 'cli_testapp', 'SECRET');
+  assert.equal(await source.accessToken(), 'ACCESS');
+});
+
 test('expired user token refreshes once and persists the new refresh token', async (t) => {
   const f = workspace(t);
   updateCredentials(
@@ -508,8 +558,13 @@ test('missing drive scope returns a grant link instead of a dead end', async (t)
   assert.match(result.message, /粘贴链接/);
 });
 
-function creatingRemote() {
-  const fieldBodies = [];
+function creatingRemote({ createTableError } = {}) {
+  const tableBodies = [];
+  const deleted = [];
+  let attempts = 0;
+  // 新建多维表格自带一张默认「数据表」，建表接口必须先建我们的表再删它
+  let tables = [{ table_id: 'tblDefault', name: '数据表' }];
+  const fields = [];
   const fetch = async (input, init = {}) => {
     const url = new URL(String(input));
     const route = url.pathname.replace('/open-apis', '');
@@ -549,33 +604,47 @@ function creatingRemote() {
     }
     if (route === '/bitable/v1/apps/basNew/tables' && method === 'POST') {
       const body = JSON.parse(String(init.body ?? '{}'));
+      tableBodies.push(body);
+      attempts += 1;
+      if (createTableError && attempts === 1)
+        return new Response(
+          JSON.stringify({ code: createTableError, msg: 'WrongRequestBody' }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
       assert.equal(body.table.name, '任务');
-      return ok({ table_id: 'tblNew' });
+      // 视图名必须与 fields 一起提交，单独传会被判 1254001
+      assert.equal(body.table.default_view_name, '全部任务');
+      assert.ok(body.table.fields.length > 1);
+      fields.length = 0;
+      body.table.fields.forEach((field, index) =>
+        fields.push({
+          field_id: `fld${index}`,
+          field_name: field.field_name,
+          type: field.type,
+          description: field.description,
+        }),
+      );
+      tables = [...tables, { table_id: 'tblNew', name: '任务' }];
+      return ok({ table_id: 'tblNew', default_view_id: 'vewNew' });
     }
-    if (
-      route === '/bitable/v1/apps/basNew/tables/tblNew/fields' &&
-      method === 'POST'
-    ) {
-      const body = JSON.parse(String(init.body ?? '{}'));
-      fieldBodies.push(body);
-      return ok({ field: { field_id: `fld${fieldBodies.length}` } });
-    }
+    if (route === '/bitable/v1/apps/basNew/tables' && method === 'GET')
+      return ok({ items: tables, has_more: false });
     if (
       route === '/bitable/v1/apps/basNew/tables/tblNew/fields' &&
       method === 'GET'
     )
-      return ok({
-        items: fieldBodies.map((body, index) => ({
-          field_id: `fld${index}`,
-          field_name: body.field_name,
-          type: body.type,
-          description: body.description,
-        })),
-        has_more: false,
-      });
+      return ok({ items: fields, has_more: false });
+    if (
+      route === '/bitable/v1/apps/basNew/tables/tblDefault' &&
+      method === 'DELETE'
+    ) {
+      deleted.push('tblDefault');
+      tables = tables.filter((item) => item.table_id !== 'tblDefault');
+      return ok({});
+    }
     throw new Error(`Unexpected API ${method} ${route}`);
   };
-  return { fetch, fieldBodies };
+  return { fetch, tableBodies, deleted, tables: () => tables };
 }
 
 test('creating a folder falls back to the drive root as parent', async (t) => {
@@ -598,7 +667,7 @@ test('creating a folder falls back to the drive root as parent', async (t) => {
   });
 });
 
-test('creating a base writes every managed field with canonical keys', async (t) => {
+test('creating a base lays out our table first and removes the built-in one', async (t) => {
   const f = workspace(t);
   saveIntegration(f.config, {
     appId: 'cli_testapp',
@@ -617,15 +686,112 @@ test('creating a base writes every managed field with canonical keys', async (t)
   assert.equal(created.url, 'https://demo.feishu.cn/base/basNew');
   assert.equal(created.created.length, fieldPlan.length);
   assert.deepEqual(created.missing, []);
+  // 新建多维表格自带默认「数据表」：首列索引列删不掉，只能整张删掉
+  assert.deepEqual(created.removed, ['数据表']);
+  assert.deepEqual(created.residue, []);
+  assert.deepEqual(remote.deleted, ['tblDefault']);
+  assert.deepEqual(
+    remote.tables().map((item) => item.table_id),
+    ['tblNew'],
+  );
 
+  const payload = remote.tableBodies.at(-1).table;
+  // 首列是索引列，只能放文本列；否则会退回飞书默认列并永久残留
+  assert.equal(payload.fields[0].field_name, '任务标题');
+  assert.equal(payload.fields[0].type, 1);
+  assert.equal(
+    new Set(payload.fields.map((item) => item.field_name)).size,
+    fieldPlan.length,
+  );
   // 字段说明写规范键名，单选列带选项，发布时才能按 key 找到列。
   assert.deepEqual(
-    remote.fieldBodies.map((body) => body.description.text),
-    fieldPlan.map((item) => item.key),
+    payload.fields.map((item) => item.description.text).sort(),
+    fieldPlan.map((item) => item.key).sort(),
   );
-  const select = remote.fieldBodies.find(
-    (body) => body.property?.options?.length,
-  );
+  const select = payload.fields.find((item) => item.property?.options?.length);
   assert.ok(select, '至少一个单选列带选项');
   assert.ok(select.property.options.every((option) => option.name));
+});
+
+test('a rejected field description falls back to the same table without it', async (t) => {
+  const f = workspace(t);
+  saveIntegration(f.config, {
+    appId: 'cli_testapp',
+    appSecret: 'SECRET',
+    tenantDomain: 'demo.feishu.cn',
+  });
+  const remote = creatingRemote({ createTableError: 1254001 });
+  const created = await createBase(
+    f.config,
+    { name: 'TaskBar 看板' },
+    remote.fetch,
+  );
+  assert.equal(remote.tableBodies.length, 2);
+  assert.ok(remote.tableBodies[0].table.fields[0].description);
+  // 重试时不带说明，映射退回按约定中文名匹配，仍能全部识别
+  assert.ok(
+    remote.tableBodies[1].table.fields.every(
+      (item) => item.description === undefined,
+    ),
+  );
+  assert.deepEqual(created.missing, []);
+  assert.equal(created.tableId, 'tblNew');
+});
+
+test('a table id from another base falls back instead of blocking inspection', async (t) => {
+  const f = workspace(t);
+  saveIntegration(f.config, {
+    appId: 'cli_testapp',
+    appSecret: 'SECRET',
+    tenantDomain: 'demo.feishu.cn',
+  });
+  const single = remote();
+  const result = await inspect(
+    f.config,
+    {
+      base: 'https://demo.feishu.cn/base/baseToken',
+      folder: 'https://demo.feishu.cn/drive/folder/folderToken',
+      tableId: 'tblVGUlo5P76ngSb',
+    },
+    single.fetch,
+  );
+  assert.equal(result.table.id, 'tblTask');
+  assert.match(result.issues.join('\n'), /tblVGUlo5P76ngSb/);
+
+  // 多张表时无法猜测，报错要列出可选表，而不是只说"没有数据表"
+  const multiple = remote({
+    tables: [
+      { table_id: 'tblTask', name: '任务' },
+      { table_id: 'tblOther', name: '备注' },
+    ],
+  });
+  await assert.rejects(
+    inspect(
+      f.config,
+      {
+        base: 'https://demo.feishu.cn/base/baseToken',
+        folder: 'https://demo.feishu.cn/drive/folder/folderToken',
+        tableId: 'tblVGUlo5P76ngSb',
+      },
+      multiple.fetch,
+    ),
+    /任务（tblTask）.*备注（tblOther）/,
+  );
+  // 链接里的 table 参数优先于旧表单值
+  const linked = remote({
+    tables: [
+      { table_id: 'tblTask', name: '任务' },
+      { table_id: 'tblOther', name: '备注' },
+    ],
+  });
+  const byLink = await inspect(
+    f.config,
+    {
+      base: 'https://demo.feishu.cn/base/baseToken?table=tblOther',
+      folder: 'https://demo.feishu.cn/drive/folder/folderToken',
+      tableId: 'tblVGUlo5P76ngSb',
+    },
+    linked.fetch,
+  );
+  assert.equal(byLink.table.id, 'tblOther');
 });

@@ -70,6 +70,19 @@ npm test --workspace packages/taskbar-cli
 
 CLI 的独立打包方式为 `npm pack --workspace packages/taskbar-cli`；包内保留其 `files` 声明的产物与必要包元数据，安装时按自身声明获取运行依赖。得到 tarball 后可用 `npm install -g <tarball 路径>` 独立安装，不要求 clone 本仓库或安装根开发工具。
 
+### 开发命令
+
+开发时无需先手动构建、再分别开两个终端。根命令转发到 CLI workspace：
+
+```powershell
+npm run dev          # 一键启动完整 Web 控制台（后端 API + 前端热更新）
+npm run dev:cli -- list --json --config packages/taskbar-cli/examples/config.json
+npm run dev:api      # 只启动后端 + 增量编译（前端用其他方式打开时）
+npm run dev:web      # 只启动 Vite 前端（需另有 API 在 4317）
+```
+
+`dev` 使用示例配置 `packages/taskbar-cli/examples/config.json`（登记本仓库），先按需首次构建，再并行运行后端编译、API 与 Vite；改后端 TS 自动重编译并重启 API，改前端实时热更新，只监听回环地址，Ctrl+C 全部退出。可用 `TASKBAR_CONFIG` 指定其他配置，`TASKBAR_DEV_API_PORT` / `TASKBAR_DEV_WEB_PORT` 调整端口；`--no-open` 不自动打开浏览器（workspace 内 `npm run dev -- --no-open`）。`dev:cli` 每次先编译后端再运行命令，参数用 `--` 透传，适合临时验证单个命令。细节见 [CLI 说明](packages/taskbar-cli/README.md#开发与调用)。
+
 ## 可选 skill
 
 任务包 skill 的唯一源码位于 `plugins/taskbar/skills/documentation-governance/`，以引入时采用的 Warehousing 版本为基础，已补充 [TaskBar 分类与任务包联动](plugins/taskbar/skills/documentation-governance/references/taskbar-integration.md)：手动和 Agent 使用相同登记入口，建包、分类调整和任务移动时维护索引与稳定身份。它是可选能力；TaskBar CLI 读取既有任务包不依赖 skill 安装。`plugins/taskbar/` 已包含最小插件清单，尚未安装、注册 marketplace 或发布。

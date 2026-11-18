@@ -117,14 +117,30 @@ node packages/taskbar-cli/dist/cli.js sync --dry-run --config packages/taskbar-c
 
 开发页面使用 Vite + Vue 3 + TypeScript，`npm run build` 同时构建 Node.js 和 `dist/web`，`typecheck` 包含 `vue-tsc`，`lint` 包含页面源码。前端开发依赖编译后进入静态资源，不增加安装包的 Node.js 运行依赖。
 
-开发时先构建并启动 API，再在另一终端运行页面：
+### 一键开发命令
 
 ```powershell
-node dist/cli.js web --config C:\TaskBar\config.json --port 4317
-npm run dev:web
+npm run dev
 ```
 
-Vite 固定监听 `127.0.0.1:5173`，把 `/api` 代理到 `127.0.0.1:4317`；可通过进程环境变量 `TASKBAR_API_URL` 指向另一回环端口。正式运行由 `taskbar web` 提供同源页面，不需要 Vite。
+`dev` 用一个进程编排完整的回环开发环境，无需先手动构建或开两个终端：
+
+1. 若 `dist/cli.js` 或 `dist/web/index.html` 不存在，先依次运行 `tsc`、`openapi`、Vite 构建；已有产物则跳过。
+2. 启动 `tsc --watch` 增量编译后端到 `dist`。
+3. 启动 `node dist/cli.js web` 提供 API；监听 `dist`，产物变化后防抖重启，避免占用旧端口。
+4. 启动 Vite 前端开发服务并开启热更新，`/api` 代理到后端 API。
+5. 后端就绪后打印地址并尝试打开浏览器；Ctrl+C 或 SIGTERM 时统一关闭所有子进程。
+
+默认配置为 `examples/config.json`（登记本仓库），前端 `127.0.0.1:5173`、API `127.0.0.1:4317`。可用环境变量覆盖：`TASKBAR_CONFIG` 指定配置，`TASKBAR_DEV_API_PORT` / `TASKBAR_DEV_WEB_PORT` 调整端口（前端代理会同步到新 API 端口）。不需要浏览器时加 `--no-open`；只起后端与增量编译时用 `npm run dev:api`。Vite 配置使用 `strictPort: true`，端口被占用时直接报错。
+
+临时验证单个 CLI 命令用 `dev:cli`：它先执行 `tsc` 再运行 `dist/cli.js`，参数通过 `--` 透传，因此不必手工 build：
+
+```powershell
+npm run dev:cli -- tasks list --config examples/config.json --json
+npm run dev:cli -- sync --dry-run --config examples/config.json --json
+```
+
+若只需要前端热更新、后端由 `dev:api` 或其他进程提供，可单独运行 `npm run dev:web`。Vite 固定监听 `127.0.0.1:5173`，把 `/api` 代理到 `127.0.0.1:4317`；可用 `TASKBAR_API_URL` 指向另一回环端口，其 hostname 必须是 `127.0.0.1`。正式运行由 `taskbar web` 提供同源页面，不需要 Vite。
 
 包名暂为 `taskbar-cli-local`，`private: true`，尚未发布 npm；命令名固定 `taskbar`。在组件目录执行 `npm pack`，或在根执行 `npm pack --workspace packages/taskbar-cli`，会先编译，仅打包 dist（含 web 静态资源）、包说明和无凭据的配置示例。安装该 tarball 后可在任意目录调用 `taskbar`，不依赖源码 checkout、根开发工具、其他组件或 Python。发布前另行确定 npm 名称并完成相应发布准备。
 
@@ -218,7 +234,7 @@ taskbar sync --destination feishu --project my-project --task T-1
 taskbar status --project my-project --task T-1
 ```
 
-`feishu browse` 只读列目录；`feishu create-base` 会真的建多维表格、一张「任务」表和全部受管字段，`feishu create-folder` 会真的建目录，二者都只在明确需要时执行。`feishu set` 的 Secret 用 `--secret-stdin` 从标准输入读取，避免留在 shell 历史。`import` 默认启用目的地并写入解析出的 `fieldIds`；缺字段时先报错，加 `--create-missing-fields` 才写远端结构，加 `--disable` 只保存不启用。全部命令支持 `--config <file>`，示例省略。保存与检查都不发布，启用后仍需显式 `sync`；`check` 只获取 token、读取字段和根目录，读取成功不证明写权限与查看者可读。未配置目的地不会阻断另一个已启用目的地；显式选择未启用端返回失败结果。接入步骤与权限清单见 [飞书接入配置指南](../../docs/飞书看板/SOP/飞书接入配置指南.md)。
+`feishu browse` 只读列目录；`feishu create-base` 会真的建多维表格，并在建表时一次写好「任务」表与全部受管列（首列「任务标题」作为索引列），随后删掉飞书自带的默认「数据表」，`feishu create-folder` 会真的建目录，二者都只在明确需要时执行。`feishu set` 的 Secret 用 `--secret-stdin` 从标准输入读取，避免留在 shell 历史。`import` 默认启用目的地并写入解析出的 `fieldIds`；缺字段时先报错，加 `--create-missing-fields` 才写远端结构，加 `--disable` 只保存不启用。全部命令支持 `--config <file>`，示例省略。保存与检查都不发布，启用后仍需显式 `sync`；`check` 只获取 token、读取字段和根目录，读取成功不证明写权限与查看者可读。未配置目的地不会阻断另一个已启用目的地；显式选择未启用端返回失败结果。接入步骤与权限清单见 [飞书接入配置指南](../../docs/飞书看板/SOP/飞书接入配置指南.md)。
 
 必填字段见示例：身份、标题、模块、原状态、下一步和结果说明为文本，priority/三个分项状态为单选，两个入口为超链接，last_sync_at 为日期。priority 预设“紧急/高/普通/低”；分项状态预设 `success/partial/failed/not_configured` 等实际状态。可选分类、展示状态、Git 链接/commit/状态见 `src/adapters/feishu/config.ts`；展示状态选项为源机器状态与 `archived/unknown`，Git 状态至少预设 `not_configured`。字段重命名不影响映射，因为映射按 `field_id` 保存；类型不符直接报错，不在发布时改表。
 

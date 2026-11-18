@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { api } from '../api/client';
 import type {
   FeishuDrive,
@@ -20,6 +20,54 @@ const error = ref('');
 const notice = ref('');
 const busy = ref('');
 const checked = ref<{ ok: boolean; message: string }>();
+/** 已保存的目的地快照，用来判断表单是否还有未保存的改动。 */
+const saved = ref({ base: '', folder: '', table: '' });
+
+/**
+ * 链接或裸 token 都归一成资源 ID："同一目的地换种写法"不算改动，
+ * 真正换了表格时才让旧表 ID 失效。表 ID 不跨多维表格通用。
+ */
+function tokenOf(value: string, kind: 'base' | 'folder'): string {
+  const text = value.trim();
+  if (!text) return '';
+  const pattern =
+    kind === 'base' ? /\/(?:base|wiki)\/([\w-]+)/ : /\/folder\/([\w-]+)/;
+  return text.match(pattern)?.[1] ?? text;
+}
+
+function sameBase(left: string, right: string): boolean {
+  return tokenOf(left, 'base') === tokenOf(right, 'base');
+}
+
+/** 换多维表格时同步丢掉旧表 ID，避免带着旧 ID 读取或保存。 */
+function useBase(link: string) {
+  if (!sameBase(link, baseLink.value)) {
+    tableId.value = '';
+    inspection.value = undefined;
+    createMissing.value = false;
+    checked.value = undefined;
+  }
+  baseLink.value = link;
+}
+
+// 手输/粘贴链接时同样要让旧表 ID 失效，否则会报"该多维表格没有数据表 tbl..."。
+watch(baseLink, (value) => {
+  if (sameBase(value, saved.value.base)) return;
+  tableId.value = '';
+  inspection.value = undefined;
+  createMissing.value = false;
+  checked.value = undefined;
+});
+
+const dirty = computed(() => {
+  const snapshot = saved.value;
+  return (
+    !sameBase(baseLink.value, snapshot.base) ||
+    tokenOf(folderLink.value, 'folder') !==
+      tokenOf(snapshot.folder, 'folder') ||
+    tableId.value.trim() !== snapshot.table
+  );
+});
 
 /** 飞书缺权限的报错里带申请链接，单独摘出来做成可点的入口。 */
 const errorGrant = computed(() => grantOf(error.value));
@@ -70,11 +118,17 @@ async function createHere() {
         name,
         ...(parent === undefined ? {} : { folder: parent }),
       });
-      baseLink.value = created.url ?? created.appToken;
+      useBase(created.url ?? created.appToken);
       createName.value = '';
       picker.value = '';
       notice.value =
         `已新建「${created.name}」，写入 ${created.created.length} 个受管字段` +
+        (created.removed.length
+          ? `，已移除飞书默认表 ${created.removed.join('、')}`
+          : '') +
+        (created.residue.length
+          ? `；默认表 ${created.residue.join('、')} 未能删除，请手工清理`
+          : '') +
         (created.missing.length
           ? `；仍缺 ${created.missing.length} 个：${created.missing.join('、')}`
           : '') +
@@ -160,7 +214,7 @@ async function pick(entry: {
     return;
   }
   if (picker.value !== 'base') return;
-  baseLink.value = entry.url ?? entry.token;
+  useBase(entry.url ?? entry.token);
   picker.value = '';
   // 两个链接都齐了才自动读取，否则先让用户补另一个。
   if (folderLink.value.trim()) await runInspect();
@@ -187,6 +241,13 @@ async function load() {
   try {
     const value = await api.feishu(props.projectId);
     settings.value = value;
+    // 先记快照再回填：回填会改动 baseLink，快照必须已经是新值，
+    // 否则 watch 会把刚从配置里读出的 tableId 当成旧 ID 清掉。
+    saved.value = {
+      base: value.destination.baseUrl ?? '',
+      folder: value.destination.folderUrl ?? '',
+      table: value.destination.tableId ?? '',
+    };
     // 已有目的地时回填链接，避免"修改"要重新找两个地址。
     if (value.destination.tableId) {
       if (!baseLink.value && value.destination.baseUrl)
@@ -234,6 +295,7 @@ async function apply() {
     });
     inspection.value = result.inspection;
     createMissing.value = false;
+    checked.value = undefined;
     notice.value = `已保存并启用${result.created.length ? `，新建字段 ${result.created.length} 个` : ''}`;
     emit('saved');
     await load();
@@ -244,7 +306,10 @@ async function apply() {
   }
 }
 
+// 检查连接读的是已保存的配置，不看表单输入；有未保存改动时先拦住，
+// 否则用户会以为"检查的是刚填的地址"。
 async function check() {
+  if (dirty.value) return;
   busy.value = 'check';
   error.value = '';
   try {
@@ -364,7 +429,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKey));
         <p class="muted small">
           {{
             picker === 'base'
-              ? '会新建多维表格、一张「任务」表和全部受管字段（字段说明写规范键名，单选列带选项），建完自动读取。'
+              ? '会新建多维表格并一次建好「任务」表与全部受管列（「任务标题」作为首列索引列，单选列带选项），同时清掉飞书自带的默认数据表；建完自动读取。'
               : '会在当前目录新建文件夹，并用它作为本项目的文档根目录。'
           }}
         </p>
@@ -470,7 +535,9 @@ onUnmounted(() => document.removeEventListener('keydown', onKey));
           />同意在飞书表中创建这些字段（会写远端结构）
         </label>
         <details v-if="unbound.length" class="fallback">
-          <summary>{{ unbound.length }} 个未识别的远端字段</summary>
+          <summary>
+            {{ unbound.length }} 个未识别的远端字段（不会写入，可手工删除）
+          </summary>
           <p class="muted small">
             {{ unbound.map((f) => `${f.name}(${f.id})`).join('、') }}
           </p>
@@ -486,12 +553,20 @@ onUnmounted(() => document.removeEventListener('keydown', onKey));
           {{ busy === 'apply' ? '保存中…' : '保存并启用' }}
         </button>
         <button
-          :disabled="!destination?.tableId || busy === 'check'"
+          :disabled="!destination?.tableId || busy === 'check' || dirty"
+          :title="
+            dirty
+              ? '表单还有未保存的改动，检查连接只读取已保存的目的地'
+              : '只读取已保存目的地的字段与目录'
+          "
           @click="check"
         >
           {{ busy === 'check' ? '检查中…' : '检查连接' }}
         </button>
         <button @click="emit('close')">关闭</button>
+        <span v-if="dirty" class="muted small"
+          >表单还有未保存的改动：先「保存并启用」，再检查连接</span
+        >
         <span
           v-if="checked"
           :class="checked.ok ? 'ok' : 'issue'"

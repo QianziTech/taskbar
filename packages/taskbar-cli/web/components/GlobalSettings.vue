@@ -215,6 +215,11 @@ onMounted(load);
       <p v-else class="muted small">
         尚未授权。用户身份需要先完成一次设备码授权。
       </p>
+      <p v-if="identity?.user?.refreshExpiresAt === 0" class="muted small">
+        当前令牌无法自动续期，到期后需要重新授权。如需续期，请在飞书开放平台开通
+        offline_access，在安全设置启用「刷新
+        user_access_token」，发布应用版本后重新授权。
+      </p>
       <div class="row">
         <button :disabled="busy === 'login'" @click="startAuth">
           {{ busy === 'login' ? '请求中…' : '授权登录' }}

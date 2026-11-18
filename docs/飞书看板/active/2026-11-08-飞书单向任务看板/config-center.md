@@ -48,9 +48,21 @@
   - `POST /api/settings/feishu/drive/folder`（`{ name, parent? }`）：父目录缺省为云空间根目录，返回 `{ token, name, url }`。
   - `POST /api/settings/feishu/base`（`{ name, folder? }`）：建 Base → 建一张「任务」数据表（默认视图「全部任务」）→ 按 `fieldPlan` 写入全部受管字段（说明写规范键名、单选列带 options）→ 回读字段确认映射，返回 `{ appToken, url, tableId, created, missing }`。
 - 适配层新增 `Setup.createTable()`；`createFields()` 复用既有实现，避免两处字段定义漂移。
+- 默认视图名不能随建表一次给：飞书要求 `default_view_name` 必须与至少一个 `fields` 同送，只写视图名会回 `1254001 WrongRequestBody`（真机实测见 `verification.md`）。因此 `createTable()` 只提交 `table.name`，建表后 `GET .../views` 取默认视图名再 `PATCH .../views/{id}` 改成「全部任务」，字段仍走 `createFields()` 唯一来源。
 - CLI 同步提供 `taskbar feishu create-folder --name <名称> [--folder <父目录>]`、`taskbar feishu create-base --name <名称> [--folder <所在文件夹>]`；两者都属显式写操作，help 文本已注明会真的在飞书里建东西。
 - 弹窗选择器顶部加一行「新建」：在 base 页签下建表并写字段，在文件夹页签下建目录；建完自动回填链接，两个链接齐备时自动执行「读取表与字段」，不用回飞书翻地址。
 - 新建失败与浏览失败共用同一套权限提示（scope 列表 + 申请链接），因为写接口缺的通常是 `bitable:app` / `space:folder:create`。
+
+## 新建目的地（2026-11-18 修正）
+
+用户实测：换多维表格后报「该多维表格没有数据表 tbl…」、改地址后「检查连接」仍查旧地址且保存失败、新建出来的表是飞书默认格式并多出残留列。修正如下：
+
+- 表 ID 归属：表 ID 不跨多维表格通用。弹窗在 Base 链接变化时清空 `tableId`（含「新建并写入字段」「从账号选择表格」两条路径，因为它们在同一 tick 内就会发起读取）；`inspect()` 对旧表 ID 依次回退——链接里的 `table` 参数 → 该 Base 唯一的数据表 → 报错并列出可选表（`任务（tblXXX）、备注（tblYYY）`），不再只说"没有数据表"。
+- 「检查连接」只反映已保存配置（接口仍只收 `projectId`）。表单与已保存目的地不一致时按钮禁用并提示先「保存并启用」；同一目的地换种写法（链接 vs 裸 token）不算改动，否则会误判。
+- 建表从"建表再加列"改为**原子建表**：`Setup.createTable()` 一次提交 `table.name`、`default_view_name` 与全部受管 `fields`。首列必须是索引列，索引列不能删除/移动/隐藏且只支持文本等少数类型，因此把「任务标题」（文本）排在第一位；`default_view_name` 也因与 `fields` 同送才被接受，不再需要建表后 `PATCH` 视图名。
+- 新建 Base 自带一张默认「数据表」，整张删除（`DELETE .../tables/{id}`），只留「任务」表；删除失败不阻断，表名进 `residue` 并在弹窗提示手工清理。`createBase()` 返回因此多出 `removed` / `residue` 两项。
+- 建表 `fields` 若被拒（`1254000`/`1254001`），去掉字段说明重试一次：`description` 存规范键名是既有表的结构约定，个别租户不接受建表时携带；重试后映射退回按中文列名匹配。网络中断不重试，避免建出重复表。
+- 适配层新增 `Setup.deleteTable()`；`createFields()` 继续只用于给已有表补缺失列。
 
 ## 实施步骤
 

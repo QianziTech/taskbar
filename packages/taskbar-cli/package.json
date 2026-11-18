@@ -24,6 +24,9 @@
     "format:check": "prettier --check .",
     "test": "npm run build && node --test tests/*.test.mjs",
     "prepack": "npm run build",
+    "dev": "node scripts/dev.mjs",
+    "dev:api": "node scripts/dev.mjs --api",
+    "dev:cli": "tsc && node dist/cli.js",
     "dev:web": "vite --config web/vite.config.ts",
     "openapi": "tsc && node scripts/openapi.mjs"
   },

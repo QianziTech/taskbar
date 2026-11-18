@@ -243,7 +243,9 @@ export function identityStatus(
           openId: stored.user.openId,
           ...(stored.user.name === undefined ? {} : { name: stored.user.name }),
           expiresAt: stored.user.expiresAt,
-          refreshExpiresAt: stored.user.refreshExpiresAt,
+          refreshExpiresAt: stored.user.refreshToken
+            ? stored.user.refreshExpiresAt
+            : 0,
           scope: stored.user.scope,
         }
       : null,
@@ -346,7 +348,10 @@ export const defaultUserScopes = [
 ].join(' ');
 
 export function requestedScopes(): string {
-  return process.env.TASKBAR_FEISHU_SCOPES?.trim() || defaultUserScopes;
+  const scope = process.env.TASKBAR_FEISHU_SCOPES?.trim() || defaultUserScopes;
+  return scope.split(/\s+/).includes('offline_access')
+    ? scope
+    : `${scope} offline_access`;
 }
 
 export { sleep };

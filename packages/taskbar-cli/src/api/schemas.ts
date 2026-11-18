@@ -292,6 +292,8 @@ export const feishuCreatedBaseSchema = z.object({
   tableId: text.nullable(),
   created: z.array(text),
   missing: z.array(text),
+  removed: z.array(text).describe('已删除的飞书默认数据表'),
+  residue: z.array(text).describe('未能删除的默认数据表，需人工清理'),
 });
 
 export const feishuCreateFolderSchema = z.object({
