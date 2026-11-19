@@ -32,9 +32,21 @@ if (unknown.length) {
   process.exit(2);
 }
 
+// 配置来源：显式 TASKBAR_CONFIG 优先，其次仓库根的 .taskbar/config.json
+// （本机开发配置，未纳入版本库），最后才回退 examples/config.json。
+// examples 下只有占位示例，不含任何真实租户或表格标识。
+const workspaceConfig = path.join(
+  packageRoot,
+  '..',
+  '..',
+  '.taskbar',
+  'config.json',
+);
 const config =
   process.env.TASKBAR_CONFIG ??
-  path.join(packageRoot, 'examples', 'config.json');
+  (existsSync(workspaceConfig)
+    ? workspaceConfig
+    : path.join(packageRoot, 'examples', 'config.json'));
 const apiPort = process.env.TASKBAR_DEV_API_PORT ?? '4317';
 const webPort = process.env.TASKBAR_DEV_WEB_PORT ?? '5173';
 if (!/^\d+$/.test(apiPort) || Number(apiPort) > 65535)

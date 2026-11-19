@@ -106,14 +106,14 @@ npm test
 
 也可在仓库根用 `npm run build --workspace packages/taskbar-cli`、`npm test --workspace packages/taskbar-cli` 选择本组件；根 `npm ci` 和批量检查命令覆盖全部已登记组件。Git hook 与 commitlint 由仓库根维护，不属于 CLI 的开发或运行依赖。
 
-从仓库根验证 TaskBar 自己的任务包：
+从仓库根验证 TaskBar 自己的任务包，开发配置放在仓库根 `.taskbar/config.json`（未纳入版本库）：
 
 ```powershell
-node packages/taskbar-cli/dist/cli.js tasks list --config packages/taskbar-cli/examples/config.json
-node packages/taskbar-cli/dist/cli.js sync --dry-run --config packages/taskbar-cli/examples/config.json --json
+node packages/taskbar-cli/dist/cli.js tasks list --config .taskbar/config.json
+node packages/taskbar-cli/dist/cli.js sync --dry-run --config .taskbar/config.json --json
 ```
 
-示例中的相对路径针对本仓库源码位置，复制到用户目录后需要修改。示例只选择三个公共材料；其他任务包及设计稿的引用会按实际情况报告为未选入或缺失，不自动扩展来源。list 的状态库放在仓库 `.taskbar/`，已被 Git 忽略；dry-run 不创建它。
+首次使用按 `examples/config.json` 复制一份到 `.taskbar/config.json`，再填入本机路径与飞书目的地。`examples/config.json` 只是占位模板（`replace_*`、`fld_*`，飞书目的地 `enabled: false`），不含真实租户域名、Base、表、文件夹或字段 ID，照抄只用于验证格式与只读命令。示例中的相对路径针对本仓库源码位置，复制到用户目录后需要修改。示例只选择三个公共材料；其他任务包及设计稿的引用会按实际情况报告为未选入或缺失，不自动扩展来源。list 的状态库放在仓库 `.taskbar/`，已被 Git 忽略；dry-run 不创建它。
 
 开发页面使用 Vite + Vue 3 + TypeScript，`npm run build` 同时构建 Node.js 和 `dist/web`，`typecheck` 包含 `vue-tsc`，`lint` 包含页面源码。前端开发依赖编译后进入静态资源，不增加安装包的 Node.js 运行依赖。
 
@@ -131,22 +131,22 @@ npm run dev
 4. 启动 Vite 前端开发服务并开启热更新，`/api` 代理到后端 API。
 5. API 与 Vite 都就绪后再打印地址并尝试打开浏览器；Ctrl+C 或 SIGTERM 时统一关闭所有子进程。
 
-默认配置为 `examples/config.json`（登记本仓库），前端 `127.0.0.1:5173`、API `127.0.0.1:4317`。可用环境变量覆盖：`TASKBAR_CONFIG` 指定配置，`TASKBAR_DEV_API_PORT` / `TASKBAR_DEV_WEB_PORT` 调整端口（前端代理会同步到新 API 端口）。不需要浏览器时加 `--no-open`；Vite 配置使用 `strictPort: true`，端口被占用时直接报错。
+默认配置为仓库根 `.taskbar/config.json`（本机开发配置，已被 Git 忽略），不存在时回退 `examples/config.json` 占位示例——此时飞书目的地关闭，只可做只读浏览。前端 `127.0.0.1:5173`、API `127.0.0.1:4317`。可用环境变量覆盖：`TASKBAR_CONFIG` 指定配置，`TASKBAR_DEV_API_PORT` / `TASKBAR_DEV_WEB_PORT` 调整端口（前端代理会同步到新 API 端口）。不需要浏览器时加 `--no-open`；Vite 配置使用 `strictPort: true`，端口被占用时直接报错。
 
 开发态与发布态的页面来源是分开的：`dev` 下服务端只应答 JSON，访问 API 端口的 `/` 会返回“静态页面未启用”；页面只由 Vite 提供。需要检查打包后的页面时用 `npm run dev:api`，它会带 `--no-static` 以外的默认参数启动，继续从 `dist/web` 提供同源页面。
 
 临时验证单个 CLI 命令用 `dev:cli`：它先执行 `tsc` 再运行 `dist/cli.js`，参数通过 `--` 透传，因此不必手工 build：
 
 ```powershell
-npm run dev:cli -- tasks list --config examples/config.json --json
-npm run dev:cli -- sync --dry-run --config examples/config.json --json
+npm run dev:cli -- tasks list --config ../../.taskbar/config.json --json
+npm run dev:cli -- sync --dry-run --config ../../.taskbar/config.json --json
 ```
 
 若只需要前端热更新、后端由 `dev:api` 或其他进程提供，可单独运行 `npm run dev:web`。Vite 固定监听 `127.0.0.1:5173`，把 `/api` 代理到 `127.0.0.1:4317`；可用 `TASKBAR_API_URL` 指向另一回环端口，其 hostname 必须是 `127.0.0.1`。正式运行由 `taskbar web` 提供同源页面，不需要 Vite。
 
 前端请求入口放在 `web/lib/` 而不是 `web/api/`：Vite 的代理键按前缀匹配，源码目录若叫 `api`，浏览器请求 `/api/client.ts` 会被当作接口转发到后端而 404，页面因入口模块加载失败变成空白。
 
-包名暂为 `taskbar-cli-local`，`private: true`，尚未发布 npm；命令名固定 `taskbar`。在组件目录执行 `npm pack`，或在根执行 `npm pack --workspace packages/taskbar-cli`，会先编译，仅打包 dist（含 web 静态资源）、包说明和无凭据的配置示例。安装该 tarball 后可在任意目录调用 `taskbar`，不依赖源码 checkout、根开发工具、其他组件或 Python。发布前另行确定 npm 名称并完成相应发布准备。
+包名暂为 `taskbar-cli-local`，`private: true`，尚未发布 npm；命令名固定 `taskbar`。在组件目录执行 `npm pack`，或在根执行 `npm pack --workspace packages/taskbar-cli`，会先编译，仅打包 dist（含 web 静态资源）、包说明和仅含占位值的配置示例。安装该 tarball 后可在任意目录调用 `taskbar`，不依赖源码 checkout、根开发工具、其他组件或 Python。发布前另行确定 npm 名称并完成相应发布准备。
 
 ## API 与页面维护
 
@@ -180,7 +180,7 @@ Node.js、浏览器和 Vite 工具分别由 `tsconfig.json`、`web/tsconfig.json
 
 ## 配置
 
-默认读取 `~/.taskbar/config.json`，`--config` 覆盖默认位置。所有相对路径相对于配置文件所在目录；不会随终端工作目录变化。下面是用户配置结构示例，路径需要按实际位置填写：
+默认读取 `~/.taskbar/config.json`，`--config` 覆盖默认位置。所有相对路径相对于配置文件所在目录；不会随终端工作目录变化。`npm run dev` 在本仓库优先使用未纳入版本库的 `.taskbar/config.json`，缺失时回退 `examples/config.json`；`examples/` 下两个文件都只是占位模板（`replace_*`、`fld_*`，飞书目的地默认关闭），仅供格式参考，不含真实租户域名、Base、表、文件夹、字段或应用 ID，不要把它们当作可直接使用的运行时配置。下面是用户配置结构示例，路径需要按实际位置填写：
 
 ```json
 {

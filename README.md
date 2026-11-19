@@ -76,12 +76,12 @@ CLI 的独立打包方式为 `npm pack --workspace packages/taskbar-cli`；包�
 
 ```powershell
 npm run dev          # API（仅 JSON）+ Vite 热更新；页面只由 Vite 提供
-npm run dev:cli -- list --json --config packages/taskbar-cli/examples/config.json
+npm run dev:cli -- list --json --config .taskbar/config.json
 npm run dev:api      # 只启动后端（含构建页面）+ 增量编译，用于检查打包页面
 npm run dev:web      # 只启动 Vite 前端（需另有 API 在 4317）
 ```
 
-`dev` 使用示例配置 `packages/taskbar-cli/examples/config.json`（登记本仓库），先按需首次构建（仅 tsc 与 openapi 契约，不打包前端），再并行运行后端编译、API 与 Vite；API 以 `--no-static` 启动，只应答 JSON 接口，页面与热更新全部由 Vite 提供。改后端 TS 自动重编译并重启 API，改前端实时热更新，只监听回环地址，Ctrl+C 全部退出。可用 `TASKBAR_CONFIG` 指定其他配置，`TASKBAR_DEV_API_PORT` / `TASKBAR_DEV_WEB_PORT` 调整端口；`--no-open` 不自动打开浏览器（workspace 内 `npm run dev -- --no-open`）。`dev:api` 保留构建页面，用于检查打包后的控制台；`dev:cli` 每次先编译后端再运行命令，参数用 `--` 透传，适合临时验证单个命令。细节见 [CLI 说明](packages/taskbar-cli/README.md#开发与调用)。
+`dev` 使用仓库根 `.taskbar/config.json` 作为开发配置（已登记本仓库，且被 Git 忽略、不进入版本库）；该文件不存在时回退 `packages/taskbar-cli/examples/config.json` 占位示例，此时飞书目的地关闭、只可只读浏览。首次使用把示例复制到 `.taskbar/config.json` 再填本机路径与飞书目的地。`dev` 先按需首次构建（仅 tsc 与 openapi 契约，不打包前端），再并行运行后端编译、API 与 Vite；API 以 `--no-static` 启动，只应答 JSON 接口，页面与热更新全部由 Vite 提供。改后端 TS 自动重编译并重启 API，改前端实时热更新，只监听回环地址，Ctrl+C 全部退出。可用 `TASKBAR_CONFIG` 指定其他配置，`TASKBAR_DEV_API_PORT` / `TASKBAR_DEV_WEB_PORT` 调整端口；`--no-open` 不自动打开浏览器（workspace 内 `npm run dev -- --no-open`）。`dev:api` 保留构建页面，用于检查打包后的控制台；`dev:cli` 每次先编译后端再运行命令，参数用 `--` 透传，适合临时验证单个命令。细节见 [CLI 说明](packages/taskbar-cli/README.md#开发与调用)。
 
 ## 可选 skill
 
@@ -110,11 +110,11 @@ pwsh -File scripts/set-documentation-skill.ps1 -Harness codex -Disable
 ```powershell
 npm ci --workspace packages/taskbar-cli --include-workspace-root
 npm run build --workspace packages/taskbar-cli
-node packages/taskbar-cli/dist/cli.js tasks list --config packages/taskbar-cli/examples/config.json
-node packages/taskbar-cli/dist/cli.js sync --dry-run --config packages/taskbar-cli/examples/config.json --json
+node packages/taskbar-cli/dist/cli.js tasks list --config .taskbar/config.json
+node packages/taskbar-cli/dist/cli.js sync --dry-run --config .taskbar/config.json --json
 ```
 
-示例仅登记本项目，不会自动扩展到其他项目。`sync --dry-run` 只在存在必要材料缺口（内嵌图片、二进制附件）时返回退出码 1；代码、配置、日志与普通文档引用只作提示，不改变退出码。实际备份/推送、飞书正式资源与定时运行仍待验收；目标仓库、Base、账号和自动操作范围尚未最终确定。
+这里的 `.taskbar/config.json` 是本机开发配置，未纳入版本库；缺失时从 `packages/taskbar-cli/examples/config.json` 复制后再填值。示例仅登记本项目，不会自动扩展到其他项目，且只含占位值（`replace_*`、`fld_*`，飞书目的地关闭），不能直接用于正式同步。`sync --dry-run` 只在存在必要材料缺口（内嵌图片、二进制附件）时返回退出码 1；代码、配置、日志与普通文档引用只作提示，不改变退出码。实际备份/推送、飞书正式资源与定时运行仍待验收；目标仓库、Base、账号和自动操作范围尚未最终确定。
 
 ## Git 提交规范
 

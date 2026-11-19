@@ -89,7 +89,7 @@ GET /api/settings/feishu → permissions: 8 组 / 22 项 / 必填 14
 
 ### 背景
 
-在 `npm run dev` 实例（API 4317 / Vite 5173，配置 `examples/config.json`）里手动点「执行本次同步」没有任何可见反馈。查库发现 12:58 与 12:59 两次尝试都留了记录，失败原因均为「缺少 App ID」，但同一时刻「接入检查」却显示通过。
+在 `npm run dev` 实例（API 4317 / Vite 5173，当时开发配置为 `examples/config.json`，现已迁至仓库根 `.taskbar/config.json`）里手动点「执行本次同步」没有任何可见反馈。查库发现 12:58 与 12:59 两次尝试都留了记录，失败原因均为「缺少 App ID」，但同一时刻「接入检查」却显示通过。
 
 ### 根因
 
@@ -209,7 +209,7 @@ node dist/cli.js sync --dry-run → 有缺口任务 2、缺口 2、引用提示 
 
 ### 未完成项
 
-- **真实发布仍未执行**：本机 `config.json` 没有项目级飞书目的地（`enabled=false`，无 appToken/tableId/folderToken），集成视图 `appId` 为空；用户令牌 access 已于 2026-11-18T11:33Z 到期，refresh 可用至 11-25，但刷新需要 `client_id`。应用 ID 只在 `~/.lark-cli/config.json` 查到 `cli_exampleappid`，按既定约定未自动导入 TaskBar 配置。缺 appId 与目的地，因此只能验证到"可提交"而非"已提交"。
+- **真实发布仍未执行**：本机 `config.json` 没有项目级飞书目的地（`enabled=false`，无 appToken/tableId/folderToken），集成视图 `appId` 为空；用户令牌 access 已于 2026-11-18T11:33Z 到期，refresh 可用至 11-25，但刷新需要 `client_id`。实际值只在 `~/.lark-cli/config.json` 查到（本记录不抄录），按既定约定未自动导入 TaskBar 配置。缺 appId 与目的地，因此只能验证到"可提交"而非"已提交"。
 - 任务级材料声明尚未支持：现在只有项目级 `materials`，把某个任务引用的外部目录拉进来会同时进入该项目所有任务。是否改为 README frontmatter 声明任务级材料，待确认。
 - 未验证：真实 Docx 正文中链接降级后的阅读效果、`sync_message` 文案在表格中的长度表现。
 
