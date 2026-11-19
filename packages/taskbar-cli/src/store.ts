@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import type { IdentityLookup, Task } from './types.js';
 import type { FeishuTaskState, SyncResult } from './sync-state.js';
+import type { SyncRun } from './sync-progress.js';
 
 export class Store implements IdentityLookup {
   private constructor(private db: DatabaseSync | undefined) {}
@@ -28,7 +29,11 @@ export class Store implements IdentityLookup {
       next_step TEXT NOT NULL,
       priority TEXT,
       PRIMARY KEY (project_id, task_id)
-    )`);
+    );
+      CREATE TABLE IF NOT EXISTS sync_runs (
+      run_id TEXT PRIMARY KEY,
+      started_at TEXT NOT NULL,
+      data TEXT NOT NULL)`);
       if (
         !db
           .prepare('PRAGMA table_info(tasks)')
@@ -139,5 +144,28 @@ export class Store implements IdentityLookup {
         result.destination,
         JSON.stringify(result),
       );
+  }
+  saveRun(run: SyncRun): void {
+    this.db
+      ?.prepare(
+        'INSERT INTO sync_runs VALUES(?,?,?) ON CONFLICT(run_id) DO UPDATE SET started_at=excluded.started_at, data=excluded.data',
+      )
+      .run(run.id, run.startedAt, JSON.stringify(run));
+  }
+  latestRun(): SyncRun | undefined {
+    if (!this.hasTable('sync_runs')) return undefined;
+    const row = this.db
+      ?.prepare('SELECT data FROM sync_runs ORDER BY started_at DESC LIMIT 1')
+      .get();
+    return row ? (JSON.parse(String(row.data)) as SyncRun) : undefined;
+  }
+  /** 只保留最近若干次运行，进度不是审计历史。 */
+  pruneRuns(keep: number): void {
+    if (!this.hasTable('sync_runs')) return;
+    this.db
+      ?.prepare(
+        'DELETE FROM sync_runs WHERE run_id NOT IN (SELECT run_id FROM sync_runs ORDER BY started_at DESC LIMIT ?)',
+      )
+      .run(keep);
   }
 }

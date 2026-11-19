@@ -157,6 +157,49 @@ export const syncStatusSchema = z.object({
     }),
   ),
 });
+const syncPhaseSchema = z.enum(['discover', 'prepare', 'body', 'done']);
+export const syncFileProgressSchema = z.object({
+  path: text,
+  bytes: z.number().int().nonnegative(),
+  status: z.enum(['pending', 'uploading', 'success', 'failed']),
+  message: text,
+});
+export const syncTaskProgressSchema = z.object({
+  projectId: text,
+  taskId: text,
+  title: text,
+  status: z.enum(['pending', 'running', 'success', 'partial', 'failed']),
+  phase: syncPhaseSchema,
+  currentFile: text.nullable().describe('当前处理中的文件，空闲时为空'),
+  files: z.array(syncFileProgressSchema),
+  message: text,
+});
+export const syncRunSchema = z.object({
+  id: text,
+  startedAt: text,
+  updatedAt: text,
+  finishedAt: text.nullable(),
+  status: z.enum(['running', 'success', 'partial', 'failed']),
+  scope: z.object({
+    projectId: text.nullable(),
+    taskId: text.nullable(),
+    destination: text,
+  }),
+  phase: syncPhaseSchema,
+  message: text,
+  tasks: z.array(syncTaskProgressSchema),
+  counts: z.object({
+    tasks: z.number().int(),
+    done: z.number().int(),
+    failed: z.number().int(),
+    files: z.number().int(),
+    filesDone: z.number().int(),
+    filesFailed: z.number().int(),
+  }),
+});
+export const syncProgressSchema = z.object({
+  run: syncRunSchema.nullable().describe('最近一次同步进度；没有运行时为空'),
+});
 export const feishuIdentitySchema = z.object({
   kind: z.enum(['app', 'user']),
   appIdPresent: z.boolean(),
@@ -372,6 +415,10 @@ export const schemas = {
   Modules: modulesSchema,
   SyncPreview: syncPreviewSchema,
   SyncStatus: syncStatusSchema,
+  SyncProgress: syncProgressSchema,
+  SyncRun: syncRunSchema,
+  SyncTaskProgress: syncTaskProgressSchema,
+  SyncFileProgress: syncFileProgressSchema,
   FeishuConfig: feishuConfigSchema,
   FeishuSettings: feishuSettingsSchema,
   FeishuUpdate: feishuUpdateSchema,
@@ -459,6 +506,13 @@ export const endpoints = {
     summary: '同步能力与持久化结果；最近成功不代表源始终一致',
     query: selectionSchema,
     response: 'SyncStatus',
+  },
+  progress: {
+    method: 'get',
+    path: '/api/sync/progress',
+    summary: '最近一次同步的逐任务与逐文件进度；进程中断时如实标注',
+    query: emptyQuerySchema,
+    response: 'SyncProgress',
   },
   feishuSettings: {
     method: 'get',

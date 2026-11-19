@@ -7,10 +7,19 @@ export const openSettingsKey: InjectionKey<() => void> = Symbol('openSettings');
 export const openDestinationKey: InjectionKey<(projectId: string) => void> =
   Symbol('openDestination');
 
+/** 上传进度弹窗；可带焦点任务，打开后定位到该项。 */
+export type SyncFocus = { projectId?: string; taskId?: string };
+export const openProgressKey: InjectionKey<(focus?: SyncFocus) => void> =
+  Symbol('openProgress');
+
 export function useOpenSettings(): () => void {
   return inject(openSettingsKey, () => {});
 }
 
 export function useOpenDestination(): (projectId: string) => void {
   return inject(openDestinationKey, () => {});
+}
+
+export function useOpenProgress(): (focus?: SyncFocus) => void {
+  return inject(openProgressKey, () => {});
 }

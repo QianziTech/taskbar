@@ -1,12 +1,17 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
-import type { TaskDetail, SyncPreview, SyncStatus } from '../lib/types';
+import type { SyncPreview, SyncStatus } from '../lib/types';
 import FeishuConnection from './FeishuConnection.vue';
 import { api } from '../lib/client';
-const props = defineProps<{ detail: TaskDetail }>();
+import { useOpenProgress } from '../utils/navigation';
+// 同一个面板同时服务「单任务上传」和「整项目上传」：给 taskId 就是单任务，
+// 不给就是该项目全部任务；预览与执行共用同一份 selection。
+const props = defineProps<{ projectId: string; taskId?: string }>();
+const openProgress = useOpenProgress();
 const destination = ref<'all' | 'git' | 'feishu'>('all');
 const previewing = ref(false);
 const preview = ref<SyncPreview>();
+const showAll = ref(false);
 const error = ref('');
 const labels: Record<string, string> = {
   not_configured: '未启用',
@@ -23,9 +28,13 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 let active = true;
 let attempts = 0;
 const selection = () => ({
-  projectId: props.detail.task.projectId,
-  taskId: props.detail.task.taskId,
+  projectId: props.projectId,
+  ...(props.taskId ? { taskId: props.taskId } : {}),
   destination: destination.value,
+});
+const plans = computed(() => {
+  const list = preview.value?.plans ?? [];
+  return showAll.value ? list : list.slice(0, 5);
 });
 // 目的地卡片本身不带 lastAttemptAt（运行时带，契约里没有），
 // 因此用 results 与 destinations 的并集比较，任一处更新都能感知。
@@ -82,6 +91,11 @@ async function execute() {
   attempts = 0;
   try {
     await api.sync(selection());
+    // 执行是后台任务：立刻打开进度面板，让上传过程可见。
+    openProgress({
+      projectId: props.projectId,
+      ...(props.taskId ? { taskId: props.taskId } : {}),
+    });
     await poll(true);
   } catch (reason) {
     error.value = String(reason);
@@ -92,6 +106,7 @@ async function execute() {
 }
 watch(destination, () => {
   preview.value = undefined;
+  showAll.value = false;
   note.value = '';
   attempts = 0;
   void poll();
@@ -103,6 +118,7 @@ const blockReason = computed(() => {
   if (destination.value === 'git')
     return 'Git 备份执行尚未接入，请选择「飞书阅读副本」或「Git 与飞书」';
   if (!preview.value) return '请先点「生成同步预览」，确认本次范围后才可执行';
+  if (!preview.value.plans.length) return '该范围内没有可同步的任务';
   return '';
 });
 onMounted(() => void poll());
@@ -114,11 +130,7 @@ async function makePreview() {
   previewing.value = true;
   error.value = '';
   try {
-    preview.value = await api.preview({
-      projectId: props.detail.task.projectId,
-      taskId: props.detail.task.taskId,
-      destination: destination.value,
-    });
+    preview.value = await api.preview(selection());
   } catch (reason) {
     error.value = String(reason);
   } finally {
@@ -130,9 +142,9 @@ async function makePreview() {
   <div class="sync-panel">
     <h3>确认本次预览范围</h3>
     <div v-if="error" class="alert" role="alert">{{ error }}</div>
-    <p>{{ detail.task.projectId }} / {{ detail.task.taskId }}</p>
+    <p>{{ projectId }} / {{ taskId ?? '项目内全部任务' }}</p>
     <FeishuConnection
-      :project-id="detail.task.projectId"
+      :project-id="projectId"
       @saved="
         preview = undefined;
         poll();
@@ -150,7 +162,7 @@ async function makePreview() {
     <p class="muted small">预览检查字段与材料，不执行上传。</p>
     <div class="destination-grid">
       <div
-        v-for="item in status?.destinations ?? detail.destinations"
+        v-for="item in status?.destinations ?? []"
         :key="item.destination"
         class="destination-card"
       >
@@ -173,8 +185,19 @@ async function makePreview() {
     </div>
     <div v-if="preview" class="preview-result">
       <h3>{{ preview.ok ? '预览完成' : '预览发现待处理项' }}</h3>
-      <div v-for="plan in preview.plans" :key="plan.task.taskId">
+      <p v-if="!taskId" class="muted small">
+        本次范围共 {{ preview.plans.length }} 个任务、
+        {{
+          preview.plans.reduce(
+            (sum, plan) => sum + plan.materials.files.length,
+            0,
+          )
+        }}
+        个文件。
+      </p>
+      <div v-for="plan in plans" :key="plan.task.taskId">
         <p>
+          {{ plan.task.taskId }} · {{ plan.task.title }} ·
           {{ plan.materials.files.length }} 个选定文件 ·
           {{ plan.materials.unresolved.length }} 项材料缺口 ·
           {{ plan.materials.references.length }} 项引用提示
@@ -193,6 +216,13 @@ async function makePreview() {
           {{ issue.path }}：{{ issue.reason }}
         </p>
       </div>
+      <button
+        v-if="preview.plans.length > 5"
+        class="link"
+        @click="showAll = !showAll"
+      >
+        {{ showAll ? '收起' : `展开其余 ${preview.plans.length - 5} 个任务` }}
+      </button>
     </div>
     <div
       v-for="result in status?.results"
@@ -212,21 +242,30 @@ async function makePreview() {
         {{ file.path }}：{{ file.message }}
       </p>
     </div>
-    <button
-      class="primary"
-      :disabled="
-        !preview ||
-        !status?.available ||
-        status.running ||
-        starting ||
-        destination === 'git'
-      "
-      @click="execute"
-    >
-      {{
-        starting ? '正在提交…' : status?.running ? '正在同步…' : '执行本次同步'
-      }}
-    </button>
+    <div class="actions">
+      <button
+        class="primary"
+        :disabled="
+          !preview ||
+          !status?.available ||
+          status.running ||
+          starting ||
+          destination === 'git'
+        "
+        @click="execute"
+      >
+        {{
+          starting
+            ? '正在提交…'
+            : status?.running
+              ? '正在同步…'
+              : taskId
+                ? '执行本次同步'
+                : '上传整项目'
+        }}
+      </button>
+      <button class="link" @click="openProgress()">查看上传进度</button>
+    </div>
     <p v-if="blockReason" class="muted small">{{ blockReason }}</p>
     <p v-if="note" class="muted small" role="status">{{ note }}</p>
   </div>
@@ -269,6 +308,13 @@ async function makePreview() {
 }
 .destination-card small {
   color: var(--muted);
+}
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-top: 8px;
 }
 .preview-result {
   background: #f5f8fa;

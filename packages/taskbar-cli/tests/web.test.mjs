@@ -309,6 +309,8 @@ test('server enforces loopback Host, same-origin JSON and accurate unavailable s
     400,
   );
   assert.equal((await f.get('/api/tasks?area=other')).status, 400);
+  const before = await (await f.get('/api/sync/progress')).json();
+  assert.equal(before.run, null);
   assert.equal((await f.post('/api/sync', { projectId: 'demo' })).status, 202);
   while ((await (await f.get('/api/sync/status')).json()).running)
     await new Promise((resolve) => setTimeout(resolve, 10));
@@ -317,6 +319,24 @@ test('server enforces loopback Host, same-origin JSON and accurate unavailable s
   assert.equal(status.available, false);
   assert.ok(
     status.destinations.every((item) => item.status === 'not_configured'),
+  );
+  // 整项目触发（不带 taskId）也要留下可查的进度，且结束后不再标记为进行中。
+  const progress = await (await f.get('/api/sync/progress')).json();
+  assert.ok(progress.run);
+  assert.equal(progress.run.scope.projectId, 'demo');
+  assert.equal(progress.run.scope.taskId, null);
+  assert.equal(progress.run.status, 'partial');
+  assert.ok(progress.run.tasks.length >= 1);
+  assert.equal(progress.run.counts.tasks, progress.run.tasks.length);
+  assert.ok(progress.run.counts.files >= 1);
+  assert.ok(
+    progress.run.tasks.every((task) => task.status !== 'running'),
+    '结束后不应有任务仍标记为进行中',
+  );
+  assert.ok(
+    progress.run.tasks.every((task) =>
+      task.files.every((file) => file.status !== 'uploading'),
+    ),
   );
   await assert.rejects(startWeb(f.config, f.web.server.address().port), {
     code: 'EADDRINUSE',
@@ -384,7 +404,7 @@ test('OpenAPI and Swagger assets are local and describe the actual query, error 
   const f = await fixture(t);
   const document = await (await f.get('/api/openapi.json')).json();
   assert.equal(document.openapi, '3.1.0');
-  assert.equal(Object.keys(document.paths).length, 22);
+  assert.equal(Object.keys(document.paths).length, 23);
   assert.ok(document.paths['/api/settings/feishu'].get);
   assert.ok(document.paths['/api/settings/feishu/drive/folder'].post);
   assert.ok(document.paths['/api/settings/feishu/base'].post);
@@ -392,6 +412,8 @@ test('OpenAPI and Swagger assets are local and describe the actual query, error 
   assert.ok(document.paths['/api/task/priority'].post.requestBody);
   assert.ok(document.paths['/api/sync'].post.responses['202']);
   assert.equal(document.paths['/api/sync'].post.responses['501'], undefined);
+  assert.ok(document.paths['/api/sync/progress'].get);
+  assert.ok(document.components.schemas.SyncRun.properties.counts);
   assert.ok(document.components.schemas.Materials.properties.references);
   const query = document.paths['/api/task'].get.parameters;
   assert.ok(query.find((parameter) => parameter.name === 'projectId').required);

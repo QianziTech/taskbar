@@ -14,7 +14,11 @@ import { fromMarkdown } from 'mdast-util-from-markdown';
 import { Store } from '../dist/store.js';
 import { loadConfig, registerModule } from '../dist/config.js';
 import { TaskApplication } from '../dist/application/tasks.js';
-import { SyncService, syncStatus } from '../dist/application/sync.js';
+import {
+  SyncService,
+  syncStatus,
+  syncProgress,
+} from '../dist/application/sync.js';
 import { acquireSync, SyncBusyError } from '../dist/application/sync-lock.js';
 import { saveFeishuSettings, checkFeishu } from '../dist/application/feishu.js';
 import { FeishuClient } from '../dist/adapters/feishu/client.js';
@@ -629,6 +633,75 @@ test('same state file excludes concurrent CLI/Web work, independent Git unconfig
   assert.equal((await syncStatus(f.config)).running, false);
 });
 
+test('publishing reports one start and one terminal event per file in each phase', async (t) => {
+  const f = await fixture(t);
+  const project = loadConfig(f.config).projects[0];
+  const store = await Store.open(f.state, false);
+  try {
+    const task = discover(project, store).tasks[0];
+    store.save([task]);
+    const publisher = new FeishuPublisher(
+      new FeishuClient(
+        project.destinations.feishu,
+        f.remote.fetch,
+        async () => {},
+      ),
+      store,
+    );
+    await publisher.initialize();
+    const events = [];
+    await publisher.publish(project, task, collectMaterials(project, task), {
+      onFiles: (event) => events.push(event),
+    });
+    const inPhase = (phase, status) =>
+      events
+        .filter((event) => event.phase === phase && event.status === status)
+        .map((event) => event.file);
+    // 上传阶段：每个文件先 start 后终态，且顺序一致，进度不会回跳。
+    const prepareStart = inPhase('prepare', 'start');
+    const prepareEnd = events
+      .filter((event) => event.phase === 'prepare' && event.status !== 'start')
+      .map((event) => event.file);
+    assert.equal(prepareStart.length, 4);
+    assert.deepEqual(prepareStart, prepareEnd);
+    assert.deepEqual(inPhase('prepare', 'failed'), []);
+    // 字节数取自磁盘，进度面板据此显示文件大小而不是猜测。
+    assert.ok(events.every((event) => event.bytes > 0));
+    // 正文阶段只覆盖需要写文档的 Markdown，附件不重复上报。
+    const bodyStart = inPhase('body', 'start');
+    assert.ok(bodyStart.length >= 1);
+    assert.ok(bodyStart.every((file) => file.endsWith('.md')));
+    assert.deepEqual(bodyStart, inPhase('body', 'success'));
+  } finally {
+    store.close();
+  }
+});
+
+test('sync persists a queryable run snapshot with per-file outcome', async (t) => {
+  const f = await fixture(t);
+  const result = await new SyncService(f.config, f.remote.fetch).start({
+    projectId: 'demo',
+  }).completion;
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+  const { run } = await syncProgress(f.config);
+  assert.ok(run);
+  assert.equal(run.status, 'success');
+  assert.equal(run.phase, 'done');
+  assert.equal(run.scope.projectId, 'demo');
+  assert.equal(run.scope.taskId, null);
+  assert.equal(run.counts.tasks, 1);
+  assert.equal(run.counts.done, 1);
+  const [task] = run.tasks;
+  assert.equal(task.status, 'success');
+  assert.equal(task.phase, 'done');
+  assert.equal(task.currentFile, null);
+  // 文件清单来自材料清单，结束时每项都必须是终态，不能残留「上传中」。
+  assert.equal(run.counts.files, 4);
+  assert.equal(run.counts.filesDone, 4);
+  assert.ok(task.files.every((file) => file.status === 'success'));
+  assert.ok(task.files.every((file) => file.bytes > 0));
+});
+
 test('sync resolves the App ID from global integration settings, not only the environment', async (t) => {
   const f = await fixture(t);
   // 模拟「全局配置」页保存 appId 的真实形态：项目目的地只留环境变量名，
@@ -734,12 +807,9 @@ test('first batch prepares both task objects before converting cross-task links'
     );
     await publisher.initialize();
     for (const task of tasks)
-      await publisher.publish(
-        project,
-        task,
-        collectMaterials(project, task),
-        true,
-      );
+      await publisher.publish(project, task, collectMaterials(project, task), {
+        prepareOnly: true,
+      });
     assert.equal(
       f.remote.calls.filter((call) => call.p.endsWith('/convert')).length,
       0,

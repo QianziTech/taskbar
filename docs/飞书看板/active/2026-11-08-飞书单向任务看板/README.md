@@ -1,6 +1,6 @@
 ---
 task_id: TB-BOARD-001
-updated_at: 2026-11-18
+updated_at: 2026-11-19
 state: active
 complexity: complex
 review_policy: advisory
@@ -22,7 +22,19 @@ priority: P1
 
 > 状态：进行中；应用身份发布、共用同步、接入配置中心与 CLI/Web 已实施；真实提交已通到字段与附件，正文差 `docx:document.block:convert`，阅读验收待进行；所需权限已可在全局配置直接查看并跳到飞书申请
 > 立项日期：2026-11-08
-> 最近更新：2026-11-18
+> 最近更新：2026-11-19
+
+## 本轮推进（2026-11-19）同步进度可见与整项目上传
+
+用户要求：同项目一键上传要能加进来；上传过程得能看到进度——点全局入口看整体进度，点单个任务的上传后能在进度里看具体上传进度。
+
+- 进度模型：新增 `src/sync-progress.ts`（`SyncRun` / `SyncTaskProgress` / `SyncFileProgress`），按「任务 × 阶段（prepare/body）× 文件」记录。文件清单在开跑前就按材料清单铺满，总数从第一秒起为真，不随上传进度增长；落 SQLite `sync_runs`，只留最近 5 次，不是审计日志。
+- 逐文件上报：`FeishuPublisher.publish` 收 `PublishOptions.onFiles`，每个文件在 prepare 阶段报 start/终态（带磁盘字节数），正文阶段只报「正在处理哪个文件」；`SyncService` 把事件折算进任务进度，每次变化后 `saveRun`，不再只在开始和结束各写一次。
+- 新端点 `GET /api/sync/progress`：返回最近一次运行快照与 `counts`（任务/文件/完成/失败）。进程已退出但仍标 running 时如实降级为 `partial`，不伪造成功。
+- 前端：顶栏新增「上传进度」与「上传整项目」；单任务执行后自动打开进度并定位到该任务（`openProgressKey` 经 provide 注入）。面板给总体进度条、当前阶段与当前文件，展开任务可看逐文件状态与字节数。
+- 整项目上传复用 `SyncPreviewPanel`：不传 `taskId` 即为该项目全部任务，预览、目的地与占用检查同一套逻辑；`/api/sync` 本就支持，缺口只在前端。
+- 验证：`npm test` 74 项通过（新增 2 条：逐文件事件顺序与终态、进度快照按层级回读）；typecheck / lint / format:check 通过。真实飞书账号未跑，进度只在本地假远端验证。
+- 仍未做：CLI 同步仍阻塞到结束、无中途输出；无取消；失败后只能整轮重来。
 
 ## 本轮推进（2026-11-18）权限清单入口与弹窗基础组件
 

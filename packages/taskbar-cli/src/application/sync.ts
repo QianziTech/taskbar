@@ -2,14 +2,34 @@ import { loadConfig, selectProjects } from '../config.js';
 import { discover } from '../packages.js';
 import { collectMaterials } from '../materials.js';
 import { Store } from '../store.js';
+import { sourcePath } from '../paths.js';
+import { statSync } from 'node:fs';
 import { FeishuClient } from '../adapters/feishu/client.js';
 import { FeishuPublisher } from '../adapters/feishu/publish.js';
 import { credentials } from '../adapters/feishu/config.js';
 import { acquireSync, isSyncBusy } from './sync-lock.js';
 import { sourceFor } from './feishu-setup.js';
 import { filterTasks } from './tasks.js';
+import {
+  startRun,
+  touch,
+  settleRun,
+  findTask,
+  type FileProgressEvent,
+  type SyncRun,
+  type SyncTaskProgress,
+} from '../sync-progress.js';
 import type { Selection, DestinationResult } from '../contracts.js';
 import type { SyncResult } from '../sync-state.js';
+import type { Materials } from '../types.js';
+
+function sizeOf(root: string, file: string): number {
+  try {
+    return statSync(sourcePath(root, file)).size;
+  } catch {
+    return 0;
+  }
+}
 
 export function unconfigured(destination: 'git' | 'feishu'): DestinationResult {
   return {
@@ -86,6 +106,56 @@ export async function syncStatus(file: string, selection: Selection = {}) {
   };
 }
 
+/** 最近一次同步的运行进度；进程已退出时如实降级，不伪造成功。 */
+export async function syncProgress(
+  file: string,
+): Promise<{ run: SyncRun | null }> {
+  const config = loadConfig(file);
+  const store = await Store.open(config.statePath, true);
+  try {
+    const run = store.latestRun();
+    if (!run) return { run: null };
+    return { run: settleRun(run, isSyncBusy(config.statePath)) };
+  } finally {
+    store.close();
+  }
+}
+
+/**
+ * 把逐文件事件折算成任务级进度。上传阶段登记文件清单，
+ * 正文阶段只更新「当前文件」，不重复计数。
+ */
+function recordFile(
+  progress: SyncTaskProgress,
+  event: FileProgressEvent,
+): void {
+  if (event.phase === 'body') {
+    progress.phase = 'body';
+    progress.currentFile = event.status === 'start' ? event.file : null;
+    return;
+  }
+  progress.phase = 'prepare';
+  let entry = progress.files.find((file) => file.path === event.file);
+  if (!entry) {
+    entry = {
+      path: event.file,
+      bytes: event.bytes,
+      status: 'uploading',
+      message: '',
+    };
+    progress.files.push(entry);
+  }
+  if (event.bytes) entry.bytes = event.bytes;
+  if (event.status === 'start') {
+    entry.status = 'uploading';
+    progress.currentFile = event.file;
+  } else {
+    entry.status = event.status === 'failed' ? 'failed' : 'success';
+    entry.message = event.message;
+    progress.currentFile = null;
+  }
+}
+
 export class SyncService {
   constructor(
     private file: string,
@@ -105,6 +175,10 @@ export class SyncService {
     const projects = selectProjects(config, selection.projectId);
     const store = await Store.open(config.statePath, false);
     const results: SyncResult[] = [];
+    let run: SyncRun | undefined;
+    const flush = () => {
+      if (run) store.saveRun(touch(run));
+    };
     try {
       const found = projects.map((project) => discover(project, store));
       const errors = found.flatMap((item) => item.errors);
@@ -120,6 +194,42 @@ export class SyncService {
           path: '',
           message: '未找到选定任务',
         });
+      // 材料清单扫描一次：既用于进度里的文件总数，也用于两遍发布，
+      // 避免同一轮同步重复读盘导致清单与进度不一致。
+      const materialCache = new Map<string, Materials>();
+      const materialsFor = (
+        project: (typeof projects)[number],
+        task: (typeof tasks)[number],
+      ) => {
+        const key = `${project.id}/${task.taskId}`;
+        let found = materialCache.get(key);
+        if (!found) {
+          found = collectMaterials(project, task);
+          materialCache.set(key, found);
+        }
+        return found;
+      };
+      run = startRun(
+        tasks.map((task) => {
+          const project = projects.find((item) => item.id === task.projectId)!;
+          return {
+            projectId: task.projectId,
+            taskId: task.taskId,
+            title: task.title,
+            files: materialsFor(project, task).files.map((file) => ({
+              path: file,
+              bytes: sizeOf(project.root, file),
+            })),
+          };
+        }),
+        {
+          projectId: selection.projectId ?? null,
+          taskId: selection.taskId ?? null,
+          destination: selection.destination ?? 'all',
+        },
+      );
+      store.pruneRuns(5);
+      flush();
       for (const project of projects) {
         const selected = tasks.filter((task) => task.projectId === project.id);
         let publisher: FeishuPublisher | undefined;
@@ -151,26 +261,54 @@ export class SyncService {
             initError = error instanceof Error ? error.message : String(error);
           }
         }
+        // 第一遍只准备字段与附件，让所有文件先有远端地址；
+        // 正文引用的跨任务链接依赖这一遍的结果，因此不合并成单遍。
         if (publisher && !initError)
-          for (const task of selected)
+          for (const task of selected) {
+            const progress = run && findTask(run, project.id, task.taskId);
+            if (progress) {
+              progress.status = 'running';
+              progress.phase = 'prepare';
+              progress.currentFile = null;
+              run.phase = 'prepare';
+              flush();
+            }
             await publisher.publish(
               project,
               task,
-              collectMaterials(project, task),
-              true,
+              materialsFor(project, task),
+              {
+                prepareOnly: true,
+                onFiles: (event) => {
+                  if (!progress) return;
+                  recordFile(progress, event);
+                  flush();
+                },
+              },
             );
+          }
         for (const task of selected) {
           const destinations =
             selection.destination && selection.destination !== 'all'
               ? [selection.destination]
               : (['git', 'feishu'] as const);
+          const progress = run && findTask(run, project.id, task.taskId);
+          const taskResults: SyncResult[] = [];
           for (const destination of destinations) {
             if (destination === 'feishu' && publisher && !initError) {
-              results.push(
+              if (progress) progress.phase = 'body';
+              taskResults.push(
                 await publisher.publish(
                   project,
                   task,
-                  collectMaterials(project, task),
+                  materialsFor(project, task),
+                  {
+                    onFiles: (event) => {
+                      if (!progress) return;
+                      recordFile(progress, event);
+                      flush();
+                    },
+                  },
                 ),
               );
             } else {
@@ -200,24 +338,75 @@ export class SyncService {
                 files: [],
               };
               store.saveResult(result);
-              results.push(result);
+              taskResults.push(result);
             }
+          }
+          results.push(...taskResults);
+          if (progress) {
+            const failed = taskResults.some((row) => row.status === 'failed');
+            const succeeded = taskResults.some(
+              (row) => row.status === 'success',
+            );
+            progress.status = failed
+              ? 'failed'
+              : succeeded
+                ? 'success'
+                : 'partial';
+            progress.phase = 'done';
+            progress.currentFile = null;
+            progress.message = taskResults
+              .filter((row) => row.status !== 'success' && row.message)
+              .map((row) => row.message)
+              .join('；');
+            flush();
           }
         }
       }
-      return {
-        ok:
-          errors.length === 0 &&
-          results.some((row) => row.status === 'success') &&
-          results.every(
-            (row) =>
-              row.status === 'success' ||
-              ((!selection.destination || selection.destination === 'all') &&
-                row.status === 'not_configured'),
-          ),
-        results,
-        errors,
-      };
+      const ok =
+        errors.length === 0 &&
+        results.some((row) => row.status === 'success') &&
+        results.every(
+          (row) =>
+            row.status === 'success' ||
+            ((!selection.destination || selection.destination === 'all') &&
+              row.status === 'not_configured'),
+        );
+      if (run) {
+        run.phase = 'done';
+        run.finishedAt = new Date().toISOString();
+        run.status = ok
+          ? 'success'
+          : results.some((row) => row.status === 'failed')
+            ? 'failed'
+            : 'partial';
+        run.message = tasks.length
+          ? `${tasks.length} 个任务 · ${results.filter((row) => row.status === 'success').length} 项成功`
+          : '没有可同步的任务';
+        for (const task of run.tasks)
+          if (task.status === 'pending') {
+            task.status = 'partial';
+            task.phase = 'done';
+            task.message = '未执行';
+          }
+        flush();
+      }
+      return { ok, results, errors };
+    } catch (error) {
+      if (run) {
+        run.phase = 'done';
+        run.finishedAt = new Date().toISOString();
+        run.status = 'failed';
+        run.message = error instanceof Error ? error.message : String(error);
+        for (const task of run.tasks)
+          if (task.status === 'running' || task.status === 'pending') {
+            task.status = 'failed';
+            task.phase = 'done';
+            task.currentFile = null;
+            task.message = run.message;
+          }
+        flush();
+      }
+      throw error;
     } finally {
       store.close();
     }

@@ -135,7 +135,11 @@ function readMaterial(path: string) {
         :detail="detail"
         @select="readMaterial"
       />
-      <SyncPreviewPanel v-else :detail="detail" />
+      <SyncPreviewPanel
+        v-else
+        :project-id="detail.task.projectId"
+        :task-id="detail.task.taskId"
+      />
     </template>
     <div v-else class="empty reader-empty">
       <div class="document-mark" aria-hidden="true">T<span>↳</span></div>

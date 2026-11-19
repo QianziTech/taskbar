@@ -20,6 +20,7 @@ import {
   saveIntegration,
   startLogin,
 } from '../application/feishu-setup.js';
+import { syncProgress } from '../application/sync.js';
 
 function parse<T extends z.ZodType>(schema: T, input: unknown): z.output<T> {
   const result = schema.safeParse(input);
@@ -100,6 +101,9 @@ export async function apiRoute(
     }
     case 'status':
       return app.syncStatus(parse(endpoints.status.query, query));
+    case 'progress':
+      parse(endpoints.progress.query, query);
+      return syncProgress(app.configPath);
     case 'feishuSettings':
       return feishuSettings(
         app.configPath,

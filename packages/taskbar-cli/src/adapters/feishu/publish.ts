@@ -1,11 +1,14 @@
 import path from 'node:path';
+import { statSync } from 'node:fs';
 import { Store } from '../../store.js';
+import { sourcePath } from '../../paths.js';
 import type { ProjectConfig, Task, Materials } from '../../types.js';
 import type {
   SyncResult,
   FeishuTaskState,
   RemoteMaterial,
 } from '../../sync-state.js';
+import type { FileProgressEvent } from '../../sync-progress.js';
 import { FeishuClient, FeishuError, type Json } from './client.js';
 import { Records } from './records.js';
 import { Drive } from './drive.js';
@@ -59,6 +62,12 @@ export function target(client: FeishuClient): string {
     c.documentUrlBase,
   ]);
 }
+export interface PublishOptions {
+  /** 只准备字段与文件，正文留到第二遍统一写入。 */
+  prepareOnly?: boolean;
+  /** 逐文件上报，供同步进度展示；不传则完全不影响原有行为。 */
+  onFiles?: (event: FileProgressEvent) => void;
+}
 export class FeishuPublisher {
   readonly records: Records;
   private prepared = new Map<string, () => Promise<SyncResult>>();
@@ -79,8 +88,17 @@ export class FeishuPublisher {
     project: ProjectConfig,
     task: Task,
     materials: Materials,
-    prepareOnly = false,
+    options: PublishOptions = {},
   ): Promise<SyncResult> {
+    const prepareOnly = options.prepareOnly ?? false;
+    const report = (event: FileProgressEvent) => options.onFiles?.(event);
+    const sizeOf = (file: string): number => {
+      try {
+        return statSync(sourcePath(project.root, file)).size;
+      } catch {
+        return 0;
+      }
+    };
     const cacheKey = JSON.stringify([project.id, task.taskId]);
     const preparedRun = this.prepared.get(cacheKey);
     if (preparedRun) {
@@ -159,6 +177,7 @@ export class FeishuPublisher {
         key: string;
         material: RemoteMaterial;
         identity: string;
+        bytes: number;
       }[] = [];
       const selectedKeys = new Set(
         materials.files.map((file) =>
@@ -171,17 +190,26 @@ export class FeishuPublisher {
         (key) => key.startsWith('task/') && !selectedKeys.has(key),
       );
       // Keep paths within the task relative to its identity so archive/rename reuses objects.
-      for (const file of [...materials.files].sort(
+      const ordered = [...materials.files].sort(
         (a, b) =>
           Number(b === task.readme) - Number(a === task.readme) ||
           a.localeCompare(b),
-      )) {
+      );
+      for (const file of ordered) {
         const inside = file.startsWith(`${task.relativeDirectory}/`);
         const relative = inside
           ? file.slice(task.relativeDirectory.length + 1)
           : file;
         const key = inside ? `task/${relative}` : `project/${file}`;
         const identity = `TaskBar ${JSON.stringify({ project_id: project.id, ...(inside ? { task_id: task.taskId } : {}), path: key })}`;
+        const bytes = sizeOf(file);
+        report({
+          phase: 'prepare',
+          file,
+          bytes,
+          status: 'start',
+          message: '',
+        });
         try {
           const parent = await drive.directories(
             inside ? folder.token : this.client.config.folderToken,
@@ -271,8 +299,15 @@ export class FeishuPublisher {
             save();
           }
           links.set(file, material.url);
-          prepared.push({ file, key, material, identity });
+          prepared.push({ file, key, material, identity, bytes });
           if (file === task.readme) result.url = material.url;
+          report({
+            phase: 'prepare',
+            file,
+            bytes,
+            status: 'success',
+            message: '',
+          });
         } catch (error) {
           const message = this.client.redact(
             error instanceof Error ? error.message : String(error),
@@ -284,6 +319,13 @@ export class FeishuPublisher {
             path: file,
             status: 'failed',
             url: null,
+            message,
+          });
+          report({
+            phase: 'prepare',
+            file,
+            bytes,
+            status: 'failed',
             message,
           });
         }
@@ -302,6 +344,13 @@ export class FeishuPublisher {
               continue;
             }
             try {
+              report({
+                phase: 'body',
+                file: item.file,
+                bytes: item.bytes,
+                status: 'start',
+                message: '',
+              });
               const published = await this.documents.publish({
                 root: project.root,
                 file: item.file,
@@ -331,6 +380,13 @@ export class FeishuPublisher {
               issues.push(`${item.file}: ${item.material.message}`);
             }
             save();
+            report({
+              phase: 'body',
+              file: item.file,
+              bytes: item.bytes,
+              status: item.material.status === 'failed' ? 'failed' : 'success',
+              message: item.material.message,
+            });
             result.files.push({
               path: item.file,
               status: item.material.status,

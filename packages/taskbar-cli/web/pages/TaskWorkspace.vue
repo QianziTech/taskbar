@@ -5,8 +5,15 @@ import TaskList from '../components/TaskList.vue';
 import TaskDetail from '../components/TaskDetail.vue';
 import GlobalSettings from '../components/GlobalSettings.vue';
 import ProjectDestinationDialog from '../components/ProjectDestinationDialog.vue';
+import ProjectSyncDialog from '../components/ProjectSyncDialog.vue';
+import SyncProgressDialog from '../components/SyncProgressDialog.vue';
 import { useTaskBrowser } from '../composables/useTaskBrowser';
-import { openDestinationKey, openSettingsKey } from '../utils/navigation';
+import {
+  openDestinationKey,
+  openProgressKey,
+  openSettingsKey,
+  type SyncFocus,
+} from '../utils/navigation';
 const {
   projects,
   projectId,
@@ -35,14 +42,22 @@ const {
 // 任务详情里的飞书卡片通过 inject 调用同一入口，不再自建表单。
 const view = ref<'tasks' | 'settings'>('tasks');
 const destinationProject = ref('');
+const syncProject = ref('');
+const progressOpen = ref(false);
+const progressFocus = ref<SyncFocus>();
 function openSettings() {
   view.value = 'settings';
 }
 function openDestination(id: string) {
   destinationProject.value = id;
 }
+function openProgress(focus?: SyncFocus) {
+  progressFocus.value = focus;
+  progressOpen.value = true;
+}
 provide(openSettingsKey, openSettings);
 provide(openDestinationKey, openDestination);
+provide(openProgressKey, openProgress);
 </script>
 <template>
   <div class="workspace" :aria-busy="busy">
@@ -71,6 +86,14 @@ provide(openDestinationKey, openDestination);
           <h1>任务与材料</h1>
         </div>
         <div class="toolbar">
+          <button @click="openProgress()">上传进度</button
+          ><button
+            :disabled="!projectId || busy"
+            :title="projectId ? '上传该项目全部任务' : '先选择一个项目'"
+            @click="syncProject = projectId"
+          >
+            上传整项目
+          </button>
           <a href="/api-docs" target="_blank" rel="noopener">API 文档 ↗</a
           ><button class="refresh" :disabled="busy" @click="refresh()">
             {{ busy ? '读取中…' : '↻ 刷新' }}
@@ -112,6 +135,16 @@ provide(openDestinationKey, openDestination);
       :project-id="destinationProject"
       @close="destinationProject = ''"
       @saved="refresh()"
+    />
+    <ProjectSyncDialog
+      v-if="syncProject"
+      :project-id="syncProject"
+      @close="syncProject = ''"
+    />
+    <SyncProgressDialog
+      v-if="progressOpen"
+      :focus="progressFocus"
+      @close="progressOpen = false"
     />
     <div v-if="busy" class="loading-overlay" role="status" aria-live="polite">
       <div class="loading-message">

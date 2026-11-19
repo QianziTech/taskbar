@@ -1,5 +1,53 @@
 # 验证记录
 
+## 2026-11-19 同步进度与整项目上传
+
+### 目标
+
+同项目一键上传要有入口；上传过程要能看见进度——全局入口看整体，单任务执行后能聚焦到该任务看逐文件上传情况。
+
+### 调整
+
+| 项 | 调整前 | 调整后 |
+| --- | --- | --- |
+| 进度载体 | 只有 `sync_results`（开始写一次空 message 的 `running`，结束才写结果） | 新增 `sync_runs` 表 + `src/sync-progress.ts`：任务 × 阶段 × 文件三级快照，每次变化即落库，保留最近 5 次 |
+| 文件粒度 | `result.files` 只在 `finish()` 阶段逐条 push | `publish` 收 `onFiles`，prepare 阶段每文件先 `start` 后终态，正文阶段报当前文件 |
+| 文件总数 | 随上传进度增长，分母在变 | 开跑前按材料清单铺满，`counts.files` 从第一秒即为真值 |
+| 进度查询 | 无 | `GET /api/sync/progress`，返回快照与 `counts`；进程已退出仍标 running 时降级 `partial` |
+| 前端入口 | 只有任务详情里的单任务同步 | 顶栏加「上传进度」「上传整项目」；任务详情执行后自动打开进度并定位该任务 |
+| 项目级上传 | 只有 CLI 支持（`sync --project`） | `SyncPreviewPanel` 不传 `taskId` 即整项目，新增 `ProjectSyncDialog` 复用同一面板 |
+
+### 结果
+
+| 项 | 状态 | 依据 |
+| --- | --- | --- |
+| 逐文件上报顺序 | 通过 | 新用例 `publishing reports one start and one terminal event per file in each phase`：4 个文件 prepare 阶段 start 与终态顺序一致、无 failed、字节数均 > 0；body 阶段只覆盖 `.md` 且 start/success 成对 |
+| 快照可回读 | 通过 | 新用例 `sync persists a queryable run snapshot with per-file outcome`：整项目触发后 `status=success`、`counts.files=4/filesDone=4`、每项终态、`currentFile=null` |
+| 进度不等于成功 | 通过 | `settleRun()` 对「进程已退出但 status 仍是 running」的运行为 `partial` 并写明「结果未确认」，不判成功 |
+| 空状态与范围 | 通过 | `web.test.mjs`：无运行时 `/api/sync/progress` 返回 `run: null`；整项目触发（不带 taskId）后 `scope.taskId=null`、`counts.tasks` 与任务数一致、结束后无任务残留 running/uploading |
+| 契约生成 | 通过 | `npm run openapi` 生成 `SyncRun`/`SyncProgress`，路径数 22 → 23，用例断言 `/api/sync/progress` 与 `SyncRun.counts` 均在文档里 |
+| 前端类型与构建 | 通过 | `vue-tsc --noEmit`、`vite build`（随 `npm test` 执行）通过 |
+| 真实页面渲染 | 通过（合成数据） | 起本地服务 + 无头 Chrome（CDP）实点：顶栏「上传进度」「上传整项目」均在；进度弹窗显示「上传字段与附件 · 正在处理 …/verification.md」、任务 2/4 与文件 4/10·失败 1 两条进度条均按 50% 填充（实测 386/772 px）、展开后逐文件显示 17.7 KB 已上传 / 25.5 KB 上传中 / 471.0 KB 待上传；失败任务行显示「飞书 failed：附件上传被拒（20 MB 上限）」 |
+| 整项目入口 | 通过（合成数据） | 选中项目后点「上传整项目」：弹窗标题为「上传整项目 · taskbar」，范围内文案为「taskbar / 项目内全部任务」，预览、目的地下拉与两张目的地卡片复用单任务面板；未选项目时按钮禁用并提示「先选择一个项目」 |
+
+> 页面走查用的是临时状态库（项目根指向真实 `docs`，飞书目的地关闭，并种入一份合成 run 快照），没有向真实飞书发起任何上传。
+
+```text
+npm test            → # tests 74 / # pass 74 / # fail 0
+npm run typecheck   → 通过
+npm run lint        → 通过
+npx prettier --check src web tests → 通过
+```
+
+### 未验证与残余风险
+
+- **真实飞书账号未跑**：逐文件进度只在本地假远端（`fakeFeishu`）验证过；真实网络下 350ms 写节流会让单文件停留更久，进度时序需在真机上看一眼。
+- **单任务自动聚焦未实点**：`SyncPreviewPanel` 执行成功后 `openProgress({projectId, taskId})` 打开并高亮该任务，走查时没有真实上传可触发，只做了代码路径检查；`.focused` 高亮与自动展开属于未在浏览器里点过的一处。
+- **仍是文件级而非字节级**：`upload_all` 一次传整个文件，中途没有回调点，20 MB 内拿不到百分比；要做百分比得换分片上传，代价是重做基于 file_token 的幂等覆盖，本轮不做。
+- **CLI 无进度输出**：`taskbar sync` 仍阻塞到结束一次性打印 JSON，看不到中途状态；本次进度只服务 Web。
+- **保存飞书配置仍复用同一把锁**：`/api/sync/status` 那 1–2 秒仍会显示「同步中」，进度面板不受影响（它读的是 run 表，配置保存不写 run），但两处判定口径尚未统一。
+- 无取消、无失败子集重试，中断后只能整轮重来（幂等覆盖保证不会重复建对象）。
+
 ## 2026-11-18 权限清单入口与弹窗基础组件
 
 ### 目标

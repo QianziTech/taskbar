@@ -48,6 +48,7 @@ export const api = {
     value(
       await client.GET('/api/sync/status', { params: { query: selection } }),
     ),
+  progress: async () => value(await client.GET('/api/sync/progress')),
   feishu: async (projectId: string) =>
     value(
       await client.GET('/api/integrations/feishu', {

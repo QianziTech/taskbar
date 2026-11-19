@@ -153,6 +153,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/sync/progress': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** 最近一次同步的逐任务与逐文件进度；进程中断时如实标注 */
+    get: operations['progress'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/integrations/feishu': {
     parameters: {
       query?: never;
@@ -583,6 +600,55 @@ export interface components {
           message: string;
         }[];
       }[];
+    };
+    SyncProgress: {
+      /** @description 最近一次同步进度；没有运行时为空 */
+      run: components['schemas']['SyncRun'] | null;
+    };
+    SyncRun: {
+      id: string;
+      startedAt: string;
+      updatedAt: string;
+      finishedAt: string | null;
+      /** @enum {string} */
+      status: 'running' | 'success' | 'partial' | 'failed';
+      scope: {
+        projectId: string | null;
+        taskId: string | null;
+        destination: string;
+      };
+      /** @enum {string} */
+      phase: 'discover' | 'prepare' | 'body' | 'done';
+      message: string;
+      tasks: components['schemas']['SyncTaskProgress'][];
+      counts: {
+        tasks: number;
+        done: number;
+        failed: number;
+        files: number;
+        filesDone: number;
+        filesFailed: number;
+      };
+    };
+    SyncTaskProgress: {
+      projectId: string;
+      taskId: string;
+      title: string;
+      /** @enum {string} */
+      status: 'pending' | 'running' | 'success' | 'partial' | 'failed';
+      /** @enum {string} */
+      phase: 'discover' | 'prepare' | 'body' | 'done';
+      /** @description 当前处理中的文件，空闲时为空 */
+      currentFile: string | null;
+      files: components['schemas']['SyncFileProgress'][];
+      message: string;
+    };
+    SyncFileProgress: {
+      path: string;
+      bytes: number;
+      /** @enum {string} */
+      status: 'pending' | 'uploading' | 'success' | 'failed';
+      message: string;
     };
     FeishuConfig: {
       /** @default false */
@@ -1419,6 +1485,71 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['SyncStatus'];
+        };
+      };
+      /** @description 400 请求失败，error 提供原因 */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 403 请求失败，error 提供原因 */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 404 请求失败，error 提供原因 */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 409 请求失败，error 提供原因 */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description 500 请求失败，error 提供原因 */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+    };
+  };
+  progress: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description 查询结果；ok 为 false 时查看逐项诊断，不代表 HTTP 调用失败 */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SyncProgress'];
         };
       };
       /** @description 400 请求失败，error 提供原因 */
