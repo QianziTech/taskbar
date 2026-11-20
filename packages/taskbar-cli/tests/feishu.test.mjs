@@ -761,6 +761,58 @@ test('Markdown preserves code, rewrites only selected references and degrades un
   assert.doesNotMatch(result.markdown, /\]\(#title\)/);
 });
 
+test('nested link wrapping an image keeps one readable placeholder and rewrites both targets', () => {
+  const result = adaptMarkdown(
+    '[![preview](image.png)](plan.md)\n',
+    'docs/README.md',
+    new Map([['docs/plan.md', 'https://demo.feishu.cn/docx/plan']]),
+  );
+  const [marker] = [...result.assets.keys()];
+  assert.equal(result.assets.size, 1);
+  assert.equal(result.assets.get(marker).source, 'image.png');
+  // 占位符必须是完整段落，外层链接不能按旧偏移把它截断。
+  assert.ok(result.markdown.split('\n\n').includes(marker), result.markdown);
+  assert.match(
+    result.markdown,
+    /\[preview\]\(https:\/\/demo\.feishu\.cn\/docx\/plan\)/,
+  );
+  assert.doesNotMatch(result.markdown, /image\.png/);
+});
+
+test('image wrapped in a web link keeps its placeholder and the original target', () => {
+  const result = adaptMarkdown(
+    '[![preview](image.png)](https://example.com/page)\n',
+    'docs/README.md',
+    new Map(),
+  );
+  const [marker] = [...result.assets.keys()];
+  assert.ok(result.markdown.split('\n\n').includes(marker), result.markdown);
+  assert.match(result.markdown, /\[preview\]\(https:\/\/example\.com\/page\)/);
+});
+
+test('image references with query strings and fragments publish the selected file', async (t) => {
+  const f = await fixture(t);
+  f.file(
+    `${f.taskPath}/diagram.svg`,
+    '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+  );
+  f.file(
+    `${f.taskPath}/README.md`,
+    '---\ntask_id: T-1\nstate: active\n---\n# Title\n\n![图片](image.png?v=1)\n\n![图](diagram.svg#view)\n',
+  );
+  const result = await f.publish();
+  assert.equal(result.status, 'success', result.message);
+  assert.equal(result.parts.body, 'success');
+  // 查询串和片段不是文件名的一部分，已选入的图片必须能嵌入正文。
+  assert.deepEqual(
+    f.remote.calls
+      .filter((call) => call.p === '/drive/v1/medias/upload_all')
+      .map((call) => call.body.get('file_name'))
+      .sort(),
+    ['diagram.svg', 'image.png'],
+  );
+});
+
 test('missing SQLite mappings recover through record and document identities without creating duplicate objects', async (t) => {
   const f = await fixture(t);
   assert.equal((await f.publish()).status, 'success');

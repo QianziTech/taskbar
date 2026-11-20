@@ -1,7 +1,7 @@
 import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { localReferences } from './markdown.js';
-import { message, posix, sourcePath, within } from './paths.js';
+import { message, posix, referencePath, sourcePath, within } from './paths.js';
 import type { MaterialIssue, Materials, ProjectConfig, Task } from './types.js';
 
 const ignoredDirectories = new Set([
@@ -74,22 +74,10 @@ export function collectMaterials(
       // because 飞书 only needs readable body plus necessary assets.
       let required = link.image;
       try {
-        const decoded = decodeURIComponent(
-          link.url.split(/[?#]/)[0] ?? '',
-        ).replaceAll('\\', '/');
-        if (!decoded) continue;
-        // 外部 URL（含 codex:// 等自定义 scheme）既不是本地文件，也不构成材料缺口；
-        // 盘符路径按本地路径处理，避免被 scheme 规则误判。
-        if (
-          /^[a-z][a-z\d+.-]*:/i.test(decoded) &&
-          !/^[a-z]:[\\/]/i.test(decoded)
-        )
-          continue;
-        const absolute = path.resolve(
-          project.root,
-          path.dirname(relative),
-          decoded,
-        );
+        // 与正文发布共用同一套归一化：查询串和片段不参与本地文件路径。
+        const referenced = referencePath(relative, link.url);
+        if (!referenced) continue;
+        const absolute = path.resolve(project.root, referenced);
         target = within(project.root, absolute)
           ? posix(path.relative(project.root, absolute))
           : posix(absolute);
@@ -105,7 +93,7 @@ export function collectMaterials(
         required =
           link.image ||
           /\.(png|jpe?g|gif|bmp|webp|svg|pdf|docx?|xlsx?|pptx?|zip|7z|rar|tar|gz|tgz|csv|mp[34]|wav|mov)$/i.test(
-            decoded,
+            target,
           );
         const resolved = sourcePath(project.root, target);
         const stat = lstatSync(resolved);

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fromMarkdown } from 'mdast-util-from-markdown';
-import { sourcePath } from '../../paths.js';
+import { referencePath, sourcePath } from '../../paths.js';
 import type { RemoteMaterial } from '../../sync-state.js';
 import {
   FeishuClient,
@@ -29,6 +29,8 @@ interface Node {
     | undefined;
 }
 type Asset = { type: 'image' | 'mermaid'; source: string };
+type Range = { start: number; end: number };
+type Edit = Range & { value: string };
 const nodeText = (node: Node): string =>
   node.value ?? node.children?.map(nodeText).join('') ?? '';
 const blockText = (block: ObjectData): string =>
@@ -54,7 +56,6 @@ export function adaptMarkdown(
   const assets = new Map<string, Asset>();
   const issues: string[] = [];
   const notes: string[] = [];
-  const edits: { start: number; end: number; value: string }[] = [];
   const nodes: Node[] = [];
   function visit(node: Node) {
     nodes.push(node);
@@ -67,36 +68,75 @@ export function adaptMarkdown(
       .map((node) => [node.identifier, node.url]),
   );
   const markerPrefix = `TASKBAR_${randomUUID()}_`;
+  const offsets = (node: Node): Range | undefined => {
+    const start = node.position?.start.offset;
+    const end = node.position?.end.offset;
+    return start === undefined || end === undefined
+      ? undefined
+      : { start, end };
+  };
+  const urlOf = (node: Node): string | undefined =>
+    node.url ?? definitions.get(node.identifier);
+  // 素材占位符先登记：外层链接若包裹图片，占位必须随外层一起替换，
+  // 否则两层编辑范围重叠，按旧偏移写入的外层替换会截断占位符并留下损坏的 Markdown。
+  const assetsIn: (Edit & { node: Node; label: string })[] = [];
   for (const node of nodes) {
-    let replacement: string | undefined;
-    const url = node.url ?? definitions.get(node.identifier);
-    if (node.type === 'code' && node.lang?.toLowerCase() === 'mermaid') {
-      const marker = `${markerPrefix}${assets.size}`;
-      assets.set(marker, { type: 'mermaid', source: node.value ?? '' });
-      replacement = `${marker}\n\n\`\`\`mermaid\n${node.value ?? ''}\n\`\`\``;
+    const range = offsets(node);
+    if (!range) continue;
+    const url = urlOf(node);
+    let asset: Asset | undefined;
+    let label = '';
+    if (node.type === 'code' && node.lang?.toLowerCase() === 'mermaid')
+      asset = { type: 'mermaid', source: node.value ?? '' };
+    else if ((node.type === 'image' || node.type === 'imageReference') && url) {
+      asset = { type: 'image', source: url };
+      label = node.alt ?? '';
     } else if (
-      (node.type === 'image' || node.type === 'imageReference') &&
-      url
-    ) {
-      const marker = `${markerPrefix}${assets.size}`;
-      assets.set(marker, { type: 'image', source: url });
-      replacement = `\n\n${marker}\n\n`;
-    } else if (
-      (node.type === 'link' || node.type === 'linkReference') &&
-      url &&
-      !/^(https?:|mailto:)/i.test(url)
-    ) {
-      const label = nodeText(node).replaceAll('[', '').replaceAll(']', '');
+      node.type === 'html' &&
+      /<(?:img|iframe|script)\b/i.test(node.value ?? '')
+    )
+      notes.push(`${file}: HTML 嵌入内容未转换，已保留源码`);
+    if (!asset) continue;
+    const marker = `${markerPrefix}${assets.size}`;
+    assets.set(marker, asset);
+    assetsIn.push({
+      ...range,
+      value:
+        asset.type === 'mermaid'
+          ? `${marker}\n\n\`\`\`mermaid\n${asset.source}\n\`\`\``
+          : `\n\n${marker}\n\n`,
+      node,
+      label,
+    });
+  }
+  const edits: Edit[] = [];
+  const absorbed = new Set<Node>();
+  for (const node of nodes) {
+    if (node.type !== 'link' && node.type !== 'linkReference') continue;
+    const url = urlOf(node);
+    const range = offsets(node);
+    if (!url || !range) continue;
+    const external = /^(https?:|mailto:)/i.test(url);
+    const inner = assetsIn.filter(
+      (asset) => asset.start >= range.start && asset.end <= range.end,
+    );
+    // 未包裹素材的外部链接保持原文，不做无意义的改写。
+    if (external && !inner.length) continue;
+    const label =
+      nodeText(node).replaceAll('[', '').replaceAll(']', '').trim() ||
+      inner
+        .map((asset) => asset.label)
+        .join(' ')
+        .trim() ||
+      '链接';
+    let replacement: string;
+    if (external) replacement = `[${label}](${url})`;
+    else {
       try {
-        const [raw, anchor] = url.split('#');
-        const target = path.posix.normalize(
-          path.posix.join(
-            path.posix.dirname(file),
-            decodeURIComponent(raw || path.posix.basename(file)),
-          ),
-        );
-        const remote = links.get(target);
-        if (!remote || anchor || /^[a-z]+:|^\//i.test(raw ?? '')) {
+        const target = referencePath(file, url);
+        const anchor = url.includes('#');
+        const remote = target ? links.get(target) : undefined;
+        if (!remote || anchor) {
           // 链接降级只保留可读路径说明，不改变正文提交状态。
           notes.push(
             `${file}: 链接 ${url} ${anchor ? '锚点未验证，已保留路径说明' : '未选入本轮发布范围，已保留路径说明'}`,
@@ -107,23 +147,21 @@ export function adaptMarkdown(
         notes.push(`${file}: 无效引用，已保留原文`);
         replacement = label;
       }
-    } else if (
-      node.type === 'html' &&
-      /<(?:img|iframe|script)\b/i.test(node.value ?? '')
-    ) {
-      notes.push(`${file}: HTML 嵌入内容未转换，已保留源码`);
     }
-    if (
-      replacement !== undefined &&
-      node.position?.start.offset !== undefined &&
-      node.position.end.offset !== undefined
-    )
-      edits.push({
-        start: node.position.start.offset,
-        end: node.position.end.offset,
-        value: replacement,
-      });
+    if (!inner.length) {
+      edits.push({ ...range, value: replacement });
+      continue;
+    }
+    // 占位符是块级内容，不能留在链接文字里：先输出占位，再输出可读链接。
+    for (const asset of inner) absorbed.add(asset.node);
+    edits.push({
+      ...range,
+      value: `${inner.map((asset) => asset.value).join('')}${replacement}`,
+    });
   }
+  for (const asset of assetsIn)
+    if (!absorbed.has(asset.node))
+      edits.push({ start: asset.start, end: asset.end, value: asset.value });
   for (const edit of edits.sort((a, b) => b.start - a.start))
     markdown =
       markdown.slice(0, edit.start) + edit.value + markdown.slice(edit.end);
@@ -353,12 +391,9 @@ export class Documents {
             name =
               path.posix.basename(new URL(asset.source).pathname) || 'image';
           } else {
-            const relative = path.posix.normalize(
-              path.posix.join(
-                path.posix.dirname(file),
-                decodeURIComponent(asset.source),
-              ),
-            );
+            // 与材料收集共用归一化：查询串和片段不是文件名的一部分。
+            const relative = referencePath(file, asset.source);
+            if (!relative) throw new FeishuError('图片地址不是项目内文件');
             if (!selected.has(relative))
               throw new FeishuError('图片不在选定范围内');
             bytes = readFileSync(sourcePath(root, relative));

@@ -34,3 +34,21 @@ export function sourcePath(root: string, relative: string): string {
 export function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
+
+// 材料收集与正文发布必须把同一引用解析成同一个文件：去掉查询串和片段，
+// 以引用所在文件为基准归一，返回相对项目根目录的 posix 路径（盘符或根路径原样保留）。
+export function referencePath(file: string, url: string): string | undefined {
+  const decoded = decodeURIComponent(url.split(/[?#]/)[0] ?? '').replaceAll(
+    '\\',
+    '/',
+  );
+  if (!decoded) return undefined;
+  // 外部 URL（含 codex:// 等自定义 scheme）不是本地文件；盘符路径按本地路径处理。
+  if (/^[a-z][a-z\d+.-]*:/i.test(decoded) && !/^[a-z]:[\\/]/i.test(decoded))
+    return undefined;
+  if (/^[a-z]:\//i.test(decoded) || decoded.startsWith('/'))
+    return path.posix.normalize(decoded);
+  return path.posix.normalize(
+    path.posix.join(path.posix.dirname(file.replaceAll('\\', '/')), decoded),
+  );
+}
