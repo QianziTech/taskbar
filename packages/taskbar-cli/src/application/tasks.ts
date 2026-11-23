@@ -14,6 +14,7 @@ import {
   persistedResults,
   feishuPreview,
 } from './sync.js';
+import { runtimeCredentials } from './feishu-setup.js';
 import type { Config, ProjectConfig, Task } from '../types.js';
 import type {
   Selection,
@@ -121,9 +122,18 @@ export async function queryTasks(
 }
 
 export function syncPlans(
+  config: Config,
   projects: ProjectConfig[],
   tasks: Task[],
 ): SyncPreview['plans'] {
+  // 凭据状态按项目解析一次：离线预览必须与 sourceFor() 使用同一套全局配置、
+  // 默认环境变量和本机凭据规则，否则接入完成后仍会误报缺少凭据。
+  const credentialsByProject = new Map(
+    projects.map((project) => [
+      project.id,
+      runtimeCredentials(config, project.destinations?.feishu?.identity),
+    ]),
+  );
   return tasks.map((task) => {
     const project = projects.find((p) => p.id === task.projectId);
     if (!project) throw new ApplicationError('任务项目未登记');
@@ -147,7 +157,13 @@ export function syncPlans(
           status: 'not_configured',
           message: '待选择专用资料仓库；备份执行尚未实施',
         },
-        feishu: feishuPreview(project.destinations?.feishu),
+        feishu: feishuPreview(
+          project.destinations?.feishu,
+          credentialsByProject.get(project.id) ?? {
+            appIdPresent: false,
+            appSecretPresent: false,
+          },
+        ),
       },
     };
   });
@@ -289,7 +305,7 @@ export class TaskApplication {
     const config = readConfig(this.configPath);
     const projects = configuredProjects(config, selection.projectId);
     const result = await queryTasks(config, projects, selection, true);
-    const plans = syncPlans(projects, result.tasks);
+    const plans = syncPlans(config, projects, result.tasks);
     const selectedPlans = plans.map((plan) => ({
       ...plan,
       destinations:

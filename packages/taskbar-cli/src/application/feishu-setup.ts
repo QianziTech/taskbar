@@ -423,6 +423,22 @@ export function sourceFor(
   }
 }
 
+/**
+ * 离线预览只需要"凭据是否齐备"，但必须与 sourceFor() 同源：
+ * 全局集成配置 → 集成配置声明的环境变量 → 默认 TASKBAR_FEISHU_APP_ID/SECRET
+ * → 本机凭据文件 → 项目级旧 identity 字段。任何一环已配好都不应报缺少凭据。
+ */
+export function runtimeCredentials(
+  config: Config,
+  legacy?: FeishuConfig['identity'],
+): { appIdPresent: boolean; appSecretPresent: boolean } {
+  const { appIdPresent, appSecretPresent } = identityStatus(
+    integrationOf(config),
+    legacy === undefined ? {} : { legacy },
+  );
+  return { appIdPresent, appSecretPresent };
+}
+
 export function setupFor(file: string, transport: typeof fetch = fetch): Setup {
   const { source } = sourceFor(file, transport);
   return new Setup(setupClient(transport, undefined, source));

@@ -6,7 +6,6 @@ import { sourcePath } from '../paths.js';
 import { statSync } from 'node:fs';
 import { FeishuClient } from '../adapters/feishu/client.js';
 import { FeishuPublisher } from '../adapters/feishu/publish.js';
-import { credentials } from '../adapters/feishu/config.js';
 import { acquireSync, isSyncBusy } from './sync-lock.js';
 import { sourceFor } from './feishu-setup.js';
 import { filterTasks } from './tasks.js';
@@ -456,10 +455,10 @@ export class SyncService {
 
 export function feishuPreview(
   config: import('../adapters/feishu/config.js').FeishuConfig | undefined,
+  present: { appIdPresent: boolean; appSecretPresent: boolean },
 ) {
   if (!config?.enabled)
     return { status: 'not_configured', message: '飞书未配置或未启用' };
-  const present = credentials(config);
   return {
     status: 'pending',
     message:

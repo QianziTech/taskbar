@@ -185,12 +185,3 @@ export function parseFeishuConfig(value: unknown): FeishuConfig {
     );
   return result.data;
 }
-
-export function credentials(config: FeishuConfig) {
-  return {
-    appIdPresent: Boolean(process.env[config.identity?.appIdEnv ?? '']?.trim()),
-    appSecretPresent: Boolean(
-      process.env[config.identity?.appSecretEnv ?? '']?.trim(),
-    ),
-  };
-}

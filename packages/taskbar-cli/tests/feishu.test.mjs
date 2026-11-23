@@ -21,6 +21,7 @@ import {
 } from '../dist/application/sync.js';
 import { acquireSync, SyncBusyError } from '../dist/application/sync-lock.js';
 import { saveFeishuSettings, checkFeishu } from '../dist/application/feishu.js';
+import { saveIntegration } from '../dist/application/feishu-setup.js';
 import { FeishuClient } from '../dist/adapters/feishu/client.js';
 import { FeishuPublisher } from '../dist/adapters/feishu/publish.js';
 import { fieldTypes, fieldPlan } from '../dist/adapters/feishu/config.js';
@@ -43,6 +44,24 @@ const settings = () => ({
     Object.keys(fieldTypes).map((key) => [key, `fld_${key}`]),
   ),
 });
+
+// 2026-11-16 之后保存的目的地不再带旧 identity 字段：凭据只存在于全局配置、
+// 默认环境变量或本机凭据文件。
+function withoutLegacyIdentity(f) {
+  const destination = settings();
+  delete destination.identity;
+  saveFeishuSettings(f.config, 'demo', destination);
+}
+
+function withEnv(t, name, value) {
+  const previous = process.env[name];
+  if (value === undefined) delete process.env[name];
+  else process.env[name] = value;
+  t.after(() => {
+    if (previous === undefined) delete process.env[name];
+    else process.env[name] = previous;
+  });
+}
 
 function fakeFeishu() {
   let serial = 0;
@@ -897,6 +916,46 @@ test('absolute in-project image paths resolve to the selected material', async (
       .map((call) => call.body.get('file_name')),
     ['image.png'],
   );
+});
+
+test('dry-run preview resolves credentials from the global integration config', async (t) => {
+  const f = await fixture(t);
+  // 目的地不含旧 identity：App Secret 只落在全局配置页写入的本机凭据文件。
+  withoutLegacyIdentity(f);
+  withEnv(t, 'TASKBAR_FEISHU_APP_ID', undefined);
+  withEnv(t, 'TASKBAR_FEISHU_APP_SECRET', undefined);
+  saveIntegration(f.config, { appId: 'cli_global', appSecret: 'SECRET' });
+  const preview = await new TaskApplication(f.config).preview({
+    projectId: 'demo',
+  });
+  const message = preview.plans[0].destinations.feishu.message;
+  assert.doesNotMatch(message, /缺少运行凭据/);
+  assert.match(message, /将发布/);
+});
+
+test('dry-run preview resolves credentials from the default environment variables', async (t) => {
+  const f = await fixture(t);
+  withoutLegacyIdentity(f);
+  withEnv(t, 'TASKBAR_FEISHU_APP_ID', 'cli_env');
+  withEnv(t, 'TASKBAR_FEISHU_APP_SECRET', 'SECRET');
+  const preview = await new TaskApplication(f.config).preview({
+    projectId: 'demo',
+  });
+  const message = preview.plans[0].destinations.feishu.message;
+  assert.doesNotMatch(message, /缺少运行凭据/);
+  assert.match(message, /将发布/);
+});
+
+test('dry-run preview still reports missing credentials when nothing is configured', async (t) => {
+  const f = await fixture(t);
+  withoutLegacyIdentity(f);
+  withEnv(t, 'TASKBAR_FEISHU_APP_ID', undefined);
+  withEnv(t, 'TASKBAR_FEISHU_APP_SECRET', undefined);
+  const preview = await new TaskApplication(f.config).preview({
+    projectId: 'demo',
+  });
+  const message = preview.plans[0].destinations.feishu.message;
+  assert.match(message, /缺少运行凭据/);
 });
 
 test('missing SQLite mappings recover through record and document identities without creating duplicate objects', async (t) => {

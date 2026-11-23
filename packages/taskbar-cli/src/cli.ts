@@ -708,7 +708,7 @@ async function main(): Promise<void> {
         path: '',
         message: `未找到选定任务: ${values.task}`,
       });
-    const plans = dryRun ? syncPlans(projects, tasks) : undefined;
+    const plans = dryRun ? syncPlans(config, projects, tasks) : undefined;
     const incomplete =
       plans?.some((plan) => !plan.materials.completeSelection) ?? false;
     const ok = errors.length === 0 && !incomplete;

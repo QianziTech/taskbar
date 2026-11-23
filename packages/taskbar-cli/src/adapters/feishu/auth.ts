@@ -225,18 +225,36 @@ export function identityStatus(
         env?: { appId?: string; appSecret?: string };
       }
     | undefined,
-  options: { file?: string; env?: NodeJS.ProcessEnv } = {},
+  options: {
+    file?: string;
+    env?: NodeJS.ProcessEnv;
+    /** 兼容 2026-11-16 前的项目级 identity 字段，优先级低于集成配置 */
+    legacy?: {
+      appIdEnv?: string | undefined;
+      appSecretEnv?: string | undefined;
+    };
+  } = {},
 ): IdentityStatus {
   const env = options.env ?? process.env;
   const file = options.file ?? credentialsFile();
   const stored = readCredentials(file).feishu;
-  const appIdEnv = integration?.env?.appId ?? 'TASKBAR_FEISHU_APP_ID';
-  const secretEnv = integration?.env?.appSecret ?? 'TASKBAR_FEISHU_APP_SECRET';
+  const appIdEnv =
+    integration?.env?.appId ??
+    options.legacy?.appIdEnv ??
+    'TASKBAR_FEISHU_APP_ID';
+  const secretEnv =
+    integration?.env?.appSecret ??
+    options.legacy?.appSecretEnv ??
+    'TASKBAR_FEISHU_APP_SECRET';
   const envSecret = env[secretEnv]?.trim();
   const storedSecret = stored?.appSecret;
   return {
     kind: integration?.identity ?? 'app',
-    appIdPresent: Boolean(integration?.appId?.trim() || env[appIdEnv]?.trim()),
+    appIdPresent: Boolean(
+      integration?.appId?.trim() ||
+        env[appIdEnv]?.trim() ||
+        (options.legacy?.appIdEnv ? env[options.legacy.appIdEnv]?.trim() : ''),
+    ),
     appSecretPresent: Boolean(envSecret || storedSecret),
     secretSource: envSecret ? 'env' : storedSecret ? 'file' : 'missing',
     user: stored?.user
