@@ -1,7 +1,7 @@
 #Requires -Version 7.0
 param(
     [Parameter(Mandatory)]
-    [ValidateSet('codex', 'claude-code')]
+    [ValidateSet('codex', 'claude-code', 'workbuddy')]
     [string] $Harness,
     [switch] $Disable
 )
@@ -9,7 +9,11 @@ param(
 $ErrorActionPreference = 'Stop'
 $repoRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $skillPath = Join-Path $repoRoot 'plugins/taskbar/skills/documentation-governance'
-$agentDirectory = if ($Harness -eq 'codex') { '.agents' } else { '.claude' }
+$agentDirectory = switch ($Harness) {
+    'codex' { '.agents' }
+    'claude-code' { '.claude' }
+    'workbuddy' { '.workbuddy' }
+}
 $linkPath = Join-Path $repoRoot "$agentDirectory/skills/documentation-governance"
 $existing = Get-Item -LiteralPath $linkPath -Force -ErrorAction SilentlyContinue
 

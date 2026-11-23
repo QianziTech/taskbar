@@ -69,7 +69,7 @@ test('missing or unselected images and attachments remain required and are not a
   assert.equal(result.files.length, 4);
 });
 
-test('explicit missing documents and any out-of-project reference remain blocking', (t) => {
+test('explicit missing documents stay blocking while out-of-project references are notices', (t) => {
   const f = fixture(t);
   f.file(
     f.directory + '/README.md',
@@ -78,12 +78,39 @@ test('explicit missing documents and any out-of-project reference remain blockin
   f.project.materials = ['docs/reference/required.md'];
   const result = f.collect();
   assert.equal(result.completeSelection, false);
-  assert.equal(result.unresolved.length, 2);
-  assert.equal(result.references.length, 0);
+  assert.equal(result.unresolved.length, 1);
+  assert.equal(result.references.length, 1);
   assert.deepEqual(
     result.unresolved.find((issue) => issue.path.endsWith('required.md'))
       .referencedByAll,
     [f.directory + '/README.md'],
   );
-  assert.ok(result.unresolved.some((issue) => issue.reason.includes('超出')));
+  assert.ok(result.references[0].reason.includes('项目范围外'));
+});
+
+test('code, logs, config and custom-scheme links never block Feishu delivery', (t) => {
+  const f = fixture(t);
+  f.file(
+    f.directory + '/README.md',
+    [
+      '[log](../../../../output/run.log)',
+      '[config](../../../../config/app.json)',
+      '[pipeline](../../../../deploys/ci.yaml)',
+      '[sql](../../../../SQL/cleanup.sql)',
+      '[thread](codex://threads/01a133ee)',
+      '[abs](D:/demo/config/app.json)',
+    ].join('\n'),
+  );
+  f.file('output/run.log', 'log');
+  f.file('config/app.json', '{}');
+  f.file('deploys/ci.yaml', 'kind: pipeline');
+  f.file('SQL/cleanup.sql', 'select 1');
+  const result = f.collect();
+  assert.equal(result.completeSelection, true);
+  assert.equal(result.unresolved.length, 0);
+  assert.equal(result.references.length, 5);
+  assert.equal(
+    result.references.some((issue) => issue.path.includes('codex:')),
+    false,
+  );
 });

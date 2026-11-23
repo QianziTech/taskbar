@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Task } from '../api/types';
+import type { Task } from '../lib/types';
 import {
   stateLabel,
   taskState,
@@ -15,6 +15,7 @@ defineProps<{
 }>();
 const search = defineModel<string>('search', { required: true });
 const state = defineModel<string>('state', { required: true });
+const syncState = defineModel<string>('syncState', { required: true });
 const emit = defineEmits<{ filter: []; select: [task: Task] }>();
 </script>
 <template>
@@ -36,8 +37,16 @@ const emit = defineEmits<{ filter: []; select: [task: Task] }>();
         </select>
       </div>
       <label class="sync-filter"
-        >同步结果<select aria-label="同步结果" disabled>
-          <option>尚未接入</option>
+        >飞书最近结果<select
+          v-model="syncState"
+          aria-label="同步结果"
+          @change="emit('filter')"
+        >
+          <option value="">全部结果</option>
+          <option value="success">上次成功</option>
+          <option value="partial">部分完成</option>
+          <option value="failed">失败</option>
+          <option value="pending">未发布</option>
         </select></label
       >
     </div>

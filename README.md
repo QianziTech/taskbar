@@ -2,13 +2,13 @@
 
 跨项目任务包同步、原始资料备份与可见看板；后续逐步扩展为任务中枢。
 
-当前已进入首期实施。[任务中心](docs/README.md) 汇总 6 个正式任务包、依赖和下一步。项目初始化及 P1 本地只读接入已有实现与验证；当前开发源码已支持本地 Web/TUI 查看，后续推进 **本地任务包 → Git 原件备份 + 飞书阅读副本**。
+当前处于首期实施。[任务中心](docs/README.md) 汇总各阶段任务包、依赖与下一步。项目初始化与 P1 本地只读接入已有实现和验证，开发源码支持本地 Web/TUI 查看；2026-11-23 起第一阶段聚焦 **本地任务看板 + 飞书阅读副本 + 手动同步**；Git 原件备份/取回与定时同步拆到下一阶段。
 
-2026-11-10 已确认任务包接入成功，后续按需优化。下一步沿用 [TB-BACKUP-001](docs/同步备份/active/2026-11-08-原件备份与取回/README.md) 与 [TB-BOARD-001](docs/飞书看板/active/2026-11-08-飞书单向任务看板/README.md)，已展开资料仓库、共用同步执行及飞书字段/正文/附件的机制预调研和实施计划；同步代码和真实资源接入尚未实施。
+2026-11-10 确认任务包接入成功，后续按需优化。资料备份与飞书看板分别由 [TB-BACKUP-001](docs/同步备份/active/2026-11-08-原件备份与取回/README.md) 和 [TB-BOARD-001](docs/飞书看板/active/2026-11-08-飞书单向任务看板/README.md) 承接：Git 备份待实施；飞书已接入共用手动同步、应用身份适配与 CLI/Web 联动，2026-11-18 真实提交打通字段与附件，正文还差 `docx:document.block:convert` 一个权限，逐项清单见[接入配置指南 §2.1](docs/飞书看板/SOP/飞书接入配置指南.md#21-权限清单)。
 
-[本地看板与同步架构结论](docs/任务包接入/active/2026-11-08-本地看板与同步架构收敛/README.md)采用三端职责分离：Web 页面独立组织，HTTP 服务内置于 CLI 包，CLI 和服务端共享业务层。`taskbar web` 按需启动并只监听 `127.0.0.1`，页面静态资源随 CLI 分发；普通命令和定时同步不依赖 Web 服务。Git 与飞书是独立接收目的地，分别记录范围、版本与结果。本地查询与预览已实现；Git/飞书执行及结果联动仍待对应任务实施。
+[本地看板与同步架构结论](docs/任务包接入/active/2026-11-08-本地看板与同步架构收敛/README.md)采用三端职责分离：Web 页面独立组织，HTTP 服务内置于 CLI 包，CLI 和服务端共享业务层。`taskbar web` 按需启动并只监听 `127.0.0.1`，页面静态资源随 CLI 分发；普通命令和定时同步不依赖 Web 服务。Git 与飞书是独立接收目的地，分别记录范围、版本与结果。本地查询与预览已实现；飞书执行及结果联动已在源码接通；Git 执行待对应任务实施。
 
-CLI 位于 [packages/taskbar-cli](packages/taskbar-cli/README.md)，采用 Node.js >=24.9.0 + TypeScript strict、Prettier 和 ESLint；运行时为编译后的 JavaScript，SQLite 使用 Node.js 内置实现。当前 0.6.0 支持 `init` 当前目录登记、`modules set` 分类登记和目录感知的 `list`：项目内直接按分类列任务，项目外先选项目再选模块；`--all` 显式汇总任务，`--modules`、`--module` 和 `--unclassified` 提供分类入口及筛选。保留 `tasks list` 和 `sync --dry-run` 的汇总范围，发现任务、保存本机身份映射、展示字段和材料缺口。0.4.0 新增 `web` / `tui`、`--state` 状态筛选、OpenAPI/Swagger 和材料诊断区分，通过本地 tarball 安装试用。正式 npm 名称尚未确定，开发包 `taskbar-cli-local` 设为 private，通过本地 tarball 更新本机安装，未发布 npm。
+CLI 位于 [packages/taskbar-cli](packages/taskbar-cli/README.md)，采用 Node.js >=24.9.0 + TypeScript strict、Prettier 与 ESLint；运行时为编译后的 JavaScript，SQLite 使用 Node.js 内置实现。当前 0.6.0 支持 `init` 当前目录登记、`modules set` 分类登记与目录感知的 `list`：项目内按分类列任务，项目外先选项目再选模块；`--all` 显式汇总，`--modules`、`--module`、`--unclassified` 提供分类入口与筛选。`tasks list` 与 `sync --dry-run` 保留汇总范围：发现任务、保存本机身份映射、展示字段与材料缺口。0.4.0 新增 `web` / `tui`、`--state` 状态筛选、OpenAPI/Swagger 与材料诊断区分，通过本地 tarball 安装试用。正式 npm 名称未定，开发包 `taskbar-cli-local` 为 private，经本地 tarball 更新本机安装，未发布 npm。
 
 安装后在项目目录运行 `taskbar init`，再运行 `taskbar list`。项目根可包含多个仓库；分类与建包由 Agent 使用对应 skill 维护，CLI 不自动按客户、功能或前后端替项目决定分类。具体命令、配置和兼容规则见 [CLI 说明](packages/taskbar-cli/README.md#首次使用与登记)。
 
@@ -33,7 +33,7 @@ CLI 位于 [packages/taskbar-cli](packages/taskbar-cli/README.md)，采用 Node.
 | 位置 | 职责 | 安装或启用方式与状态 |
 | --- | --- | --- |
 | 根目录 | 共享开发工具、Git hook、workspace 登记和批量命令 | 仅用于源码开发，`private: true`，不发布产品包 |
-| `packages/taskbar-cli/` | 本地读取、CLI/TUI、内置回环 HTTP 服务/页面及同步适配 | 已有本地 CLI、Web 和 TUI，Web 可编辑优先级；实际同步待实施；npm 名称未定 |
+| `packages/taskbar-cli/` | 本地读取、CLI/TUI、内置回环 HTTP 服务/页面及同步适配 | 已有本地 CLI、Web 和 TUI，Web 可编辑优先级；已接入飞书手动同步及结果查询，真实资源验收待进行；npm 名称未定 |
 | `packages/taskbar-hub/` | 集中协调、查询 API 和渠道入口 | 规划，可独立部署；尚未创建 |
 | `packages/taskbar-host/` | 设备接入、Runtime 适配与执行交接 | 规划，可按设备安装；尚未创建 |
 | `plugins/taskbar/` | 任务包和后续同步 skill | 独立按需启用；不作为 CLI 的运行前提 |
@@ -70,6 +70,19 @@ npm test --workspace packages/taskbar-cli
 
 CLI 的独立打包方式为 `npm pack --workspace packages/taskbar-cli`；包内保留其 `files` 声明的产物与必要包元数据，安装时按自身声明获取运行依赖。得到 tarball 后可用 `npm install -g <tarball 路径>` 独立安装，不要求 clone 本仓库或安装根开发工具。
 
+### 开发命令
+
+开发时无需先手动构建、再分别开两个终端。根命令转发到 CLI workspace：
+
+```powershell
+npm run dev          # API（仅 JSON）+ Vite 热更新；页面只由 Vite 提供
+npm run dev:cli -- list --json --config .taskbar/config.json
+npm run dev:api      # 只启动后端（含构建页面）+ 增量编译，用于检查打包页面
+npm run dev:web      # 只启动 Vite 前端（需另有 API 在 4317）
+```
+
+`dev` 使用仓库根 `.taskbar/config.json` 作为开发配置（已登记本仓库，且被 Git 忽略、不进入版本库）；该文件不存在时回退 `packages/taskbar-cli/examples/config.json` 占位示例，此时飞书目的地关闭、只可只读浏览。首次使用把示例复制到 `.taskbar/config.json` 再填本机路径与飞书目的地。`dev` 先按需首次构建（仅 tsc 与 openapi 契约，不打包前端），再并行运行后端编译、API 与 Vite；API 以 `--no-static` 启动，只应答 JSON 接口，页面与热更新全部由 Vite 提供。改后端 TS 自动重编译并重启 API，改前端实时热更新，只监听回环地址，Ctrl+C 全部退出。可用 `TASKBAR_CONFIG` 指定其他配置，`TASKBAR_DEV_API_PORT` / `TASKBAR_DEV_WEB_PORT` 调整端口；`--no-open` 不自动打开浏览器（workspace 内 `npm run dev -- --no-open`）。`dev:api` 保留构建页面，用于检查打包后的控制台；`dev:cli` 每次先编译后端再运行命令，参数用 `--` 透传，适合临时验证单个命令。细节见 [CLI 说明](packages/taskbar-cli/README.md#开发与调用)。
+
 ## 可选 skill
 
 任务包 skill 的唯一源码位于 `plugins/taskbar/skills/documentation-governance/`，以引入时采用的 Warehousing 版本为基础，已补充 [TaskBar 分类与任务包联动](plugins/taskbar/skills/documentation-governance/references/taskbar-integration.md)：手动和 Agent 使用相同登记入口，建包、分类调整和任务移动时维护索引与稳定身份。它是可选能力；TaskBar CLI 读取既有任务包不依赖 skill 安装。`plugins/taskbar/` 已包含最小插件清单，尚未安装、注册 marketplace 或发布。
@@ -79,9 +92,10 @@ CLI 的独立打包方式为 `npm pack --workspace packages/taskbar-cli`；包�
 ```powershell
 pwsh -File scripts/set-documentation-skill.ps1 -Harness codex
 pwsh -File scripts/set-documentation-skill.ps1 -Harness claude-code
+pwsh -File scripts/set-documentation-skill.ps1 -Harness workbuddy
 ```
 
-按所用 Agent 选择一条即可。脚本在 Windows 上创建目录 Junction，在其他系统创建符号链接；重复执行保留现有正确链接，遇到普通目录或其他目标会报错。链接位于 `.agents/skills/` 或 `.claude/skills/`，作为本地产物被 Git 忽略，新 checkout 默认不启用。追加 `-Disable` 可移除对应链接，保留 skill 源码：
+按所用 Agent 选择一条即可。脚本在 Windows 上创建目录 Junction，在其他系统创建符号链接；重复执行保留现有正确链接，遇到普通目录或其他目标会报错。链接位于 `.agents/skills/`、`.claude/skills/` 或 `.workbuddy/skills/`，作为本地产物被 Git 忽略，新 checkout 默认不启用。追加 `-Disable` 可移除对应链接，保留 skill 源码：
 
 ```powershell
 pwsh -File scripts/set-documentation-skill.ps1 -Harness codex -Disable
@@ -96,11 +110,11 @@ pwsh -File scripts/set-documentation-skill.ps1 -Harness codex -Disable
 ```powershell
 npm ci --workspace packages/taskbar-cli --include-workspace-root
 npm run build --workspace packages/taskbar-cli
-node packages/taskbar-cli/dist/cli.js tasks list --config packages/taskbar-cli/examples/config.json
-node packages/taskbar-cli/dist/cli.js sync --dry-run --config packages/taskbar-cli/examples/config.json --json
+node packages/taskbar-cli/dist/cli.js tasks list --config .taskbar/config.json
+node packages/taskbar-cli/dist/cli.js sync --dry-run --config .taskbar/config.json --json
 ```
 
-示例仅登记本项目；预览遇到未选入的关联材料会返回退出码 1 和具体路径，不会自动扩展到其他项目。实际备份/推送、飞书客户端、新同步 skill 与定时运行仍待对应任务实施；目标仓库、Base、账号和自动操作范围尚未选定。
+这里的 `.taskbar/config.json` 是本机开发配置，未纳入版本库；缺失时从 `packages/taskbar-cli/examples/config.json` 复制后再填值。示例仅登记本项目，不会自动扩展到其他项目，且只含占位值（`replace_*`、`fld_*`，飞书目的地关闭），不能直接用于正式同步。`sync --dry-run` 只在存在必要材料缺口（内嵌图片、二进制附件）时返回退出码 1；代码、配置、日志与普通文档引用只作提示，不改变退出码。实际备份/推送、飞书正式资源与定时运行仍待验收；目标仓库、Base、账号和自动操作范围尚未最终确定。
 
 ## Git 提交规范
 

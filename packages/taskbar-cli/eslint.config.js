@@ -30,7 +30,7 @@ export default tseslint.config(
             {
               group: ['**/src/*', '**/src/**', 'node:*'],
               message:
-                '页面仅使用 web/api 的生成契约与请求入口，不导入 Node.js 或后端源码。',
+                '页面仅使用 web/lib 的生成契约与请求入口，不导入 Node.js 或后端源码。',
             },
           ],
         },

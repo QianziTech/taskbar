@@ -3,15 +3,15 @@
 ## 项目目标与当前阶段
 
 - TaskBar 聚合跨项目任务包，保存原始材料，并在飞书多维表格提供可见看板；后续按需发展为任务中枢。
-- 当前已进入首期实施，任务中心为 `docs/README.md`；项目初始化与本地只读接入已有实现和验证，后续备份、飞书与定时同步按对应任务包推进。设计依据为 `docs/整体架构与实施阶段_v0.4.md`；原有 `docs/` 根目录设计稿保留原位。
-- 首期包括既有任务包识别、本地 Web/TUI、源文件与必要附件备份、飞书单向看板、手动及定时同步。本地服务与同步边界以 `docs/任务包接入/active/2026-11-08-本地看板与同步架构收敛/` 的本轮方案为准；共享查询、本地只读 Web、预览与 TUI 已实现，同步执行联动待关联任务。
+- 当前第一阶段聚焦本地看板与飞书手动同步，任务中心为 `docs/README.md`；本地接入和飞书主要代码已有实现，Git 原件备份与定时同步按下一阶段任务包推进。设计依据为 `docs/整体架构与实施阶段_v0.4.md`；原有 `docs/` 根目录设计稿保留原位。
+- 2026-11-23 用户调整：第一阶段包括既有任务包识别、本地 Web/TUI、飞书单向看板与手动同步；Git 原件备份/取回及同步 skill、定时入口转入下一阶段。本地服务与同步边界以 `docs/任务包接入/active/2026-11-08-本地看板与同步架构收敛/` 的本轮方案为准；共享查询、本地 Web、预览、TUI、飞书手动同步及结果联动已实现，真实查看者验收仍待完成。
 - 双向编辑、idea 收集与反馈、中枢服务、Agent 派工、多端执行、Notion 和其他备份端属于后续阶段，按用户后续要求实施。
 - 任务包中的计划不等于外部操作授权；真实上传、远端仓库创建、飞书建表、定时任务注册或其他业务项目改动，须有对应请求授权。
 
 ## 模块职责
 
 - `plugins/taskbar/skills/documentation-governance/` 是本项目任务包 skill 的维护来源，使用者按需启用，不是运行 TaskBar CLI 的前置条件。源码沿用引入时采用的 Warehousing 版本；不自动回写技能仓库或 Warehousing。
-- `.agents/skills/documentation-governance` 与 `.claude/skills/documentation-governance` 仅作为按需生成的本地目录链接，已被 Git 忽略；通过 `scripts/set-documentation-skill.ps1 -Harness codex|claude-code` 启用，追加 `-Disable` 停用。新 checkout 不自动创建链接，不自动安装插件、Hook 或 reviewer。
+- `.agents/skills/documentation-governance`、`.claude/skills/documentation-governance` 与 `.workbuddy/skills/documentation-governance` 仅作为按需生成的本地目录链接，已被 Git 忽略；通过 `scripts/set-documentation-skill.ps1 -Harness codex|claude-code|workbuddy` 启用，追加 `-Disable` 停用。新 checkout 不自动创建链接，不自动安装插件、Hook 或 reviewer。
 - 启用任务包 skill 时，由它维护正文、范围、验收和生命周期，其原有审查及归档规则继续有效。
 - 计划新增的 `task-package-sync` skill 负责引导同步配置和调用确定性 CLI，源码拟放在 `plugins/taskbar/skills/`；当前尚未创建。
 - 同步程序读取任务包、复制原文件、维护平台映射和同步结果。定时机制调用同一程序，不依赖模型会话。
@@ -29,7 +29,7 @@
 | 位置 | 职责与交付边界 | 当前状态 |
 | --- | --- | --- |
 | 根目录 | 仓库规范、npm workspace、统一锁文件、Git hook、共享工具和批量命令 | 已建立 |
-| `packages/taskbar-cli/` | 本地任务读取、CLI/TUI、内置回环 HTTP 服务与页面、同步适配器；作为一个 npm 包分发 | 已有本地只读接入、Web 和 TUI；备份、飞书、同步结果联动和定时待实施 |
+| `packages/taskbar-cli/` | 本地任务读取、CLI/TUI、内置回环 HTTP 服务与页面、同步适配器；作为一个 npm 包分发 | 已有本地接入、Web/TUI、飞书手动同步与结果；Git 备份/取回和定时为下一阶段 |
 | `packages/taskbar-hub/` | 任务登记、集中协调、查询 API 和渠道入口；可独立部署的中枢 | 规划，尚未创建 |
 | `packages/taskbar-host/` | 设备目录映射、Runtime 适配、执行与交接；可按设备安装的接入程序 | 规划，尚未创建 |
 | `plugins/taskbar/` | 按需启用的 skill 和插件物料，遵循对应宿主的安装方式 | 已有任务包 skill；同步 skill 待实施 |

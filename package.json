@@ -18,6 +18,10 @@
     "format": "npm run format --workspaces",
     "format:check": "npm run format:check --workspaces",
     "test": "npm run test --workspaces",
+    "dev": "npm run dev --workspace packages/taskbar-cli",
+    "dev:api": "npm run dev:api --workspace packages/taskbar-cli",
+    "dev:cli": "npm run dev:cli --workspace packages/taskbar-cli",
+    "dev:web": "npm run dev:web --workspace packages/taskbar-cli",
     "commitlint": "commitlint",
     "hooks:install": "git config --local core.hooksPath .githooks"
   },

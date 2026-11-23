@@ -8,6 +8,13 @@ import { writePriorityMetadata } from '../priority.js';
 import { parseTaskMarkdown } from '../markdown.js';
 import { prioritySchema } from '../api/schemas.js';
 import { moduleChoices, projectChoices } from '../browse.js';
+import {
+  SyncService,
+  syncStatus,
+  persistedResults,
+  feishuPreview,
+} from './sync.js';
+import { runtimeCredentials } from './feishu-setup.js';
 import type { Config, ProjectConfig, Task } from '../types.js';
 import type {
   Selection,
@@ -115,9 +122,18 @@ export async function queryTasks(
 }
 
 export function syncPlans(
+  config: Config,
   projects: ProjectConfig[],
   tasks: Task[],
 ): SyncPreview['plans'] {
+  // 凭据状态按项目解析一次：离线预览必须与 sourceFor() 使用同一套全局配置、
+  // 默认环境变量和本机凭据规则，否则接入完成后仍会误报缺少凭据。
+  const credentialsByProject = new Map(
+    projects.map((project) => [
+      project.id,
+      runtimeCredentials(config, project.destinations?.feishu?.identity),
+    ]),
+  );
   return tasks.map((task) => {
     const project = projects.find((p) => p.id === task.projectId);
     if (!project) throw new ApplicationError('任务项目未登记');
@@ -141,10 +157,13 @@ export function syncPlans(
           status: 'not_configured',
           message: '待选择专用资料仓库；备份执行尚未实施',
         },
-        feishu: {
-          status: 'not_configured',
-          message: '待选择 Base、字段和身份；看板写入尚未实施',
-        },
+        feishu: feishuPreview(
+          project.destinations?.feishu,
+          credentialsByProject.get(project.id) ?? {
+            appIdPresent: false,
+            appSecretPresent: false,
+          },
+        ),
       },
     };
   });
@@ -158,7 +177,7 @@ export function destinationResults(): DestinationResult[] {
     version: null,
     url: null,
     message:
-      destination === 'git' ? 'Git 备份执行尚未接入' : '飞书发布尚未接入',
+      destination === 'git' ? 'Git 备份执行尚未接入' : '飞书未配置或未启用',
   }));
 }
 
@@ -233,6 +252,10 @@ export class TaskApplication {
   }
 
   async detail(projectId: string, taskId: string): Promise<TaskDetail> {
+    const stored = await persistedResults(this.configPath, {
+      projectId,
+      taskId,
+    });
     const config = readConfig(this.configPath);
     const projects = configuredProjects(config, projectId);
     const result = await queryTasks(config, projects, { projectId, taskId });
@@ -246,7 +269,20 @@ export class TaskApplication {
       task,
       materials: collectMaterials(project, task),
       errors: result.errors,
-      destinations: destinationResults(),
+      destinations: destinationResults().map(
+        (fallback) =>
+          stored.find(
+            (result) => result.destination === fallback.destination,
+          ) ??
+          (fallback.destination === 'feishu' &&
+          project.destinations?.feishu?.enabled
+            ? {
+                ...fallback,
+                status: 'pending' as const,
+                message: '飞书已启用，尚无成功记录',
+              }
+            : fallback),
+      ),
     };
   }
 
@@ -269,7 +305,7 @@ export class TaskApplication {
     const config = readConfig(this.configPath);
     const projects = configuredProjects(config, selection.projectId);
     const result = await queryTasks(config, projects, selection, true);
-    const plans = syncPlans(projects, result.tasks);
+    const plans = syncPlans(config, projects, result.tasks);
     const selectedPlans = plans.map((plan) => ({
       ...plan,
       destinations:
@@ -287,12 +323,10 @@ export class TaskApplication {
     };
   }
 
-  syncStatus() {
-    return {
-      running: false,
-      available: false,
-      destinations: destinationResults(),
-      message: '同步执行待 TB-BACKUP-001 / TB-BOARD-001 接入；当前仅可预览。',
-    };
+  syncStatus(selection: Selection = {}) {
+    return syncStatus(this.configPath, selection);
+  }
+  startSync(selection: Selection = {}) {
+    return new SyncService(this.configPath).start(selection);
   }
 }

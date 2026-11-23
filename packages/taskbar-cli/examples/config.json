@@ -6,17 +6,66 @@
       "root": "../../..",
       "docsRoot": "docs",
       "moduleDefinitions": {
-        "项目初始化": { "name": "项目初始化", "description": "工程与任务中心" },
-        "任务包接入": { "name": "任务包接入", "description": "按功能范围分类" },
-        "同步备份": { "name": "同步备份" },
-        "飞书看板": { "name": "飞书看板" },
-        "定时同步": { "name": "定时同步" }
+        "项目初始化": {
+          "name": "项目初始化",
+          "description": "工程与任务中心"
+        },
+        "任务包接入": {
+          "name": "任务包接入",
+          "description": "按功能范围分类"
+        },
+        "同步备份": {
+          "name": "同步备份"
+        },
+        "飞书看板": {
+          "name": "飞书看板"
+        },
+        "定时同步": {
+          "name": "定时同步"
+        }
       },
       "materials": [
         "docs/README.md",
         "docs/整体架构与实施阶段_v0.4.md",
         "docs/任务包格式与skill接入约定_v0.1.md"
-      ]
+      ],
+      "destinations": {
+        "feishu": {
+          "enabled": false,
+          "appToken": "replace_base_token",
+          "tableId": "replace_table_id",
+          "folderToken": "replace_app_created_folder_token",
+          "documentUrlBase": "https://your-tenant.feishu.cn/docx/",
+          "fieldIds": {
+            "project_id": "fld_project",
+            "task_id": "fld_task",
+            "title": "fld_title",
+            "module": "fld_module",
+            "classification": "fld_classification",
+            "state": "fld_state",
+            "display_state": "fld_display_state",
+            "priority": "fld_priority",
+            "next_step": "fld_next_step",
+            "folder_url": "fld_folder",
+            "document_url": "fld_document",
+            "backup_url": "fld_backup_url",
+            "backup_commit": "fld_backup_commit",
+            "backup_status": "fld_backup_status",
+            "fields_status": "fld_fields_status",
+            "body_status": "fld_body_status",
+            "attachments_status": "fld_attachments_status",
+            "last_sync_at": "fld_last_sync_at",
+            "sync_message": "fld_sync_message"
+          }
+        }
+      }
     }
-  ]
+  ],
+  "integrations": {
+    "feishu": {
+      "identity": "user",
+      "appId": "cli_exampleappid",
+      "tenantDomain": "your-tenant.feishu.cn"
+    }
+  }
 }

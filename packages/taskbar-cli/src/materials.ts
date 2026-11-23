@@ -1,7 +1,13 @@
 import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { localReferences } from './markdown.js';
-import { message, posix, sourcePath, within } from './paths.js';
+import {
+  message,
+  posix,
+  projectPath,
+  referencePath,
+  sourcePath,
+} from './paths.js';
 import type { MaterialIssue, Materials, ProjectConfig, Task } from './types.js';
 
 const ignoredDirectories = new Set([
@@ -69,55 +75,53 @@ export function collectMaterials(
       readFileSync(path.join(project.root, relative), 'utf8'),
     )) {
       let target = link.url;
-      let referenceOnly = false;
+      // Only files the reader cannot do without are required: embedded images and
+      // binary attachments. Code, logs, config and ordinary documents are notices,
+      // because 飞书 only needs readable body plus necessary assets.
+      let required = link.image;
       try {
-        const decoded = decodeURIComponent(
-          link.url.split(/[?#]/)[0] ?? '',
-        ).replaceAll('\\', '/');
-        if (!decoded) continue;
-        const absolute = path.resolve(
-          project.root,
-          path.dirname(relative),
-          decoded,
-        );
-        target = within(project.root, absolute)
-          ? posix(path.relative(project.root, absolute))
-          : posix(absolute);
-        if (
-          /^[a-z][a-z\d+.-]*:/i.test(decoded) ||
-          !within(project.root, absolute)
-        )
-          throw new Error('引用超出已配置项目来源');
-        // Ordinary documents and source-code citations do not imply backup selection.
-        referenceOnly =
-          !link.image &&
-          /\.(md|markdown|txt|html?|[cm]?[jt]sx?|vue|py|java|rs|go|cs|cpp|c|h|sh|ps1)$/i.test(
+        // 与正文发布共用同一套归一化：查询串和片段不参与本地文件路径。
+        const referenced = referencePath(relative, link.url);
+        if (!referenced) continue;
+        const absolute = path.resolve(project.root, referenced);
+        // 项目内路径统一折成相对项目根目录的写法，绝对引用与相对引用落到同一目标。
+        const selectedPath = projectPath(project.root, absolute);
+        target = selectedPath ?? posix(absolute);
+        if (!selectedPath) {
+          result.references.push({
+            path: target,
+            referencedBy: relative,
+            reason: '引用位于项目范围外，未拉取；需要时显式加入 materials',
+          });
+          continue;
+        }
+        // 扩展名在读取前判定，缺失的图片/附件同样算必要缺口。
+        required =
+          link.image ||
+          /\.(png|jpe?g|gif|bmp|webp|svg|pdf|docx?|xlsx?|pptx?|zip|7z|rar|tar|gz|tgz|csv|mp[34]|wav|mov)$/i.test(
             target,
           );
         const resolved = sourcePath(project.root, target);
         const stat = lstatSync(resolved);
-        if (!link.image && stat.isDirectory()) referenceOnly = true;
+        if (stat.isDirectory()) required = link.image;
         const selected = stat.isDirectory()
           ? [...files].some((file) => file.startsWith(`${target}/`))
           : files.has(target);
         if (!selected)
-          (referenceOnly ? result.references : result.unresolved).push({
+          (required ? result.unresolved : result.references).push({
             path: target,
             referencedBy: relative,
-            reason: referenceOnly
-              ? '引用未选入材料范围'
-              : '必要图片或附件未选入 materials',
+            reason: required
+              ? '必要图片或附件未选入 materials'
+              : '普通引用未选入材料范围；需要在飞书阅读时显式加入 materials',
           });
       } catch (error) {
-        // Missing ordinary references are informational; unsafe paths remain blocking.
-        const missing = (error as NodeJS.ErrnoException).code === 'ENOENT';
-        (referenceOnly && missing ? result.references : result.unresolved).push(
-          {
-            path: target,
-            referencedBy: relative,
-            reason: message(error),
-          },
-        );
+        // 缺失的普通引用只是提示；必要图片/附件缺失才阻断。
+        (required ? result.unresolved : result.references).push({
+          path: target,
+          referencedBy: relative,
+          reason: message(error),
+        });
       }
     }
   }

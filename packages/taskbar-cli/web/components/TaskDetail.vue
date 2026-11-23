@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue';
-import type { Task, TaskDetail } from '../api/types';
+import type { Task, TaskDetail } from '../lib/types';
 import {
   stateLabel,
   taskState,
@@ -135,7 +135,11 @@ function readMaterial(path: string) {
         :detail="detail"
         @select="readMaterial"
       />
-      <SyncPreviewPanel v-else :detail="detail" />
+      <SyncPreviewPanel
+        v-else
+        :project-id="detail.task.projectId"
+        :task-id="detail.task.taskId"
+      />
     </template>
     <div v-else class="empty reader-empty">
       <div class="document-mark" aria-hidden="true">T<span>↳</span></div>

@@ -7,8 +7,17 @@ import {
 } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
-import type { Config, ModuleDefinition, ProjectConfig } from './types.js';
+import type {
+  Config,
+  FeishuIntegrationConfig,
+  ModuleDefinition,
+  ProjectConfig,
+} from './types.js';
 import { posix, within } from './paths.js';
+import {
+  parseFeishuConfig,
+  type FeishuConfig,
+} from './adapters/feishu/config.js';
 
 function object(value: unknown, label: string): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value))
@@ -83,8 +92,63 @@ function moduleDirectory(value: unknown): string {
   return name;
 }
 
+const environmentName = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+export function parseFeishuIntegration(
+  value: unknown,
+): FeishuIntegrationConfig {
+  const item = object(value, 'integrations.feishu');
+  knownKeys(
+    item,
+    ['appId', 'identity', 'tenantDomain', 'env'],
+    'integrations.feishu',
+  );
+  const appId =
+    item.appId === undefined
+      ? undefined
+      : string(item.appId, 'integrations.feishu.appId').trim();
+  if (appId !== undefined && !/^cli_[A-Za-z0-9]+$/.test(appId))
+    throw new Error('integrations.feishu.appId 应为 cli_ 开头的应用 ID');
+  const tenantDomain =
+    item.tenantDomain === undefined
+      ? undefined
+      : string(item.tenantDomain, 'integrations.feishu.tenantDomain')
+          .trim()
+          .toLowerCase();
+  if (
+    tenantDomain !== undefined &&
+    !/^(?:[a-z0-9-]+\.)?(?:feishu\.cn|larksuite\.com)$/.test(tenantDomain)
+  )
+    throw new Error(
+      'integrations.feishu.tenantDomain 必须是 <租户>.feishu.cn 或 <租户>.larksuite.com',
+    );
+  const identity = item.identity ?? 'app';
+  if (identity !== 'app' && identity !== 'user')
+    throw new Error('integrations.feishu.identity 只能是 app 或 user');
+  let env: FeishuIntegrationConfig['env'];
+  if (item.env !== undefined) {
+    const raw = object(item.env, 'integrations.feishu.env');
+    knownKeys(raw, ['appId', 'appSecret'], 'integrations.feishu.env');
+    env = {};
+    for (const key of ['appId', 'appSecret'] as const) {
+      const candidate = raw[key];
+      if (candidate === undefined) continue;
+      const name = string(candidate, `integrations.feishu.env.${key}`).trim();
+      if (!environmentName.test(name))
+        throw new Error(`integrations.feishu.env.${key} 不是合法环境变量名`);
+      env[key] = name;
+    }
+  }
+  return {
+    identity,
+    ...(appId === undefined ? {} : { appId }),
+    ...(tenantDomain === undefined ? {} : { tenantDomain }),
+    ...(env === undefined ? {} : { env }),
+  };
+}
+
 function parseConfig(raw: Record<string, unknown>, configPath: string): Config {
-  knownKeys(raw, ['projects', 'statePath'], 'config');
+  knownKeys(raw, ['projects', 'statePath', 'integrations'], 'config');
   if (!Array.isArray(raw.projects)) throw new Error('projects 必须是数组');
   const base = path.dirname(configPath);
   const projects: ProjectConfig[] = raw.projects.map((value, index) => {
@@ -100,6 +164,7 @@ function parseConfig(raw: Record<string, unknown>, configPath: string): Config {
         'tasks',
         'materials',
         'taskIdMappings',
+        'destinations',
       ],
       `projects[${index}]`,
     );
@@ -128,6 +193,11 @@ function parseConfig(raw: Record<string, unknown>, configPath: string): Config {
       };
     }
     const tasks = strings(item.tasks, 'tasks');
+    const destinations =
+      item.destinations === undefined
+        ? undefined
+        : object(item.destinations, 'destinations');
+    if (destinations) knownKeys(destinations, ['feishu'], 'destinations');
     const mappings: Record<string, string> = {};
     for (const [key, id] of Object.entries(
       object(item.taskIdMappings ?? {}, 'taskIdMappings'),
@@ -149,6 +219,14 @@ function parseConfig(raw: Record<string, unknown>, configPath: string): Config {
         relative(v, 'materials'),
       ),
       taskIdMappings: mappings,
+      ...(destinations
+        ? {
+            destinations:
+              destinations.feishu === undefined
+                ? {}
+                : { feishu: parseFeishuConfig(destinations.feishu) },
+          }
+        : {}),
     };
   });
   if (new Set(projects.map((p) => p.id)).size !== projects.length)
@@ -161,7 +239,54 @@ function parseConfig(raw: Record<string, unknown>, configPath: string): Config {
     if (within(path.resolve(project.root, project.docsRoot), statePath))
       throw new Error('statePath 不得位于源文档根内');
   }
-  return { path: posix(configPath), statePath, projects };
+  const integrations =
+    raw.integrations === undefined
+      ? {}
+      : object(raw.integrations, 'integrations');
+  if (integrations) knownKeys(integrations, ['feishu'], 'integrations');
+  return {
+    path: posix(configPath),
+    statePath,
+    projects,
+    ...(integrations?.feishu === undefined
+      ? {}
+      : {
+          integrations: { feishu: parseFeishuIntegration(integrations.feishu) },
+        }),
+  };
+}
+
+export function configureFeishuIntegration(
+  file: string,
+  value: FeishuIntegrationConfig | null,
+): Config {
+  const raw = readConfig(file);
+  parseConfig(raw, file);
+  const item = object(raw.integrations ?? {}, 'integrations');
+  if (value === null) delete item.feishu;
+  else item.feishu = parseFeishuIntegration(value);
+  if (Object.keys(item).length) raw.integrations = item;
+  else delete raw.integrations;
+  return writeConfig(raw, file);
+}
+
+export function configureFeishu(
+  file: string,
+  projectId: string,
+  value: FeishuConfig,
+): Config {
+  const raw = readConfig(file);
+  const config = parseConfig(raw, file);
+  const index = config.projects.findIndex(
+    (project) => project.id === projectId,
+  );
+  if (index < 0) throw new Error(`未登记项目: ${projectId}`);
+  const item = object((raw.projects as unknown[])[index], 'project');
+  item.destinations = {
+    ...object(item.destinations ?? {}, 'destinations'),
+    feishu: parseFeishuConfig(value),
+  };
+  return writeConfig(raw, file);
 }
 
 export function loadConfig(explicit?: string): Config {

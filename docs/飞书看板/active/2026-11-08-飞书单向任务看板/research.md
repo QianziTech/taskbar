@@ -2,6 +2,13 @@
 
 初次调研日期：2026-11-10；补充日期：2026-11-15。初次读取本地源码、lark-cli 1.0.98 帮助及飞书官方公开文档时未执行外部写入；后续经授权的真实样例与页面观察另见 [实验记录](experiments.md)。以下原接口表保留初次调研口径，当前发布组织以新版 [plan](plan.md) 为准。
 
+## 2026-11-16：独立 OpenAPI 契约复核
+
+- lark-cli 1.0.98 的 `whiteboard +update --input_format mermaid --as bot --dry-run` 展开到 `POST /open-apis/board/v1/whiteboards/:id/nodes/plantuml`；官方[解析画板语法](https://open.feishu.cn/document/ukTMukTMukTM/uUDN04SN0QjL1QDN/board-v1/whiteboard-node/create_plantuml.md)支持应用 token，权限 `board:whiteboard:node:create`，Mermaid 使用 `syntax_type: 2`、`diagram_type: 0`。产品采用 `style_type: 1`，创建 Docx 43 型块后读取 board.token，写入并读取节点验证；无需依赖 CLI。
+- lark-cli 的附件覆盖 dry-run 确认 `POST /drive/v1/files/upload_all` multipart 携带 `file_token`，之后读取 metadata 获取真实入口。产品沿此请求并检查返回 token 不变；公开旧文档未列出该字段，独立应用实际覆盖语义仍须试点验证。
+- 同目录重命名来自 CLI 原生 `drive.files.patch` schema：`PATCH /drive/v1/files/:token?type=folder`，body 为 `new_title`；移动沿公开 move/task_check API。
+- 本轮只使用 dry-run 和公开文档，无远端写入或身份切换；Node 模拟接口验证请求与恢复行为，不能代替真实 ACL/阅读验证。
+
 ## 2026-11-15：飞书发布时适配
 
 原生 `.md` 可按文件夹存储并回读原字节；本次网页能渲染标题、表格与任务项，但没有显示相对图片或 Mermaid 图形，并将 `README.md` 相对链接解析为网站地址。该结论来自特定样例，不扩大为全部飞书文档能力不支持图片/图表；详细输入、资源和观察见 [实验记录 §3](experiments.md#3-图片mermaid-与相对链接实验)。

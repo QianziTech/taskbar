@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ProjectSummary, ModuleSummary } from '../api/types';
+import type { ProjectSummary, ModuleSummary } from '../lib/types';
 defineProps<{
   projects: ProjectSummary[];
   modules: ModuleSummary[];
@@ -7,7 +7,12 @@ defineProps<{
 }>();
 const projectId = defineModel<string>('projectId', { required: true });
 const module = defineModel<string>('module', { required: true });
-const emit = defineEmits<{ projectChange: []; moduleChange: [] }>();
+const emit = defineEmits<{
+  projectChange: [];
+  moduleChange: [];
+  settings: [];
+  configureProject: [projectId: string];
+}>();
 </script>
 <template>
   <aside class="sidebar">
@@ -22,6 +27,13 @@ const emit = defineEmits<{ projectChange: []; moduleChange: [] }>();
         {{ project.id }}
       </option>
     </select>
+    <button
+      v-if="projectId"
+      class="project-settings"
+      @click="emit('configureProject', projectId)"
+    >
+      ⚙ 项目目的地设置
+    </button>
     <nav class="module-nav" aria-label="模块分类">
       <div class="section-label">模块分类</div>
       <button
@@ -52,8 +64,9 @@ const emit = defineEmits<{ projectChange: []; moduleChange: [] }>();
     <div class="sidebar-note">
       <strong>正文来自本地任务包</strong>
       <p>修改原文件后，点击刷新即可查看。</p>
-      <p>Git 备份与飞书发布尚未接入。</p>
+      <p>飞书目的地按项目配置，凭据与身份在全局配置里统一维护。</p>
     </div>
+    <button class="global-entry" @click="emit('settings')">⚙ 全局配置</button>
   </aside>
 </template>
 
@@ -144,6 +157,37 @@ const emit = defineEmits<{ projectChange: []; moduleChange: [] }>();
   font-weight: 600;
   color: var(--ink);
 }
+.project-settings {
+  width: 100%;
+  margin-top: 9px;
+  padding: 7px 9px;
+  font-size: 11px;
+  text-align: left;
+  background: transparent;
+  border: 1px dashed #b6c8d4;
+  border-radius: 4px;
+  color: var(--accent);
+  cursor: pointer;
+}
+.project-settings:hover {
+  background: white;
+}
+.global-entry {
+  margin-top: 16px;
+  width: 100%;
+  padding: 9px 10px;
+  font-size: 12px;
+  text-align: left;
+  background: white;
+  border: 1px solid #cbd9e2;
+  border-radius: 5px;
+  color: var(--ink);
+  cursor: pointer;
+}
+.global-entry:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
 @media (max-width: 1100px) {
   .sidebar {
     padding: 23px 12px;
@@ -188,6 +232,11 @@ const emit = defineEmits<{ projectChange: []; moduleChange: [] }>();
   .module-nav p,
   .sidebar-note {
     display: none;
+  }
+  .project-settings,
+  .global-entry {
+    grid-column: span 2;
+    margin: 0;
   }
 }
 </style>

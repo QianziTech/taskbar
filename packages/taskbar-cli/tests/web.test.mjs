@@ -19,6 +19,7 @@ import { startWeb } from '../dist/server/http.js';
 import { renderMarkdown } from '../web/markdown.ts';
 import { schemas } from '../dist/api/schemas.js';
 import { taskState } from '../web/utils/format.ts';
+import { acquireSync } from '../dist/application/sync-lock.js';
 
 test('Web archive display combines directory and lifecycle state without changing the original state', () => {
   const legacy = { area: 'archive', state: 'accepted' };
@@ -74,9 +75,14 @@ async function fixture(t) {
     '---\ntask_id: T-1\nstate: needs_work\n---\n# 另一个项目\n',
     second,
   );
+  // 凭据文件指向临时目录，避免读到本机真实 Secret 影响断言。
+  const oldCredentials = process.env.TASKBAR_CREDENTIALS;
+  process.env.TASKBAR_CREDENTIALS = path.join(directory, 'credentials.json');
   const web = await startWeb(config);
   t.after(async () => {
     await web.close();
+    if (oldCredentials === undefined) delete process.env.TASKBAR_CREDENTIALS;
+    else process.env.TASKBAR_CREDENTIALS = oldCredentials;
     rmSync(directory, { recursive: true, force: true });
   });
   const get = (route, init) => fetch(web.url + route, init);
@@ -303,12 +309,34 @@ test('server enforces loopback Host, same-origin JSON and accurate unavailable s
     400,
   );
   assert.equal((await f.get('/api/tasks?area=other')).status, 400);
-  assert.equal((await f.post('/api/sync', { projectId: 'demo' })).status, 501);
+  const before = await (await f.get('/api/sync/progress')).json();
+  assert.equal(before.run, null);
+  assert.equal((await f.post('/api/sync', { projectId: 'demo' })).status, 202);
+  while ((await (await f.get('/api/sync/status')).json()).running)
+    await new Promise((resolve) => setTimeout(resolve, 10));
   const status = await (await f.get('/api/sync/status')).json();
   assert.equal(status.running, false);
   assert.equal(status.available, false);
   assert.ok(
     status.destinations.every((item) => item.status === 'not_configured'),
+  );
+  // 整项目触发（不带 taskId）也要留下可查的进度，且结束后不再标记为进行中。
+  const progress = await (await f.get('/api/sync/progress')).json();
+  assert.ok(progress.run);
+  assert.equal(progress.run.scope.projectId, 'demo');
+  assert.equal(progress.run.scope.taskId, null);
+  assert.equal(progress.run.status, 'partial');
+  assert.ok(progress.run.tasks.length >= 1);
+  assert.equal(progress.run.counts.tasks, progress.run.tasks.length);
+  assert.ok(progress.run.counts.files >= 1);
+  assert.ok(
+    progress.run.tasks.every((task) => task.status !== 'running'),
+    '结束后不应有任务仍标记为进行中',
+  );
+  assert.ok(
+    progress.run.tasks.every((task) =>
+      task.files.every((file) => file.status !== 'uploading'),
+    ),
   );
   await assert.rejects(startWeb(f.config, f.web.server.address().port), {
     code: 'EADDRINUSE',
@@ -376,10 +404,17 @@ test('OpenAPI and Swagger assets are local and describe the actual query, error 
   const f = await fixture(t);
   const document = await (await f.get('/api/openapi.json')).json();
   assert.equal(document.openapi, '3.1.0');
-  assert.equal(Object.keys(document.paths).length, 9);
+  assert.equal(Object.keys(document.paths).length, 24);
+  assert.ok(document.paths['/api/settings/feishu'].get);
+  assert.ok(document.paths['/api/settings/feishu/drive/folder'].post);
+  assert.ok(document.paths['/api/settings/feishu/base'].post);
+  assert.ok(document.paths['/api/integrations/feishu/import'].post);
+  assert.ok(document.paths['/api/integrations/feishu/views'].post.requestBody);
   assert.ok(document.paths['/api/task/priority'].post.requestBody);
-  assert.ok(document.paths['/api/sync'].post.responses['501']);
-  assert.equal(document.paths['/api/sync'].post.responses['202'], undefined);
+  assert.ok(document.paths['/api/sync'].post.responses['202']);
+  assert.equal(document.paths['/api/sync'].post.responses['501'], undefined);
+  assert.ok(document.paths['/api/sync/progress'].get);
+  assert.ok(document.components.schemas.SyncRun.properties.counts);
   assert.ok(document.components.schemas.Materials.properties.references);
   const query = document.paths['/api/task'].get.parameters;
   assert.ok(query.find((parameter) => parameter.name === 'projectId').required);
@@ -438,4 +473,79 @@ test('Markdown keeps HTML inert and only renders links and images within allowed
   assert.match(html, /rel="noopener noreferrer"/);
   assert.match(html, /图片未预览/);
   assert.match(html, /class="unavailable-link"/);
+});
+
+test('Feishu settings use same-origin requests, omit secrets and refuse configuration during sync', async (t) => {
+  const f = await fixture(t);
+  const settings = {
+    enabled: false,
+    appToken: 'app',
+    tableId: 'table',
+    folderToken: 'folder',
+    documentUrlBase: 'https://demo.feishu.cn/docx/',
+    identity: {
+      type: 'app',
+      appIdEnv: 'TB_MISSING_APP_ID',
+      appSecretEnv: 'TB_MISSING_SECRET',
+    },
+    fieldIds: Object.fromEntries(
+      [
+        'project_id',
+        'task_id',
+        'title',
+        'module',
+        'state',
+        'priority',
+        'next_step',
+        'folder_url',
+        'document_url',
+        'fields_status',
+        'body_status',
+        'attachments_status',
+        'last_sync_at',
+        'sync_message',
+      ].map((key) => [key, `fld_${key}`]),
+    ),
+  };
+  const put = (origin = f.web.url) =>
+    f.get('/api/integrations/feishu', {
+      method: 'PUT',
+      headers: { Origin: origin, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ projectId: 'demo', config: settings }),
+    });
+  assert.equal((await put('https://foreign.test')).status, 403);
+  const release = acquireSync(f.state);
+  try {
+    assert.equal((await put()).status, 409);
+    assert.equal(
+      (await f.post('/api/sync', { projectId: 'demo' })).status,
+      409,
+    );
+  } finally {
+    release();
+  }
+  assert.equal((await put()).status, 200);
+  const read = await (
+    await f.get('/api/integrations/feishu?projectId=demo')
+  ).json();
+  assert.deepEqual(read.config, settings);
+  assert.equal(read.identity.appSecretPresent, false);
+  assert.equal(read.identity.kind, 'app');
+  assert.equal(
+    (
+      await f.post(
+        '/api/integrations/feishu/check',
+        { projectId: 'demo' },
+        { Origin: 'https://foreign.test' },
+      )
+    ).status,
+    403,
+  );
+  const check = await (
+    await f.post('/api/integrations/feishu/check', { projectId: 'demo' })
+  ).json();
+  assert.equal(check.diagnostic.ok, false);
+  assert.match(check.diagnostic.message, /App ID|运行凭据/);
+  assert.equal(check.identity.kind, 'app');
+  assert.equal(check.identity.appSecretPresent, false);
 });

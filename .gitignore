@@ -21,6 +21,11 @@ task-materials/
 # Optional local skill links (source lives under plugins/)
 /.agents/skills/
 /.claude/skills/
+/.workbuddy/skills/
+
+# Local agent scratch files (screenshots, temporary probes) and notes
+/.workbuddy/tmp/
+/.workbuddy/memory/
 
 # Python caches from the existing documentation skill
 __pycache__/

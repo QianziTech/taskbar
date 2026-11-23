@@ -1,21 +1,142 @@
 <script setup lang="ts">
-import { ref } from 'vue';
-import type { TaskDetail, SyncPreview } from '../api/types';
-import { api } from '../api/client';
-const props = defineProps<{ detail: TaskDetail }>();
-const destination = ref<'all' | 'git' | 'feishu'>('all');
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
+import type { SyncPreview, SyncStatus } from '../lib/types';
+import FeishuConnection from './FeishuConnection.vue';
+import { api } from '../lib/client';
+import { useOpenProgress } from '../utils/navigation';
+// 同一个面板同时服务「单任务上传」和「整项目上传」：给 taskId 就是单任务，
+// 不给就是该项目全部任务；预览与执行共用同一份 selection。
+const props = defineProps<{ projectId: string; taskId?: string }>();
+const openProgress = useOpenProgress();
+const destination = ref<'all' | 'git' | 'feishu'>('feishu');
 const previewing = ref(false);
 const preview = ref<SyncPreview>();
+const showAll = ref(false);
 const error = ref('');
+const labels: Record<string, string> = {
+  not_configured: '未启用',
+  pending: '待发布',
+  running: '同步中',
+  success: '成功',
+  partial: '部分完成',
+  failed: '失败',
+};
+const status = ref<SyncStatus>();
+const starting = ref(false);
+const note = ref('');
+let timer: ReturnType<typeof setTimeout> | undefined;
+let active = true;
+let attempts = 0;
+let submittedSignature: string | undefined;
+const selection = () => ({
+  projectId: props.projectId,
+  ...(props.taskId ? { taskId: props.taskId } : {}),
+  destination: destination.value,
+});
+const plans = computed(() => {
+  const list = preview.value?.plans ?? [];
+  return showAll.value ? list : list.slice(0, 5);
+});
+// 目的地卡片本身不带 lastAttemptAt（运行时带，契约里没有），
+// 因此用 results 与 destinations 的并集比较，任一处更新都能感知。
+type StatusRow = {
+  destination: string;
+  status: string;
+  lastAttemptAt?: string;
+};
+const signature = (result: SyncStatus) =>
+  ([...result.results, ...result.destinations] as StatusRow[])
+    .map(
+      (item) =>
+        `${item.destination}:${item.status}:${item.lastAttemptAt ?? ''}`,
+    )
+    .join('|');
+function summary(result: SyncStatus) {
+  const scope = result.destinations.filter(
+    (item) =>
+      destination.value === 'all' || item.destination === destination.value,
+  );
+  const text = scope
+    .map(
+      (item) =>
+        `${item.destination === 'git' ? 'Git' : '飞书'} ${labels[item.status] ?? item.status}`,
+    )
+    .join(' · ');
+  const detail = scope.find(
+    (item) => item.status !== 'success' && item.message,
+  );
+  return `同步结束 — ${text}${detail ? `：${detail.message}` : ''}`;
+}
+async function poll(waitForChange = false) {
+  if (timer) clearTimeout(timer);
+  try {
+    const result = await api.status(selection());
+    if (!active) return;
+    status.value = result;
+    const changed =
+      submittedSignature !== undefined &&
+      signature(result) !== submittedSignature;
+    if (result.running || (waitForChange && !changed && attempts < 30)) {
+      attempts += 1;
+      timer = setTimeout(() => void poll(waitForChange), 900);
+      return;
+    }
+    if (waitForChange)
+      note.value = changed
+        ? summary(result)
+        : '未收到本次同步的新结果，请查看上传进度；上次结果不代表本次成功';
+  } catch (reason) {
+    error.value = String(reason);
+  }
+}
+async function execute() {
+  starting.value = true;
+  error.value = '';
+  note.value = '已提交同步请求，正在等待结果…';
+  attempts = 0;
+  submittedSignature = status.value ? signature(status.value) : '';
+  try {
+    await api.sync(selection());
+    // 执行是后台任务：立刻打开进度面板，让上传过程可见。
+    openProgress({
+      projectId: props.projectId,
+      ...(props.taskId ? { taskId: props.taskId } : {}),
+    });
+    await poll(true);
+  } catch (reason) {
+    error.value = String(reason);
+    note.value = '';
+  } finally {
+    starting.value = false;
+  }
+}
+watch(destination, () => {
+  preview.value = undefined;
+  showAll.value = false;
+  note.value = '';
+  attempts = 0;
+  void poll();
+});
+const blockReason = computed(() => {
+  if (starting.value) return '正在提交同步请求…';
+  if (status.value?.running) return '同步进行中，完成后可再次执行';
+  if (!status.value?.available) return '飞书目的地未启用，请先在下方完成接入';
+  if (destination.value === 'git')
+    return 'Git 备份执行尚未接入，请选择「飞书阅读副本」或「Git 与飞书」';
+  if (!preview.value) return '请先点「生成同步预览」，确认本次范围后才可执行';
+  if (!preview.value.plans.length) return '该范围内没有可同步的任务';
+  return '';
+});
+onMounted(() => void poll());
+onUnmounted(() => {
+  active = false;
+  if (timer) clearTimeout(timer);
+});
 async function makePreview() {
   previewing.value = true;
   error.value = '';
   try {
-    preview.value = await api.preview({
-      projectId: props.detail.task.projectId,
-      taskId: props.detail.task.taskId,
-      destination: destination.value,
-    });
+    preview.value = await api.preview(selection());
   } catch (reason) {
     error.value = String(reason);
   } finally {
@@ -27,11 +148,18 @@ async function makePreview() {
   <div class="sync-panel">
     <h3>确认本次预览范围</h3>
     <div v-if="error" class="alert" role="alert">{{ error }}</div>
-    <p>{{ detail.task.projectId }} / {{ detail.task.taskId }}</p>
+    <p>{{ projectId }} / {{ taskId ?? '项目内全部任务' }}</p>
+    <FeishuConnection
+      :project-id="projectId"
+      @saved="
+        preview = undefined;
+        poll();
+      "
+    />
     <label class="destination-label"
       >目的地<select v-model="destination">
-        <option value="all">Git 与飞书</option>
-        <option value="git">Git 原件备份</option>
+        <option value="all">所有已接入目的地</option>
+        <option value="git" disabled>Git 原件备份（下一阶段）</option>
         <option value="feishu">飞书阅读副本</option>
       </select></label
     ><button class="primary" :disabled="previewing" @click="makePreview">
@@ -40,22 +168,42 @@ async function makePreview() {
     <p class="muted small">预览检查字段与材料，不执行上传。</p>
     <div class="destination-grid">
       <div
-        v-for="item in detail.destinations"
+        v-for="item in status?.destinations ?? []"
         :key="item.destination"
         class="destination-card"
       >
         <strong>{{
           item.destination === 'git' ? 'Git 原件备份' : '飞书阅读副本'
         }}</strong
-        ><span>尚未配置</span>
+        ><span>{{ labels[item.status] ?? item.status }}</span>
         <p>{{ item.message }}</p>
-        <small>尚无成功记录</small>
+        <small>{{
+          item.lastSuccessAt
+            ? `最近成功：${new Date(item.lastSuccessAt).toLocaleString()}`
+            : '尚无成功记录'
+        }}</small>
+        <p v-if="item.url">
+          <a :href="item.url" target="_blank" rel="noopener noreferrer"
+            >查看已发布材料 ↗</a
+          >
+        </p>
       </div>
     </div>
     <div v-if="preview" class="preview-result">
       <h3>{{ preview.ok ? '预览完成' : '预览发现待处理项' }}</h3>
-      <div v-for="plan in preview.plans" :key="plan.task.taskId">
+      <p v-if="!taskId" class="muted small">
+        本次范围共 {{ preview.plans.length }} 个任务、
+        {{
+          preview.plans.reduce(
+            (sum, plan) => sum + plan.materials.files.length,
+            0,
+          )
+        }}
+        个文件。
+      </p>
+      <div v-for="plan in plans" :key="plan.task.taskId">
         <p>
+          {{ plan.task.taskId }} · {{ plan.task.title }} ·
           {{ plan.materials.files.length }} 个选定文件 ·
           {{ plan.materials.unresolved.length }} 项材料缺口 ·
           {{ plan.materials.references.length }} 项引用提示
@@ -74,8 +222,58 @@ async function makePreview() {
           {{ issue.path }}：{{ issue.reason }}
         </p>
       </div>
+      <button
+        v-if="preview.plans.length > 5"
+        class="link"
+        @click="showAll = !showAll"
+      >
+        {{ showAll ? '收起' : `展开其余 ${preview.plans.length - 5} 个任务` }}
+      </button>
     </div>
-    <button disabled class="disabled-sync">执行同步 · 尚未接入</button>
+    <div
+      v-for="result in status?.results"
+      :key="`${result.projectId}/${result.taskId}/${result.destination}`"
+    >
+      <p>
+        {{ result.destination }}：字段
+        {{ labels[result.parts.fields] ?? result.parts.fields }} · 正文
+        {{ labels[result.parts.body] ?? result.parts.body }} · 附件
+        {{ labels[result.parts.attachments] ?? result.parts.attachments }}
+      </p>
+      <p
+        v-for="file in result.files.filter((item) => item.status !== 'success')"
+        :key="file.path"
+        class="preview-issue"
+      >
+        {{ file.path }}：{{ file.message }}
+      </p>
+    </div>
+    <div class="actions">
+      <button
+        class="primary"
+        :disabled="
+          !preview ||
+          !status?.available ||
+          status.running ||
+          starting ||
+          destination === 'git'
+        "
+        @click="execute"
+      >
+        {{
+          starting
+            ? '正在提交…'
+            : status?.running
+              ? '正在同步…'
+              : taskId
+                ? '执行本次同步'
+                : '上传整项目'
+        }}
+      </button>
+      <button class="link" @click="openProgress()">查看上传进度</button>
+    </div>
+    <p v-if="blockReason" class="muted small">{{ blockReason }}</p>
+    <p v-if="note" class="muted small" role="status">{{ note }}</p>
   </div>
 </template>
 
@@ -116,6 +314,13 @@ async function makePreview() {
 }
 .destination-card small {
   color: var(--muted);
+}
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-top: 8px;
 }
 .preview-result {
   background: #f5f8fa;

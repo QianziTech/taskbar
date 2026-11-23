@@ -1,5 +1,5 @@
 import { computed, onMounted, ref } from 'vue';
-import { api } from '../api/client';
+import { api } from '../lib/client';
 import { taskState } from '../utils/format';
 import type {
   Task,
@@ -8,7 +8,8 @@ import type {
   Selection,
   ProjectSummary,
   ModuleSummary,
-} from '../api/types';
+  SyncStatus,
+} from '../lib/types';
 
 export function useTaskBrowser() {
   const initial = new URLSearchParams(location.search);
@@ -16,6 +17,8 @@ export function useTaskBrowser() {
   const projectId = ref(initial.get('projectId') ?? '');
   const module = ref('');
   const state = ref('current');
+  const syncState = ref('');
+  const syncResults = ref<SyncStatus['results']>([]);
   const modules = ref<ModuleSummary[]>([]);
   const overview = ref<Task[]>([]);
   const tasks = ref<Task[]>([]);
@@ -35,6 +38,13 @@ export function useTaskBrowser() {
   const visibleTasks = computed(() =>
     tasks.value.filter(
       (task) =>
+        (!syncState.value ||
+          (syncResults.value.find(
+            (result) =>
+              result.projectId === task.projectId &&
+              result.taskId === task.taskId &&
+              result.destination === 'feishu',
+          )?.status ?? 'pending') === syncState.value) &&
         (state.value === '' ||
           (state.value === 'current'
             ? taskState(task) !== 'archived'
@@ -70,6 +80,7 @@ export function useTaskBrowser() {
     if (reset) {
       module.value = '';
       state.value = 'current';
+      syncState.value = '';
       search.value = '';
     }
     try {
@@ -86,7 +97,11 @@ export function useTaskBrowser() {
       overview.value = all.tasks;
       modules.value = category.modules;
       const result = await api.tasks(selection());
+      const status = await api.status(
+        projectId.value ? { projectId: projectId.value } : {},
+      );
       if (request !== scopeRequest) return;
+      syncResults.value = status.results;
       tasks.value = result.tasks;
       diagnostics.value = result.errors;
       const chosen = result.tasks.find((task) =>
@@ -188,6 +203,7 @@ export function useTaskBrowser() {
     projectId,
     module,
     state,
+    syncState,
     modules,
     overview,
     diagnostics,
