@@ -1,6 +1,7 @@
 import {
   configureFeishu,
   configureFeishuIntegration,
+  parseFeishuIntegration,
   loadConfig,
   selectProjects,
 } from '../config.js';
@@ -11,6 +12,7 @@ import type {
 } from '../types.js';
 import {
   credentialsFile,
+  readCredentials,
   updateCredentials,
   type FeishuUserToken,
 } from '../credentials.js';
@@ -40,13 +42,13 @@ import {
   mapFields,
   type FieldMapping,
   type RemoteField,
+  type BoardViews,
 } from '../adapters/feishu/setup.js';
 import { documentUrlBase, parseFeishuInput } from '../adapters/feishu/links.js';
 import {
   importUserToken,
   pollDeviceToken,
   startDeviceAuthorization,
-  type DeviceAuthorization,
 } from '../adapters/feishu/oauth.js';
 import { acquireSync } from './sync-lock.js';
 import { ApplicationError } from './tasks.js';
@@ -317,17 +319,8 @@ export function saveIntegration(
   const config = loadConfig(file);
   const release = acquireSync(config.statePath);
   try {
-    if (input.appSecret !== undefined) {
-      const secret = input.appSecret.trim();
-      if (!secret) throw new ApplicationError('App Secret 不能为空');
-      updateCredentials(
-        (current) => ({
-          ...current,
-          feishu: { ...current.feishu, appSecret: secret },
-        }),
-        credentialsFile(),
-      );
-    }
+    const secret = input.appSecret?.trim();
+    if (secret === '') throw new ApplicationError('App Secret 不能为空');
     const current = integrationOf(config) ?? { identity: 'app' as const };
     const next: FeishuIntegrationConfig = {
       identity: input.identity ?? current.identity,
@@ -335,18 +328,33 @@ export function saveIntegration(
         ? current.appId === undefined
           ? {}
           : { appId: current.appId }
-        : { appId: input.appId.trim() }),
+        : input.appId.trim()
+          ? { appId: input.appId.trim() }
+          : {}),
       ...(input.tenantDomain === undefined
         ? current.tenantDomain === undefined
           ? {}
           : { tenantDomain: current.tenantDomain }
-        : { tenantDomain: input.tenantDomain.trim() }),
+        : input.tenantDomain.trim()
+          ? { tenantDomain: input.tenantDomain.trim() }
+          : {}),
       ...(input.env === undefined
         ? current.env === undefined
           ? {}
           : { env: current.env }
         : { env: sanitizeEnv(input.env) }),
     };
+    // 无效配置不能覆盖此前可用的凭据。
+    parseFeishuIntegration(next);
+    if (secret !== undefined) {
+      updateCredentials(
+        (stored) => ({
+          ...stored,
+          feishu: { ...stored.feishu, appSecret: secret },
+        }),
+        credentialsFile(),
+      );
+    }
     configureFeishuIntegration(file, next);
   } finally {
     release();
@@ -544,6 +552,7 @@ export interface CreatedBase {
   removed: string[];
   /** 想清但没清掉的默认表，界面要提示仍会看到 */
   residue: string[];
+  views: BoardViews;
 }
 
 /**
@@ -584,6 +593,12 @@ export async function createBase(
       }
     }
     const mapping = mapFields(await setup.fields(app.appToken, table.tableId));
+    const views = await setup
+      .boardViews(app.appToken, table.tableId, mapping.fieldIds)
+      .catch((error: unknown) => ({
+        configured: [],
+        issues: [error instanceof Error ? error.message : String(error)],
+      }));
     return {
       appToken: app.appToken,
       name,
@@ -593,11 +608,32 @@ export async function createBase(
       missing: mapping.missing,
       removed,
       residue,
+      views,
     };
   } catch (error) {
     throw new ApplicationError(
       error instanceof Error ? error.message : String(error),
     );
+  }
+}
+
+export async function configureBoardViews(
+  file: string,
+  projectId: string,
+  transport: typeof fetch = fetch,
+): Promise<BoardViews> {
+  const config = loadConfig(file);
+  const project = projectOf(config, projectId);
+  const { client, destination } = clientFor(file, project, transport);
+  const release = acquireSync(config.statePath);
+  try {
+    return await new Setup(client).boardViews(
+      destination.appToken,
+      destination.tableId,
+      destination.fieldIds,
+    );
+  } finally {
+    release();
   }
 }
 
@@ -810,8 +846,6 @@ export async function apply(
   };
 }
 
-const deviceLogins = new Map<string, DeviceAuthorization>();
-
 export interface LoginStart {
   deviceCode: string;
   userCode: string;
@@ -837,7 +871,13 @@ export async function startLogin(
     scope: requestedScopes(),
     transport,
   });
-  deviceLogins.set(authorization.deviceCode, authorization);
+  updateCredentials((current) => ({
+    ...current,
+    feishu: {
+      ...current.feishu,
+      authorization: { ...authorization, appId, configPath: config.path },
+    },
+  }));
   return {
     deviceCode: authorization.deviceCode,
     userCode: authorization.userCode,
@@ -852,21 +892,35 @@ export async function completeLogin(
   deviceCode: string,
   transport: typeof fetch = fetch,
 ): Promise<FeishuIntegrationView> {
-  const authorization = deviceLogins.get(deviceCode);
-  if (!authorization)
-    throw new ApplicationError('授权会话不存在或已过期，请重新发起授权');
   const config = loadConfig(file);
   const integration = integrationOf(config);
   const appId = resolveAppId(integration);
   const secret = resolveAppSecret(integration);
+  const authorization = readCredentials().feishu?.authorization;
+  if (
+    !authorization ||
+    authorization.deviceCode !== deviceCode ||
+    authorization.configPath !== config.path ||
+    authorization.appId !== appId ||
+    authorization.expiresAt <= Date.now()
+  )
+    throw new ApplicationError('授权会话不存在或已过期，请重新发起授权');
   const token = await pollDeviceToken({
     appId,
     appSecret: secret.value,
     authorization,
     transport,
   });
-  storeUser(token);
-  deviceLogins.delete(deviceCode);
+  if (
+    readCredentials().feishu?.authorization?.deviceCode !== deviceCode ||
+    resolveAppId(integrationOf(loadConfig(file))) !== appId
+  )
+    throw new ApplicationError('授权配置已改变，请重新发起授权');
+  updateCredentials((current) => {
+    const feishu = { ...current.feishu, user: token };
+    delete feishu.authorization;
+    return { ...current, feishu };
+  });
   return integrationView(file);
 }
 
@@ -897,6 +951,7 @@ export function logout(file: string): FeishuIntegrationView {
   updateCredentials((current) => {
     const feishu = { ...current.feishu };
     delete feishu.user;
+    delete feishu.authorization;
     return { ...current, feishu };
   }, credentialsFile());
   return integrationView(file);

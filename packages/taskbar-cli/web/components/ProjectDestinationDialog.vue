@@ -133,6 +133,12 @@ async function createHere() {
         (created.missing.length
           ? `；仍缺 ${created.missing.length} 个：${created.missing.join('、')}`
           : '') +
+        (created.views.configured.length
+          ? `；已配置视图：${created.views.configured.join('、')}`
+          : '') +
+        (created.views.issues.length
+          ? `；视图待处理：${created.views.issues.join('；')}`
+          : '') +
         (folderLink.value.trim()
           ? ''
           : '。还差文档根文件夹，点「从账号选择文件夹」继续');
@@ -321,6 +327,24 @@ async function check() {
     };
   } catch (reason) {
     checked.value = { ok: false, message: reasonText(reason) };
+  } finally {
+    busy.value = '';
+  }
+}
+
+async function configureViews() {
+  if (dirty.value) return;
+  busy.value = 'views';
+  error.value = '';
+  notice.value = '';
+  try {
+    const result = await api.configureBoardViews(props.projectId);
+    notice.value = result.configured.length
+      ? `已配置：${result.configured.join('、')}`
+      : '';
+    if (result.issues.length) error.value = result.issues.join('；');
+  } catch (reason) {
+    error.value = reasonText(reason);
   } finally {
     busy.value = '';
   }
@@ -545,6 +569,13 @@ onMounted(() => void load());
         {{ busy === 'check' ? '检查中…' : '检查连接' }}
       </button>
       <button @click="emit('close')">关闭</button>
+      <button
+        :disabled="!destination?.tableId || !!busy || dirty"
+        @click="configureViews"
+        title="创建或修复全部任务、按状态分栏和资料待处理视图，会修改飞书视图配置"
+      >
+        {{ busy === 'views' ? '配置中…' : '配置任务视图' }}
+      </button>
       <span v-if="dirty" class="muted small"
         >表单还有未保存的改动：先「保存并启用」，再检查连接</span
       >

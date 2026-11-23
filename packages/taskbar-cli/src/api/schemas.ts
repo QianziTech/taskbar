@@ -351,6 +351,11 @@ export const feishuCreatedBaseSchema = z.object({
   missing: z.array(text),
   removed: z.array(text).describe('已删除的飞书默认数据表'),
   residue: z.array(text).describe('未能删除的默认数据表，需人工清理'),
+  views: z.object({ configured: z.array(text), issues: z.array(text) }),
+});
+export const feishuBoardViewsSchema = z.object({
+  configured: z.array(text),
+  issues: z.array(text),
 });
 
 export const feishuCreateFolderSchema = z.object({
@@ -436,6 +441,7 @@ export const schemas = {
   FeishuDrive: feishuDriveSchema,
   FeishuCreatedFolder: feishuCreatedFolderSchema,
   FeishuCreatedBase: feishuCreatedBaseSchema,
+  FeishuBoardViews: feishuBoardViewsSchema,
   FeishuCreateFolder: feishuCreateFolderSchema,
   FeishuCreateBase: feishuCreateBaseSchema,
   SyncAccepted: syncAcceptedSchema,
@@ -620,5 +626,12 @@ export const endpoints = {
     query: emptyQuerySchema,
     body: feishuCreateBaseSchema,
     response: 'FeishuCreatedBase',
+  },
+  feishuBoardViews: {
+    method: 'post',
+    path: '/api/integrations/feishu/views',
+    summary: '创建或修复全部任务、状态看板和资料待处理视图',
+    body: projectQuerySchema,
+    response: 'FeishuBoardViews',
   },
 } as const;

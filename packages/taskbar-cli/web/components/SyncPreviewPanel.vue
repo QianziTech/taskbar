@@ -8,7 +8,7 @@ import { useOpenProgress } from '../utils/navigation';
 // 不给就是该项目全部任务；预览与执行共用同一份 selection。
 const props = defineProps<{ projectId: string; taskId?: string }>();
 const openProgress = useOpenProgress();
-const destination = ref<'all' | 'git' | 'feishu'>('all');
+const destination = ref<'all' | 'git' | 'feishu'>('feishu');
 const previewing = ref(false);
 const preview = ref<SyncPreview>();
 const showAll = ref(false);
@@ -27,6 +27,7 @@ const note = ref('');
 let timer: ReturnType<typeof setTimeout> | undefined;
 let active = true;
 let attempts = 0;
+let submittedSignature: string | undefined;
 const selection = () => ({
   projectId: props.projectId,
   ...(props.taskId ? { taskId: props.taskId } : {}),
@@ -68,18 +69,22 @@ function summary(result: SyncStatus) {
 }
 async function poll(waitForChange = false) {
   if (timer) clearTimeout(timer);
-  const before = status.value ? signature(status.value) : undefined;
   try {
     const result = await api.status(selection());
     if (!active) return;
     status.value = result;
-    const changed = before !== undefined && signature(result) !== before;
+    const changed =
+      submittedSignature !== undefined &&
+      signature(result) !== submittedSignature;
     if (result.running || (waitForChange && !changed && attempts < 30)) {
       attempts += 1;
       timer = setTimeout(() => void poll(waitForChange), 900);
       return;
     }
-    if (waitForChange) note.value = summary(result);
+    if (waitForChange)
+      note.value = changed
+        ? summary(result)
+        : '未收到本次同步的新结果，请查看上传进度；上次结果不代表本次成功';
   } catch (reason) {
     error.value = String(reason);
   }
@@ -89,6 +94,7 @@ async function execute() {
   error.value = '';
   note.value = '已提交同步请求，正在等待结果…';
   attempts = 0;
+  submittedSignature = status.value ? signature(status.value) : '';
   try {
     await api.sync(selection());
     // 执行是后台任务：立刻打开进度面板，让上传过程可见。
@@ -152,8 +158,8 @@ async function makePreview() {
     />
     <label class="destination-label"
       >目的地<select v-model="destination">
-        <option value="all">Git 与飞书</option>
-        <option value="git">Git 原件备份</option>
+        <option value="all">所有已接入目的地</option>
+        <option value="git" disabled>Git 原件备份（下一阶段）</option>
         <option value="feishu">飞书阅读副本</option>
       </select></label
     ><button class="primary" :disabled="previewing" @click="makePreview">

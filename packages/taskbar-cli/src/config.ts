@@ -94,7 +94,9 @@ function moduleDirectory(value: unknown): string {
 
 const environmentName = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
-function parseFeishuIntegration(value: unknown): FeishuIntegrationConfig {
+export function parseFeishuIntegration(
+  value: unknown,
+): FeishuIntegrationConfig {
   const item = object(value, 'integrations.feishu');
   knownKeys(
     item,

@@ -30,6 +30,28 @@ export interface PermissionGroup {
 
 export const permissionGroups: PermissionGroup[] = [
   {
+    id: 'bitable-views',
+    title: '多维表格：任务视图',
+    detail:
+      '新建看板或点击「配置任务视图」时使用，不在检查连接或日常同步中修改视图。',
+    items: [
+      {
+        scope: 'base:view:read',
+        purpose: '查找已有任务视图',
+        call: 'GET .../tables/{table}/views',
+        need: 'conditional',
+        default: true,
+      },
+      {
+        scope: 'base:view:write_only',
+        purpose: '创建任务看板、配置筛选与分组',
+        call: 'POST/PATCH .../views；PUT /base/v3/bases/{base}/tables/{table}/views/{view}/group',
+        need: 'conditional',
+        default: true,
+      },
+    ],
+  },
+  {
     id: 'bitable-read',
     title: '多维表格：读结构与字段',
     detail: '配置阶段「读取表与字段」与每次提交前的字段校验都会用到。',

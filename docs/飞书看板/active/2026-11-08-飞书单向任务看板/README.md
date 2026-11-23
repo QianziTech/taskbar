@@ -1,6 +1,6 @@
 ---
 task_id: TB-BOARD-001
-updated_at: 2026-11-19
+updated_at: 2026-11-23
 state: active
 complexity: complex
 review_policy: advisory
@@ -11,8 +11,8 @@ review_scope:
   - packages/taskbar-cli/web/pages
   - packages/taskbar-cli/web/composables
   - packages/taskbar-cli/web/utils
-  - packages/taskbar-cli/web/api/client.ts
-  - packages/taskbar-cli/web/api/types.ts
+  - packages/taskbar-cli/web/lib/client.ts
+  - packages/taskbar-cli/web/lib/types.ts
   - packages/taskbar-cli/examples
   - packages/taskbar-cli/scripts/openapi.mjs
 review_base: cf4c8f1b28c502ff85ec6ed9918a3157ab25c10a
@@ -20,9 +20,21 @@ priority: P1
 ---
 # 飞书单向任务看板
 
-> 状态：进行中；应用身份发布、共用同步、接入配置中心与 CLI/Web 已实施；真实提交已通到字段与附件，正文差 `docx:document.block:convert`，阅读验收待进行；所需权限已可在全局配置直接查看并跳到飞书申请
+> 状态：进行中；飞书发布、配置中心与手动同步已实现，本轮修复视图、配置保存、设备码授权和结果汇总；真实账号与查看者验收仍待完成。
 > 立项日期：2026-11-08
-> 最近更新：2026-11-19
+> 最近更新：2026-11-23
+
+## 第一阶段修复（2026-11-23）
+
+用户要求将 Git 原件备份/取回、定时同步移至下一阶段，本包继续完成飞书手动看板。代码以 PR #1 的 e45a63c 为本轮起点，本轮修复已获用户于 2026-11-23 授权提交并推送到该分支。
+
+- 任务视图：新建 Base 时配置全部任务、任务状态、资料待处理；已有目的地可从页面「配置任务视图」或 CLI `feishu views --project <id>` 创建/修复。重跑复用同名同类型视图，冲突及权限失败逐项报告；资料待处理按字段/正文/附件结果筛选，不依赖 Git。
+- PR 配置问题：可选 App ID/域名空白表示未配置，Secret 留空保留原值；完整验证集成配置后再写凭据，非法保存不破坏原 Secret。
+- 执行问题：设备码会话保存在现有本机凭据文件，绑定应用与配置，可跨 CLI 进程接续；普通 CLI 登录同一次命令等待完成，JSON 模式仍支持两步；状态按选定模块/状态/active/archive 筛选并汇总全部结果，任务详情统一降级中断状态，轮询未收到新结果不能提示成功。
+- 用户登录：Web 申请设备码后自动等待授权结果，完成后更新用户信息，不再点击「我已完成授权」；授权完成本身不触发任务上传。
+- 源资料、正式状态和人工备注不因本轮修复改变；Git 与定时的未实现项保留到原任务包下一阶段。
+- 本地验证与真实平台边界见 [verification](verification.md)。本包仍保留 active，不将局部修复等同整包阅读验收或归档。
+
 
 ## 本轮推进（2026-11-19）同步进度可见与整项目上传
 
@@ -167,7 +179,6 @@ priority: P1
 
 ## 下一步
 
-1. 账号侧：按 [接入配置指南 §2.1](../../SOP/飞书接入配置指南.md#21-权限清单) 补齐 `docx:document.block:convert`，发布版本后在全局配置重新授权用户身份（令牌 scope 是授权快照，只发布不重授权无效）。
-2. 重跑 TB-BOARD-001，确认正文真的写入并能阅读；随后验证图片、Mermaid、附件覆盖、移动/重跑与手机端阅读。
-3. 权限齐备后把 `check` 的探测范围扩到「读 1 条记录 + 转换 1 小段 Markdown」，让正文权限缺口也在提交前暴露，而不是等到发一半才报错。
-4. 真实授权、真实导入与整包验收仍待办，见 [验证记录](verification.md)；运行说明见组件 README 与 [接入配置指南](../../SOP/飞书接入配置指南.md)。
+1. 在正式账号补齐需要的视图权限后，使用「配置任务视图」核对状态分栏、资料待处理及重复运行；缺权限时按实际报错处理，不沿用历史账号结论。
+2. 用实际用户完成一次自动授权反馈，确认令牌身份与目标资源权限。
+3. 按已授权样本验证自动同步正文、图片/Mermaid、附件以及网页/手机阅读；Git 原件取回与定时验证由下一阶段独立完成。

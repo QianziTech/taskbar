@@ -9,8 +9,10 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { loadConfig } from '../dist/config.js';
+import { configureFeishu, loadConfig } from '../dist/config.js';
 import { readCredentials, updateCredentials } from '../dist/credentials.js';
 import {
   documentUrlBase,
@@ -26,6 +28,7 @@ import {
   apply,
   browse,
   completeLogin,
+  configureBoardViews,
   createBase,
   createFolder,
   destinationView,
@@ -201,6 +204,93 @@ test('credentials live in the local file, never in config.json', (t) => {
   assert.ok(!config.includes('SECRETVALUE'));
   assert.equal(loadConfig(f.config).integrations.feishu.appId, 'cli_testapp');
   assert.equal(readCredentials(f.credentials).feishu.appSecret, 'SECRETVALUE');
+});
+
+test('blank optional settings are cleared and invalid saves preserve existing credentials', (t) => {
+  const f = workspace(t);
+  saveIntegration(f.config, {
+    appId: 'cli_original',
+    appSecret: 'OLD',
+    tenantDomain: 'demo.feishu.cn',
+  });
+  for (const input of [
+    { appId: 'invalid' },
+    { tenantDomain: 'bad.domain' },
+    { env: { appId: 'bad-name' } },
+  ]) {
+    const configBefore = readFileSync(f.config);
+    const credentialsBefore = readFileSync(f.credentials);
+    assert.throws(() =>
+      saveIntegration(f.config, { ...input, appSecret: 'NEW' }),
+    );
+    assert.deepEqual(readFileSync(f.config), configBefore);
+    assert.deepEqual(readFileSync(f.credentials), credentialsBefore);
+  }
+  saveIntegration(f.config, { appId: 'cli_original', tenantDomain: '' });
+  assert.equal(
+    loadConfig(f.config).integrations.feishu.tenantDomain,
+    undefined,
+  );
+  saveIntegration(f.config, { appId: '  ', tenantDomain: '  ' });
+  assert.equal(loadConfig(f.config).integrations.feishu.appId, undefined);
+  assert.equal(readCredentials(f.credentials).feishu.appSecret, 'OLD');
+});
+
+test('device authorization survives a new CLI process and is bound to its application', async (t) => {
+  const f = workspace(t);
+  saveIntegration(f.config, {
+    appId: 'cli_testapp',
+    appSecret: 'SECRET',
+    identity: 'user',
+  });
+  const { deviceCode } = await startLogin(f.config, async () =>
+    Response.json({
+      device_code: 'device-cli',
+      user_code: 'user-code',
+      verification_uri: 'https://example.invalid',
+      expires_in: 60,
+      interval: 0.001,
+    }),
+  );
+  saveIntegration(f.config, { appId: 'cli_changed' });
+  await assert.rejects(
+    completeLogin(f.config, deviceCode, async () =>
+      assert.fail('must not call changed application'),
+    ),
+    /授权会话不存在/,
+  );
+  saveIntegration(f.config, { appId: 'cli_testapp' });
+  const mock = path.join(f.directory, 'mock-fetch.mjs');
+  writeFileSync(
+    mock,
+    `globalThis.fetch = async (input) => {
+    const url = new URL(input);
+    if (url.pathname === '/oauth/v3/token') return Response.json({ access_token: 'TEST_ACCESS', expires_in: 3600 });
+    if (url.pathname === '/open-apis/authen/v1/user_info') return Response.json({ code: 0, data: { open_id: 'ou_cli' } });
+    throw new Error('Unexpected network request');
+  };`,
+  );
+  const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
+  const child = spawnSync(
+    process.execPath,
+    [
+      '--import',
+      pathToFileURL(mock).href,
+      cli,
+      'feishu',
+      'login',
+      '--device-code',
+      deviceCode,
+      '--config',
+      f.config,
+      '--json',
+    ],
+    { encoding: 'utf8', env: process.env },
+  );
+  assert.equal(child.status, 0, child.stderr + child.stdout);
+  assert.equal(JSON.parse(child.stdout).credentials.user.openId, 'ou_cli');
+  assert.equal(readCredentials(f.credentials).feishu.authorization, undefined);
+  assert.ok(!child.stdout.includes('TEST_ACCESS'));
 });
 
 test('permission catalogue stays the single source for the granted scope list', (t) => {
@@ -600,6 +690,10 @@ function creatingRemote({ createTableError } = {}) {
   // 新建多维表格自带一张默认「数据表」，建表接口必须先建我们的表再删它
   let tables = [{ table_id: 'tblDefault', name: '数据表' }];
   const fields = [];
+  const views = [
+    { view_id: 'vewNew', view_name: '全部任务', view_type: 'grid' },
+  ];
+  const viewWrites = [];
   const fetch = async (input, init = {}) => {
     const url = new URL(String(input));
     const route = url.pathname.replace('/open-apis', '');
@@ -609,6 +703,21 @@ function creatingRemote({ createTableError } = {}) {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
       });
+    const viewsRoute = '/bitable/v1/apps/basNew/tables/tblNew/views';
+    if (route === viewsRoute) {
+      if (method === 'GET') return ok({ items: views, has_more: false });
+      const body = JSON.parse(init.body);
+      const view = { view_id: `vew${views.length}`, ...body };
+      views.push(view);
+      return ok({ view });
+    }
+    if (
+      route.startsWith(viewsRoute + '/') ||
+      route.startsWith('/base/v3/bases/basNew/tables/tblNew/views/')
+    ) {
+      viewWrites.push({ route, method, body: JSON.parse(init.body) });
+      return ok({});
+    }
     if (route === '/oauth/v3/token')
       return new Response(
         JSON.stringify({ code: 0, access_token: 'TOKEN', expires_in: 3600 }),
@@ -679,7 +788,15 @@ function creatingRemote({ createTableError } = {}) {
     }
     throw new Error(`Unexpected API ${method} ${route}`);
   };
-  return { fetch, tableBodies, deleted, tables: () => tables };
+  return {
+    fetch,
+    tableBodies,
+    deleted,
+    tables: () => tables,
+    views,
+    viewWrites,
+    fields,
+  };
 }
 
 test('creating a folder falls back to the drive root as parent', async (t) => {
@@ -724,6 +841,45 @@ test('creating a base lays out our table first and removes the built-in one', as
   // 新建多维表格自带默认「数据表」：首列索引列删不掉，只能整张删掉
   assert.deepEqual(created.removed, ['数据表']);
   assert.deepEqual(created.residue, []);
+  assert.deepEqual(created.views, {
+    configured: ['全部任务', '任务状态', '资料待处理'],
+    issues: [],
+  });
+  assert.equal(remote.views.length, 3);
+  const stateId = remote.fields.find(
+    (field) => field.description.text === 'display_state',
+  ).field_id;
+  assert.deepEqual(
+    remote.viewWrites.find((call) => call.route.endsWith('/group')).body,
+    { group_config: [{ field: stateId, desc: false }] },
+  );
+  const pending = remote.viewWrites.find((call) => call.route.endsWith('/vew2'))
+    .body.property.filter_info;
+  assert.equal(pending.conjunction, 'or');
+  assert.equal(pending.conditions.length, 6);
+  assert.ok(
+    pending.conditions.every(
+      (condition) => !condition.field_id.includes('backup'),
+    ),
+  );
+  const fieldIds = mapFields(
+    remote.fields.map((field) => ({
+      id: field.field_id,
+      name: field.field_name,
+      type: field.type,
+      description: field.description.text,
+    })),
+  ).fieldIds;
+  configureFeishu(f.config, 'demo', {
+    enabled: true,
+    appToken: 'basNew',
+    tableId: 'tblNew',
+    folderToken: 'root',
+    documentUrlBase: 'https://demo.feishu.cn/docx/',
+    fieldIds,
+  });
+  await configureBoardViews(f.config, 'demo', remote.fetch);
+  assert.equal(remote.views.length, 3, '重跑复用已有视图');
   assert.deepEqual(remote.deleted, ['tblDefault']);
   assert.deepEqual(
     remote.tables().map((item) => item.table_id),

@@ -13,6 +13,11 @@ export interface TableSummary {
   name: string;
 }
 
+export interface BoardViews {
+  configured: string[];
+  issues: string[];
+}
+
 export interface RemoteField {
   id: string;
   name: string;
@@ -131,6 +136,111 @@ export function mapFields(fields: RemoteField[]): FieldMapping {
 
 export class Setup {
   constructor(private client: FeishuClient) {}
+
+  /** 显式设置三个任务视图；重复调用沿用同名视图，不删除用户视图。 */
+  async boardViews(
+    appToken: string,
+    tableId: string,
+    fieldIds: Partial<Record<FieldName, string | undefined>>,
+  ): Promise<BoardViews> {
+    const base = `/bitable/v1/apps/${encodeURIComponent(appToken)}/tables/${encodeURIComponent(tableId)}/views`;
+    const result: BoardViews = { configured: [], issues: [] };
+    const views = await this.client.list(`${base}?page_size=100`);
+    const visible: FieldName[] = [
+      'title',
+      'project_id',
+      'classification',
+      'display_state',
+      'priority',
+      'next_step',
+      'body_status',
+      'attachments_status',
+      'document_url',
+    ];
+    for (const [name, type] of [
+      ['全部任务', 'grid'],
+      ['任务状态', 'kanban'],
+      ['资料待处理', 'grid'],
+    ] as const) {
+      try {
+        const matches = views.filter((view) => view.view_name === name);
+        if (matches.length > 1)
+          throw new FeishuError(`存在多个同名视图「${name}」，请先处理重复项`);
+        let view = matches[0];
+        if (view && view.view_type !== type)
+          throw new FeishuError(`视图「${name}」类型应为 ${type}，保留原视图`);
+        if (!view) {
+          view = object(
+            (
+              await this.client.request('POST', base, {
+                view_name: name,
+                view_type: type,
+              })
+            ).view,
+          );
+          views.push(view);
+        }
+        const id = identifier(view.view_id);
+        if (name === '任务状态') {
+          const state = identifier(fieldIds.display_state);
+          // 官方 lark-cli +view-set-group 的原生接口；v1 patch 不支持分组配置。
+          await this.client.request(
+            'PUT',
+            `/base/v3/bases/${encodeURIComponent(appToken)}/tables/${encodeURIComponent(tableId)}/views/${encodeURIComponent(id)}/group`,
+            {
+              group_config: [{ field: state, desc: false }],
+            },
+            true,
+          );
+        }
+        const filter =
+          name === '资料待处理'
+            ? {
+                conjunction: 'or',
+                conditions: (
+                  [
+                    'fields_status',
+                    'body_status',
+                    'attachments_status',
+                  ] as const
+                ).flatMap((key) => {
+                  const field_id = identifier(fieldIds[key]);
+                  return [
+                    {
+                      field_id,
+                      operator: 'isNot',
+                      value: JSON.stringify(['成功']),
+                    },
+                    { field_id, operator: 'isEmpty', value: '[]' },
+                  ];
+                }),
+              }
+            : { conjunction: 'and', conditions: [] };
+        await this.client.request(
+          'PATCH',
+          `${base}/${encodeURIComponent(id)}`,
+          {
+            property: {
+              filter_info: filter,
+              hidden_fields: Object.entries(fieldIds)
+                .filter(
+                  ([key, id]) =>
+                    id !== undefined && !visible.includes(key as FieldName),
+                )
+                .map(([, id]) => id!),
+            },
+          },
+          true,
+        );
+        result.configured.push(name);
+      } catch (error) {
+        result.issues.push(
+          `${name}：${this.client.redact(error instanceof Error ? error.message : String(error))}`,
+        );
+      }
+    }
+    return result;
+  }
 
   /** 云空间根目录 token；应用身份与用户身份都可用，用于从"我的空间"开始浏览。 */
   async root(): Promise<string> {

@@ -404,11 +404,12 @@ test('OpenAPI and Swagger assets are local and describe the actual query, error 
   const f = await fixture(t);
   const document = await (await f.get('/api/openapi.json')).json();
   assert.equal(document.openapi, '3.1.0');
-  assert.equal(Object.keys(document.paths).length, 23);
+  assert.equal(Object.keys(document.paths).length, 24);
   assert.ok(document.paths['/api/settings/feishu'].get);
   assert.ok(document.paths['/api/settings/feishu/drive/folder'].post);
   assert.ok(document.paths['/api/settings/feishu/base'].post);
   assert.ok(document.paths['/api/integrations/feishu/import'].post);
+  assert.ok(document.paths['/api/integrations/feishu/views'].post.requestBody);
   assert.ok(document.paths['/api/task/priority'].post.requestBody);
   assert.ok(document.paths['/api/sync'].post.responses['202']);
   assert.equal(document.paths['/api/sync'].post.responses['501'], undefined);

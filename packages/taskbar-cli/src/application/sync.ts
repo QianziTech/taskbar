@@ -50,14 +50,42 @@ export async function persistedResults(
   const selected = selectProjects(config, selection.projectId);
   const store = await Store.open(config.statePath, true);
   try {
+    const scoped =
+      selection.module !== undefined ||
+      selection.unclassified ||
+      selection.state !== undefined ||
+      selection.area !== undefined;
+    const tasks = scoped
+      ? filterTasks(
+          selected,
+          selected.flatMap((project) => discover(project, store).tasks),
+          selection,
+        )
+      : undefined;
+    const running = isSyncBusy(config.statePath);
     return store
       .results(selection.projectId, selection.taskId)
       .filter(
         (result) =>
           selected.some((project) => project.id === result.projectId) &&
+          (!tasks ||
+            tasks.some(
+              (task) =>
+                task.projectId === result.projectId &&
+                task.taskId === result.taskId,
+            )) &&
           (!selection.destination ||
             selection.destination === 'all' ||
             result.destination === selection.destination),
+      )
+      .map((result) =>
+        result.status === 'running' && !running
+          ? {
+              ...result,
+              status: 'partial' as const,
+              message: '上次同步进程已结束，结果未确认；请重新同步核对',
+            }
+          : result,
       );
   } finally {
     store.close();
@@ -67,21 +95,34 @@ export async function syncStatus(file: string, selection: Selection = {}) {
   const config = loadConfig(file);
   const projects = selectProjects(config, selection.projectId);
   const running = isSyncBusy(config.statePath);
-  const results = (await persistedResults(file, selection)).map((result) =>
-    result.status === 'running' && !running
-      ? {
-          ...result,
-          status: 'partial' as const,
-          message: '上次同步进程已结束，结果未确认；请重新同步核对',
-        }
-      : result,
-  );
+  const results = await persistedResults(file, selection);
   const destinations: DestinationResult[] = ['git', 'feishu'].map((value) => {
     const destination = value as 'git' | 'feishu';
-    const last = results
-      .filter((result) => result.destination === destination)
-      .sort((a, b) => b.lastAttemptAt.localeCompare(a.lastAttemptAt))[0];
-    if (last) return last;
+    const rows = results.filter((result) => result.destination === destination);
+    if (rows.length === 1) return rows[0]!;
+    if (rows.length) {
+      const status = rows.some((row) => row.status === 'running')
+        ? 'running'
+        : rows.every((row) => row.status === rows[0]!.status)
+          ? rows[0]!.status
+          : 'partial';
+      const successful = rows.filter((row) => row.status === 'success').length;
+      const failed = rows.filter((row) => row.status === 'failed').length;
+      const detail = rows.find(
+        (row) => row.status !== 'success' && row.message,
+      );
+      return {
+        destination,
+        status,
+        version: null,
+        url: null,
+        lastSuccessAt:
+          status === 'success' && rows.every((row) => row.lastSuccessAt)
+            ? rows.map((row) => row.lastSuccessAt!).sort()[0]!
+            : null,
+        message: `${rows.length} 个任务：成功 ${successful}，失败 ${failed}，其他 ${rows.length - successful - failed}${detail ? `；${detail.taskId}：${detail.message}` : ''}`,
+      };
+    }
     if (
       destination === 'feishu' &&
       projects.some((project) => project.destinations?.feishu?.enabled)

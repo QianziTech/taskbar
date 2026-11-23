@@ -633,6 +633,71 @@ test('same state file excludes concurrent CLI/Web work, independent Git unconfig
   assert.equal((await syncStatus(f.config)).running, false);
 });
 
+test('status aggregates mixed task results, honors selection and settles interrupted task details', async (t) => {
+  const f = await fixture(t);
+  f.file(
+    'docs/other/archive/old/README.md',
+    '---\ntask_id: T-2\nstate: archived\n---\n# Old',
+  );
+  const store = await Store.open(f.state, false);
+  const row = (taskId, status, second) => ({
+    projectId: 'demo',
+    taskId,
+    destination: 'feishu',
+    status,
+    lastAttemptAt: `2026-11-23T10:00:0${second}Z`,
+    lastSuccessAt: status === 'success' ? '2026-11-23T10:00:00Z' : null,
+    version: null,
+    url: 'https://example.invalid',
+    message: status,
+    parts: { fields: status, body: status, attachments: status },
+    files: [],
+  });
+  store.saveResult(row('T-1', 'failed', 0));
+  store.saveResult(row('T-2', 'success', 1));
+  store.close();
+  const mixed = await syncStatus(f.config, { projectId: 'demo' });
+  const summary = mixed.destinations.find(
+    (item) => item.destination === 'feishu',
+  );
+  assert.equal(summary.status, 'partial');
+  assert.equal(summary.lastSuccessAt, null);
+  assert.equal(summary.url, null);
+  assert.match(summary.message, /成功 1，失败 1/);
+  const archived = await syncStatus(f.config, {
+    projectId: 'demo',
+    module: 'other',
+    area: 'archive',
+    state: 'archived',
+  });
+  assert.deepEqual(
+    archived.results.map((item) => item.taskId),
+    ['T-2'],
+  );
+  assert.equal(
+    archived.destinations.find((item) => item.destination === 'feishu').status,
+    'success',
+  );
+  assert.equal(
+    (
+      await syncStatus(f.config, {
+        projectId: 'demo',
+        module: 'work',
+        area: 'archive',
+      })
+    ).results.length,
+    0,
+  );
+  const changed = await Store.open(f.state, false);
+  changed.saveResult(row('T-1', 'running', 2));
+  changed.close();
+  const detail = await new TaskApplication(f.config).detail('demo', 'T-1');
+  assert.equal(
+    detail.destinations.find((item) => item.destination === 'feishu').status,
+    'partial',
+  );
+});
+
 test('publishing reports one start and one terminal event per file in each phase', async (t) => {
   const f = await fixture(t);
   const project = loadConfig(f.config).projects[0];

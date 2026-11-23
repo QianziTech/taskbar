@@ -11,6 +11,7 @@ import {
   browse,
   clearSecret,
   completeLogin,
+  configureBoardViews,
   createBase,
   createFolder,
   importToken,
@@ -143,6 +144,11 @@ export async function apiRoute(
       return clearSecret(app.configPath);
     case 'feishuLogin':
       return startLogin(app.configPath);
+    case 'feishuBoardViews':
+      return configureBoardViews(
+        app.configPath,
+        parse(endpoints.feishuBoardViews.body, await body()).projectId,
+      );
     case 'feishuLoginComplete':
       return completeLogin(
         app.configPath,

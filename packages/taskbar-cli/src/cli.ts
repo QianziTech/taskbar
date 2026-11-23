@@ -14,6 +14,7 @@ import {
   integrationView,
   logout,
   saveIntegration,
+  configureBoardViews,
   startLogin,
 } from './application/feishu-setup.js';
 import { TaskApplication } from './application/tasks.js';
@@ -59,6 +60,7 @@ taskbar feishu create-folder --name <名称> [--folder <父目录链接>] [--con
 taskbar feishu create-base --name <名称> [--folder <所在文件夹链接>] [--config <file>] [--json]
 taskbar feishu import --project <id> --base <链接> --folder <链接> [--table <表 ID>] [--create-missing-fields] [--disable] [--config <file>]
 taskbar feishu login [--device-code <code>] [--config <file>] [--json]
+taskbar feishu views --project <id> [--config <file>] [--json]
 taskbar feishu logout [--config <file>]
 taskbar feishu configure --project <id> --settings <非密钥 JSON 文件> [--config <file>]
 taskbar feishu check --project <id> [--config <file>]
@@ -115,6 +117,13 @@ async function feishuCommand(
     case 'feishu settings':
       print(integrationView(configPath()));
       return;
+    case 'feishu views': {
+      if (!values.project) throw new Error('请使用 --project 指定项目');
+      const result = await configureBoardViews(configPath(), values.project);
+      print(result);
+      if (result.issues.length) process.exitCode = 1;
+      return;
+    }
     case 'feishu set': {
       if (
         values['app-id'] === undefined &&
@@ -218,8 +227,9 @@ async function feishuCommand(
         return;
       }
       console.log(
-        `请在浏览器打开：${start.verificationUrl}\n用户码：${start.userCode}\n完成后运行：taskbar feishu login --device-code ${start.deviceCode}`,
+        `请在浏览器打开：${start.verificationUrl}\n用户码：${start.userCode}\n正在等待授权，完成后会自动保存登录结果。`,
       );
+      print(await completeLogin(configPath(), start.deviceCode));
       return;
     }
     case 'feishu logout':
@@ -300,6 +310,8 @@ async function main(): Promise<void> {
   }
   const command = positionals.join(' ');
   if (positionals[0] === 'feishu') {
+    if (values['dry-run'])
+      throw new Error('--dry-run 仅用于 sync；飞书配置命令不会执行预览');
     await feishuCommand(command, positionals[2], values);
     return;
   }

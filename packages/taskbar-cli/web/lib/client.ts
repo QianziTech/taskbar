@@ -68,6 +68,12 @@ export const api = {
       }),
     ),
   settingsFeishu: async () => value(await client.GET('/api/settings/feishu')),
+  configureBoardViews: async (projectId: string) =>
+    value(
+      await client.POST('/api/integrations/feishu/views', {
+        body: { projectId },
+      }),
+    ),
   browseDrive: async (folder?: string) =>
     value(
       await client.GET('/api/settings/feishu/drive', {

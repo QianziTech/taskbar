@@ -1,5 +1,27 @@
 # 验证记录
 
+## 2026-11-23 第一阶段范围调整与修复
+
+本轮起点为 PR #1 / `e45a63c`；本地验证完成后，用户于 2026-11-23 授权提交并推送，未执行发布。Git 原件备份/取回及定时同步转入下一阶段；保留任务 ID 和目录，未将未实现功能标为完成。
+
+| 验证 | 结果与证据 |
+| --- | --- |
+| 构建与 OpenAPI | `npm run build` 通过，视图配置接口及生成类型已更新 |
+| 类型与 lint | `npm run typecheck`、`npm run lint` 通过 |
+| 相关文件格式 | 对本轮 `packages/taskbar-cli` 改动文件执行 Prettier check，通过；未全仓格式化无关 CRLF 文件 |
+| 自动测试 | 80 个用例均取得通过结果。最后一次全量 77/80，3 个 CLI 子进程因本机 `VirtualAlloc failed` / `ncrypto::CSPRNG` 初始化失败；关闭本轮浏览器和临时服务后按测试名重跑 3/3 通过。首次新增接口后的路径数断言已从 23 同步为 24，对应 Web 10/10 通过 |
+| 配置保存 | 新测试覆盖空白可选字段清空、错误 App ID/域名/环境变量名拒绝时原配置与 Secret 保持不变 |
+| CLI 登录 | 模拟发码后，在独立 Node CLI 进程完成授权；用户信息正确，临时授权被移除，stdout 不含测试 access token；变更 App ID 后旧会话拒绝继续 |
+| 飞书视图 | 模拟接口确认创建/复用 3 个视图、按 display_state 分栏、资料待处理按字段/正文/附件非成功或空值筛选；重跑不重复创建 |
+| 同步状态 | 混合成功/失败汇总为 partial，不借用任一任务的成功 URL/时间；module/state/area 筛选准确，中断状态在详情降级为 partial |
+| Web 实际交互 | Playwright + Edge，临时配置与模拟飞书响应：只填 App ID/Secret，租户域名留空可保存；点击「授权登录」后自动显示“用户授权完成，已保存用户令牌”和“已授权：本地测试用户”，未再点击完成确认。Chrome headless 工具启动超时，切换 Edge 后完成验证 |
+| 文档与索引 | 本轮相关 Markdown 的 155 个本地链接检查无缺失；TaskBar 查询确认 BOARD/BACKUP/SCHEDULE/ARCH/READ 的 ID、分类、active 状态与更新后的下一步，未上传任务材料 |
+
+接口依据：官方视图 create/patch Markdown 文档，以及官方 lark-cli `base +view-set-group --dry-run` 输出的 v3 group 路径和 `group_config`。新用户设备码默认申请两项视图权限；自定义 scope 配置仍由用户维护。
+
+真实平台边界：本轮未使用真实账号登录、创建 Base 或写视图/正文。实际租户的 v3 分组权限、图文/附件阅读、网页与手机效果仍须验收。按现有任务契约保留 active；未申报整包完成或归档。`docgov inspect` 可读取当前任务，但整包历史审查材料仍超过 600 KB 上限，本轮未放宽上限或生成局部通过结论。
+
+
 ## 2026-11-19 同步进度与整项目上传
 
 ### 目标

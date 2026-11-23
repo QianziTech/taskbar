@@ -7,6 +7,7 @@ import {
 } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import type { DeviceAuthorization } from './adapters/feishu/oauth.js';
 
 // Local secret store. Kept outside config.json so project configuration stays
 // shareable and never carries credentials. Never written into docs, backups or
@@ -24,6 +25,7 @@ export interface FeishuUserToken {
 export interface FeishuCredentials {
   appSecret?: string;
   user?: FeishuUserToken;
+  authorization?: DeviceAuthorization & { appId: string; configPath: string };
 }
 
 export interface CredentialFile {
@@ -87,7 +89,28 @@ function parse(raw: unknown): CredentialFile {
         ? {}
         : { appSecret: text(feishu.appSecret, 'appSecret') }),
       ...(feishu.user === undefined ? {} : { user: parseUser(feishu.user) }),
+      ...(feishu.authorization === undefined
+        ? {}
+        : {
+            authorization: parseAuthorization(feishu.authorization),
+          }),
     },
+  };
+}
+
+function parseAuthorization(
+  value: unknown,
+): NonNullable<FeishuCredentials['authorization']> {
+  const item = object(value, 'feishu.authorization');
+  return {
+    deviceCode: text(item.deviceCode, 'deviceCode'),
+    userCode: text(item.userCode, 'userCode'),
+    verificationUrl: text(item.verificationUrl, 'verificationUrl'),
+    interval: stamp(item.interval, 'interval'),
+    expiresIn: stamp(item.expiresIn, 'expiresIn'),
+    expiresAt: stamp(item.expiresAt, 'expiresAt'),
+    appId: text(item.appId, 'appId'),
+    configPath: text(item.configPath, 'configPath'),
   };
 }
 

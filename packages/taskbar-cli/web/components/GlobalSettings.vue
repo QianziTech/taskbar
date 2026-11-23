@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
 import { api } from '../lib/client';
 import PermissionDialog from './PermissionDialog.vue';
 import type { FeishuIntegration, FeishuLogin } from '../lib/types';
@@ -22,6 +22,7 @@ const login = ref<FeishuLogin>();
 const tokenInput = ref('');
 const showTokenFallback = ref(false);
 const identity = computed(() => settings.value?.credentials);
+let active = true;
 
 // 「查看所需权限」弹窗：清单来自后端 permissions.ts，申请链接在这里按当前
 // App ID 拼，没填 App ID 时只展示清单。
@@ -95,10 +96,11 @@ async function startAuth() {
   login.value = undefined;
   try {
     login.value = await api.feishuLogin();
+    await finishAuth();
   } catch (reason) {
     error.value = String(reason);
   } finally {
-    busy.value = '';
+    if (active) busy.value = '';
   }
 }
 
@@ -107,7 +109,9 @@ async function finishAuth() {
   busy.value = 'login-wait';
   error.value = '';
   try {
-    apply(await api.feishuLoginComplete(login.value.deviceCode));
+    const result = await api.feishuLoginComplete(login.value.deviceCode);
+    if (!active) return;
+    apply(result);
     login.value = undefined;
     notice.value = '用户授权完成，已保存用户令牌。';
   } catch (reason) {
@@ -145,6 +149,9 @@ async function signOut() {
 }
 
 onMounted(load);
+onUnmounted(() => {
+  active = false;
+});
 </script>
 <template>
   <div class="settings">
@@ -239,15 +246,17 @@ onMounted(load);
         user_access_token」，发布应用版本后重新授权。
       </p>
       <div class="row">
-        <button :disabled="busy === 'login'" @click="startAuth">
-          {{ busy === 'login' ? '请求中…' : '授权登录' }}
-        </button>
         <button
-          v-if="login"
-          :disabled="busy === 'login-wait'"
-          @click="finishAuth"
+          :disabled="busy === 'login' || busy === 'login-wait'"
+          @click="startAuth"
         >
-          {{ busy === 'login-wait' ? '等待授权…' : '我已完成授权' }}
+          {{
+            busy === 'login'
+              ? '请求中…'
+              : busy === 'login-wait'
+                ? '正在等待授权…'
+                : '授权登录'
+          }}
         </button>
         <button
           v-if="identity?.user"
@@ -269,7 +278,7 @@ onMounted(load);
           {{ new Date(login.expiresAt).toLocaleTimeString() }}
         </p>
         <p class="muted small">
-          在飞书里确认授权后，回到这里点"我已完成授权"。令牌不会显示在页面上。
+          在飞书里确认授权后，这里会自动更新登录结果，无需再次点击确认。令牌不会显示在页面上。
         </p>
       </div>
       <details class="fallback" @toggle="showTokenFallback = true">
