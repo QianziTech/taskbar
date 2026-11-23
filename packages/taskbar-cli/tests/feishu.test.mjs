@@ -878,6 +878,27 @@ test('image references with query strings and fragments publish the selected fil
   );
 });
 
+test('absolute in-project image paths resolve to the selected material', async (t) => {
+  const f = await fixture(t);
+  // 材料清单保存的是相对项目根目录的写法，绝对引用必须归一到同一目标才能命中。
+  const absolute = encodeURI(
+    `${f.root.replaceAll('\\', '/')}/${f.taskPath}/image.png`,
+  );
+  f.file(
+    `${f.taskPath}/README.md`,
+    `---\ntask_id: T-1\nstate: active\n---\n# Title\n\n![绝对路径](${absolute})\n`,
+  );
+  const result = await f.publish();
+  assert.equal(result.status, 'success', result.message);
+  assert.equal(result.parts.body, 'success');
+  assert.deepEqual(
+    f.remote.calls
+      .filter((call) => call.p === '/drive/v1/medias/upload_all')
+      .map((call) => call.body.get('file_name')),
+    ['image.png'],
+  );
+});
+
 test('missing SQLite mappings recover through record and document identities without creating duplicate objects', async (t) => {
   const f = await fixture(t);
   assert.equal((await f.publish()).status, 'success');

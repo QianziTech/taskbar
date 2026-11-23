@@ -1,7 +1,13 @@
 import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { localReferences } from './markdown.js';
-import { message, posix, referencePath, sourcePath, within } from './paths.js';
+import {
+  message,
+  posix,
+  projectPath,
+  referencePath,
+  sourcePath,
+} from './paths.js';
 import type { MaterialIssue, Materials, ProjectConfig, Task } from './types.js';
 
 const ignoredDirectories = new Set([
@@ -78,10 +84,10 @@ export function collectMaterials(
         const referenced = referencePath(relative, link.url);
         if (!referenced) continue;
         const absolute = path.resolve(project.root, referenced);
-        target = within(project.root, absolute)
-          ? posix(path.relative(project.root, absolute))
-          : posix(absolute);
-        if (!within(project.root, absolute)) {
+        // 项目内路径统一折成相对项目根目录的写法，绝对引用与相对引用落到同一目标。
+        const selectedPath = projectPath(project.root, absolute);
+        target = selectedPath ?? posix(absolute);
+        if (!selectedPath) {
           result.references.push({
             path: target,
             referencedBy: relative,
