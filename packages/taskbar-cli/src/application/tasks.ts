@@ -7,6 +7,7 @@ import { Store } from '../store.js';
 import { writePriorityMetadata } from '../priority.js';
 import { parseTaskMarkdown } from '../markdown.js';
 import { prioritySchema } from '../api/schemas.js';
+import { searchTasks } from '../search.js';
 import { moduleChoices, projectChoices } from '../browse.js';
 import {
   SyncService,
@@ -196,6 +197,44 @@ export class TaskApplication {
       selection,
       dryRun,
     );
+  }
+
+  /**
+   * 只读关键词检索：沿用任务身份、配置范围与退出码语义，不写库、不改源文件。
+   * 关键词只负责找包，找到后仍按 README 的目标、范围与验收读取。
+   */
+  async search(query: string, selection: Selection = {}, limit = 10) {
+    const value = query.trim();
+    if (!value) throw new ApplicationError('检索需要关键词或任务 ID');
+    if (!Number.isInteger(limit) || limit < 1)
+      throw new ApplicationError('--limit 必须为正整数');
+    const config = readConfig(this.configPath);
+    const projects = configuredProjects(config, selection.projectId);
+    const result = await queryTasks(config, projects, selection, true);
+    const matches = searchTasks(projects, result.tasks, value, limit);
+    return {
+      ok: result.errors.length === 0,
+      mode: 'search' as const,
+      query: value,
+      matchCount: matches.length,
+      results: matches.map((match) => ({
+        projectId: match.task.projectId,
+        taskId: match.task.taskId,
+        title: match.task.title,
+        module: match.task.module,
+        classification: match.task.classification,
+        area: match.task.area,
+        state: match.task.state,
+        priority: match.task.priority,
+        updatedAt: match.task.updatedAt,
+        readme: match.task.readme,
+        conflict: match.task.conflicts.length > 0,
+        exactId: match.exactId,
+        score: match.score,
+        matched: match.matched,
+      })),
+      errors: result.errors,
+    };
   }
 
   async modules(projectId: string) {

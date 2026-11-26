@@ -8,6 +8,7 @@
 - [配置与适配](references/harness-adapters.md)：显式选择实际可用模型、原生 Agent 工具、可选 Hook 安装。
 - [模板](references/task-document-templates.md)：仅生成当前阶段需要的材料。
 - [TaskBar 联动](references/taskbar-integration.md)：可选的项目/分类登记、建包索引与路径调整配套；任务文档维护不依赖 TaskBar 安装。
+- [检索入口与读取顺序](references/retrieval-routing.md)：按路径、ID、关键词选入口，按问题读文档，明确 skill 版本来源与何时才补语义检索。
 
 ## 运行链
 
