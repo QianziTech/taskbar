@@ -83,7 +83,7 @@ def test_record_review_rejects_formal_kind(docs: Path) -> None:
                '"acceptance_gaps":[],"evidence":["x"],"followup_candidates":[],'
                '"reviewer":{"harness":"h","model":"m","run_id":"r"}}')
     code, out = run(docs, "record-review", "--task", str(task), "--payload", payload)
-    assert code == 2 and "格式审查" in out
+    assert code == 2 and "低成本实现审查" in out
     # 状态未被推进（仍 implementation_reported，未 accepted）
     assert read_state(task) == "implementation_reported"
 
@@ -104,7 +104,7 @@ def test_record_review_rejects_non_object_payload(docs: Path) -> None:
     assert code == 2 and "JSON 对象" in out
 
 
-# ---------------- 格式审查证据门禁 ----------------
+# ---------------- 低成本实现审查证据门禁 ----------------
 def test_formal_review_fails_without_evidence(docs: Path) -> None:
     # 没有 verification.md 也没有 README 内证据 → formal fail → needs_work
     task = write_task(docs, "inventory", "2026-09-04-无证据任务")
@@ -149,7 +149,7 @@ def test_formal_duplicate_failure_does_not_consume_rework(docs: Path) -> None:
     run(docs, "report-complete", "--task", str(task))
     assert run_formal_review(task, "active", automatic=True)["verdict"] == "fail"
     assert _load_or_new(task / "reviews" / "formal.json").get("rework_count") == 1
-    # 材料未变时再次 report + 自动格式审查 → 幂等跳过
+    # 材料未变时再次 report + 自动低成本实现审查 → 幂等跳过
     run(docs, "report-complete", "--task", str(task))
     result = run_formal_review(task, "active", automatic=True)
     assert result["status"] == "noop" and result.get("duplicate_baseline")

@@ -3,9 +3,13 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from conftest import VERIFICATION_OK, write_task
-from core.finalize import finalize, gate_review, finalize as finalize_mod, reopen
-from core.lifecycle import BODY_TO_STATE, STATES, body_status, read_readme, set_state
+from core import provider
+from core.finalize import finalize, gate_review, reopen
+from core.formal import run_formal_review
+from core.lifecycle import BODY_TO_STATE, STATES, body_status, current_state, read_readme, set_state, write_readme
 from core.review import record_acceptance
 from core.tasks import inspect, report_complete
 
@@ -35,19 +39,39 @@ def test_doc_task_archives_with_materials_and_confirmation(docs):
     assert read_readme(archived)[0]["state"] == "archived"
 
 
-def test_doc_task_without_record_material_is_rejected(docs):
-    task = doc_task(docs, "2026-11-27-缺核对记录", with_verification=False)
-    report_complete(task, "active")
-    record_acceptance(task, "active", user_confirmation="确认通过", evidence=["口头核对"])
-    problems = gate_review(task, read_readme(task)[0])
-    assert any("材料不完整" in p for p in problems)
+@pytest.mark.parametrize("completion", ["manual", "model_with_archive_request"])
+def test_document_deliverable_can_archive_without_fixed_template(docs, monkeypatch, completion):
+    task = doc_task(docs, "2026-11-27-独立文档交付", with_verification=False)
+    meta, _ = read_readme(task)
+    write_readme(task, meta, "# 接口评估\n\n> 状态：进行中\n\n"
+                            "交付目标：独立接口评估文档，不含代码实施。\n"
+                            "评估结果：对比两套协议的接入方式与限制后，采用 A 方案。\n"
+                            "验收依据：两套协议已逐项核对，取舍理由已说明。\n")
+    user_request = None
+    if completion == "manual":
+        result = record_acceptance(task, "active", user_confirmation="独立评估文档的全部要求已核对通过",
+                                   evidence=["README 中的接口对比、结论与取舍理由"])
+        assert result["status"] == "recorded"
+    else:
+        monkeypatch.setattr(provider, "assess", lambda *args, **kwargs: ({
+            "verdict": "pass", "criteria": [{"requirement": "独立接口评估文档",
+                "verdict": "pass", "evidence": ["task:README.md"], "reason": "测试替身核对原目标中的评估结论"}],
+            "acceptance_gaps": [], "followup_candidates": []}, {"harness": "test", "model": "fixture"}))
+        report_complete(task, "active")
+        assert run_formal_review(task, "active")["verdict"] == "pass"
+        user_request = "请归档这个已经验收的独立文档任务"
+    module, archive = archive_dirs(task)
+    assert finalize(task, "active", module, archive, user_request=user_request)["status"] == "archived"
+    assert not (archive / task.name / "verification.md").exists()
+    assert not (archive / task.name / "decisions.md").exists()
 
 
-def test_doc_task_requires_user_confirmation(docs):
+def test_document_scope_alone_does_not_supply_archive_basis(docs):
     task = doc_task(docs, "2026-11-27-无确认")
     set_state(task, "active", "accepted")
     problems = gate_review(task, read_readme(task)[0])
-    assert any("record-acceptance" in p for p in problems)
+    assert any("formal.json" in p for p in problems)
+    assert any("实现 diff" in p for p in problems)
     module, archive = archive_dirs(task)
     assert finalize(task, "active", module, archive)["status"] == "blocked"
 
@@ -58,7 +82,7 @@ def test_doc_task_archive_request_needs_current_review(docs):
     module, archive = archive_dirs(task)
     result = finalize(task, "active", module, archive, user_request="请归档这个文档任务")
     assert result["status"] == "blocked"
-    assert "材料不完整" in result["message"]
+    assert "formal.json" in result["message"]
 
 
 def test_report_complete_only_declares_candidate_completion(docs, reviewer_stub):
@@ -98,7 +122,9 @@ def test_reopen_revokes_acceptance_and_blocks_archive(docs):
     assert read_readme(task)[0]["state"] == "active"
     record = json.loads((task / "reviews/acceptance.json").read_text(encoding="utf-8"))
     assert record["revoked_on"] and record["revoke_reason"] == "发现漏项"
-    assert any("撤销" in p for p in gate_review(task, read_readme(task)[0]))
+    assert any("formal.json" in p for p in gate_review(task, read_readme(task)[0]))
+    module, archive = archive_dirs(task)
+    assert finalize(task, "active", module, archive)["status"] == "blocked"
 
 
 def test_reopen_rejects_archived_and_missing_reason(docs):
@@ -116,3 +142,14 @@ def test_body_status_round_trips_for_live_states(docs):
         set_state(task, "active", state)
         _, body = read_readme(task)
         assert BODY_TO_STATE[body_status(body)] == state
+
+
+@pytest.mark.parametrize("old_status,state,new_status", [
+    ("已报告待格式审查", "implementation_reported", "已报告待实现审查"),
+    ("格式审查中", "formal_review", "实现审查中"),
+])
+def test_legacy_review_status_remains_readable(docs, old_status, state, new_status):
+    task = write_task(docs, "inventory", "2026-11-27-旧审查状态", frontmatter=None, body_status=old_status)
+    assert current_state(task, "active")[1] == state
+    set_state(task, "active", state)
+    assert body_status(read_readme(task)[1]) == new_status

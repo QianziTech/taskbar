@@ -55,16 +55,18 @@ BODY_TO_STATE = {
 }
 # 中间态写回可回读的正文词，避免全部显示“进行中”而无法区分阶段。
 BODY_TO_STATE.update({
-    "已报告待格式审查": "implementation_reported",
+    "已报告待格式审查": "implementation_reported",  # 兼容旧任务正文
     "格式审查中": "formal_review",
+    "已报告待实现审查": "implementation_reported",
+    "实现审查中": "formal_review",
     "待返工": "needs_work",
     "待高级复检": "substantive_review_pending",
     "审查受阻": "review_blocked",
 })
 STATE_TO_BODY = {v: k for k, v in BODY_TO_STATE.items()}
 STATE_TO_BODY.update({
-    "implementation_reported": "已报告待格式审查",
-    "formal_review": "格式审查中",
+    "implementation_reported": "已报告待实现审查",
+    "formal_review": "实现审查中",
     "needs_work": "待返工",
     "substantive_review_pending": "待高级复检",
     "review_blocked": "审查受阻",

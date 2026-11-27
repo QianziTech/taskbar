@@ -154,40 +154,12 @@ def _verify_refinements(task_dir: Path) -> list[str]:
     return problems
 
 
-def _doc_deliverable_problems(task_dir: Path, body: str) -> list[str]:
-    """文档型交付的材料完整性；用户确认由 acceptance 或 --user-request 提供。
-
-    A documentation package has no implementation diff to review, so the gate
-    checks that the deliverable itself is complete instead of demanding a diff
-    that can never exist.
-    """
-    problems: list[str] = []
-    for section in ("## 目标", "## 依据"):
-        if section not in body:
-            problems.append(f"文档型任务材料不完整：README 缺少 {section}")
-    if "## 当前结论" not in body and "## 归档说明" not in body:
-        problems.append("文档型任务材料不完整：README 缺少 当前结论/归档说明")
-    if not ((task_dir / "verification.md").is_file() or (task_dir / "decisions.md").is_file()):
-        problems.append("文档型任务材料不完整：需要 verification.md 或 decisions.md 记录核对结论")
-    from .formal import _check_links
-
-    link_issues: list = []
-    _check_links(task_dir, link_issues)
-    broken = sorted({issue.message for issue in link_issues})
-    if broken:
-        problems.append("文档型任务存在无效链接：" + "; ".join(broken))
-    return problems
-
-
 def _archive_basis(package: dict, formal: dict | None, user_request: str | None) -> list[str]:
     """A document review alone does not authorize closing the task package."""
     if user_request is not None:
         if isinstance(user_request, str) and user_request.strip():
             return []
         return ["用户归档要求不能为空；仅可传入用户明确要求归档该任务的原话"]
-    if not package.get("scope"):
-        # 文档型交付没有实现 diff；材料完整性与用户确认由 gate_review 的文档分支判定。
-        return []
     repositories = package.get("repositories", [])
     if repositories:
         references = {ref.partition("#L")[0] for ref in (formal or {}).get("evidence", [])}
@@ -201,7 +173,7 @@ def _archive_basis(package: dict, formal: dict | None, user_request: str | None)
                 else:
                     reviewed_change = True
         if missing:
-            return ["缺少已审查的任务实现 diff（仓库: " + ", ".join(missing) + "）；格式审查须逐项引用实际变更，保留 active"]
+            return ["缺少已审查的任务实现 diff（仓库: " + ", ".join(missing) + "）；低成本实现审查须逐项引用实际变更，保留 active"]
         if not reviewed_change:
             return ["缺少已审查的任务实现 diff；为实施仓库提供明确 base，文档或阶段验收通过不足以归档，保留 active"]
         return []
@@ -226,12 +198,11 @@ def gate_review(task_dir: Path, meta: dict, *, user_request: str | None = None) 
         return problems
 
     from .evidence import capture
-    # review_scope: [] 且未声明实现仓库 = 以文档为交付物；没有可审查的实现 diff。
-    doc_only = meta.get("review_scope") == [] and not meta.get("review_repositories")
     acceptance_path = task_dir / "reviews" / "acceptance.json"
-    if acceptance_path.exists():
+    acceptance = _load_json(acceptance_path)
+    # Revoked acceptance is history, not the completion basis for a new model review.
+    if acceptance_path.exists() and not (acceptance and acceptance.get("revoked_on")):
         from .review import validate_acceptance
-        acceptance = _load_json(acceptance_path)
         if acceptance is None:
             return ["reviews/acceptance.json 不是合法 JSON 对象"]
         problems.extend(validate_acceptance(acceptance))
@@ -241,47 +212,6 @@ def gate_review(task_dir: Path, meta: dict, *, user_request: str | None = None) 
                 problems.extend(_verify_bound(acceptance, task_dir, "substantive", package))
             except (TaskError, OSError, UnicodeError) as exc:
                 problems.append(f"无法核验现场验收任务材料: {exc}")
-        if not problems and doc_only:
-            try:
-                problems.extend(_doc_deliverable_problems(task_dir, read_readme(task_dir)[1]))
-            except (TaskError, OSError, UnicodeError) as exc:
-                problems.append(f"无法读取文档型任务材料: {exc}")
-        problems.extend(_verify_refinements(task_dir))
-        return problems
-    if doc_only:
-        try:
-            body = read_readme(task_dir)[1]
-            package = capture(task_dir)
-        except (TaskError, OSError, UnicodeError) as exc:
-            return [f"无法读取文档型任务材料: {exc}"]
-        problems.extend(_doc_deliverable_problems(task_dir, body))
-        # 已有模型记录就要自洽；格式审查不是文档型的必要条件，但存在时不能是失败或过期记录。
-        formal_ok = False
-        formal = _load_json(task_dir / "reviews" / "formal.json")
-        if formal is not None:
-            try:
-                _validate_review(formal, allow_legacy=True)
-            except _ReviewError as exc:
-                problems.append(f"格式审查记录不合法: {exc}")
-            else:
-                if formal.get("verdict") != GATE_VERDICT_OK:
-                    problems.append(f"格式审查未通过: {formal.get('verdict')}；请返工或重审后再归档")
-                else:
-                    bound = _verify_bound(formal, task_dir, "formal", package)
-                    problems.extend(bound)
-                    formal_ok = not bound
-        has_request = isinstance(user_request, str) and bool(user_request.strip())
-        if user_request is not None and not has_request:
-            problems.append("用户归档要求不能为空；仅可传入用户明确要求归档该任务的原话")
-        if not has_request:
-            problems.append(
-                "文档型任务需要用户确认：先 docgov record-acceptance --task <任务> "
-                "--user-confirmation \"<用户原话>\" --evidence \"<核对依据>\" 再 finalize；"
-                "或用 finalize --user-request 传入用户原话")
-        elif not formal_ok:
-            problems.append(
-                "文档型任务用 --user-request 归档仍需当前基线有效的格式审查（reviews/formal.json）；"
-                "没有格式审查时请用 docgov record-acceptance 记录用户确认")
         problems.extend(_verify_refinements(task_dir))
         return problems
     try:
@@ -295,11 +225,11 @@ def gate_review(task_dir: Path, meta: dict, *, user_request: str | None = None) 
         try:
             _validate_review(formal)
         except _ReviewError as exc:
-            problems.append(f"格式审查记录不合法: {exc}")
+            problems.append(f"低成本实现审查记录不合法: {exc}")
             formal = None
         else:
             if formal["verdict"] != GATE_VERDICT_OK:
-                problems.append(f"格式审查未通过: {formal['verdict']}")
+                problems.append(f"低成本实现审查未通过: {formal['verdict']}")
             else:
                 problems.extend(_verify_bound(formal, task_dir, "formal", package))
 
@@ -328,9 +258,9 @@ def gate_review(task_dir: Path, meta: dict, *, user_request: str | None = None) 
         current_meta, body = read_readme(task_dir)
         for issue in formal_checks(task_dir, current_meta, body):
             if issue.kind == "error":
-                problems.append(f"归档前形式校验未通过: {issue.message}")
+                problems.append(f"归档前预检未通过: {issue.message}")
     except (TaskError, OSError, UnicodeError) as exc:
-        problems.append(f"归档前形式校验失败: {exc}")
+        problems.append(f"归档前预检失败: {exc}")
     problems.extend(_verify_refinements(task_dir))
     return problems
 
@@ -555,9 +485,9 @@ def _verify_archive_target(target: Path, module_dir: Path) -> dict:
         for field in ("canceled_on", "cancel_reason", "superseded_on", "superseded_by")
     )
     acceptance_path = target / "reviews" / "acceptance.json"
-    if not bypass_review and acceptance_path.exists():
+    acceptance = review_records["acceptance.json"]
+    if not bypass_review and acceptance_path.exists() and not (acceptance and acceptance.get("revoked_on")):
         from .review import validate_acceptance
-        acceptance = review_records["acceptance.json"]
         problems = validate_acceptance(acceptance) if acceptance is not None else ["现场验收记录不是合法 JSON 对象"]
         if problems:
             return {"status": "recovery_required", "message": "; ".join(problems), "target": str(target)}
@@ -566,7 +496,7 @@ def _verify_archive_target(target: Path, module_dir: Path) -> dict:
         if formal is None:
             return {
                 "status": "recovery_required",
-                "message": "archive 目标缺少格式审查记录",
+                "message": "archive 目标缺少低成本实现审查记录",
                 "target": str(target),
             }
         try:
@@ -574,13 +504,13 @@ def _verify_archive_target(target: Path, module_dir: Path) -> dict:
         except _ReviewError as exc:
             return {
                 "status": "recovery_required",
-                "message": f"archive 目标格式审查记录不合法: {exc}",
+                "message": f"archive 目标低成本实现审查记录不合法: {exc}",
                 "target": str(target),
             }
         if formal.get("verdict") != GATE_VERDICT_OK:
             return {
                 "status": "recovery_required",
-                "message": f"archive 目标格式审查未通过: {formal.get('verdict')}",
+                "message": f"archive 目标低成本实现审查未通过: {formal.get('verdict')}",
                 "target": str(target),
             }
         if need_substantive(

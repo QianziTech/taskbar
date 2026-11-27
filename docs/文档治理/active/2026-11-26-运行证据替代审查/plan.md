@@ -24,8 +24,8 @@
 
 ## 现状约束（2026-11-27 复核）
 
-- 本任务属文档型（`review_scope: []`），当前状态机下模型路径无法归档：`_archive_basis` 要 diff，而 `capture` 不允许把任务目录声明为范围。本任务最终只能走 `record-acceptance` 或 `finalize --user-request`。
-- `field-runtime` 与「文档型免 diff」必须分开：前者要求有运行证据，后者交付物就是文档。合并会导致「贴一段日志就归档」。
+- `review_scope: []` 只表示本次审查文档，不能据此认定整包目标已完成；按本任务原目标及批准范围判断独立文档交付还是实施阶段。归档复用用户整体验收，或有效模型审查加明确归档要求的现有路径。
+- `field-runtime` 是待评估的证据策略；独立文档交付沿用现有验收路径，不按空 scope 自动免除原目标或归档依据。
 - `evidence/` 纳入快照会改变 `input_sha`，因此顺序固定为「先落 runtime 证据 → 再审查/验收」，否则验收记录立刻失效。
 - 状态机调整由 TB-DOCGOV-003 跟进；其中人工验收已明确保留从 `active` 直接记录的独立路径，`report-complete` 只登记候选完成，不作为人工验收前置条件。
 
@@ -146,7 +146,7 @@
 3. `record-acceptance` 在缺 `--user-confirmation` 时仍返回 error，不生成 `reviews/acceptance.json`。
 4. 文案与实现一致：SKILL §4/§5、lifecycle、review-protocol 对 runtime 的描述与 `gate_review` 行为逐条对得上。
 5. 旧路径无回归：既有 `advisory`/`substantive-*` 任务、`record-acceptance` 单条记录、v2 结果校验行为不变。
-6. 文档型任务（`review_scope: []`）不得被 `field-runtime` 收尾：缺 runtime 证据时门禁必须拒绝，避免用运行日志掩盖「交付物是文档」这一类任务。
+6. 不能由 `review_scope: []` 判定任务类型；采用 field-runtime 的任务仍须核对原目标，运行日志不能替代原验收要求的文档成果或未实现能力。
 
 ## 剩余项（实施后仍需）
 

@@ -321,8 +321,8 @@ def test_document_stage_pass_does_not_archive_unimplemented_task(docs):
     # Simulate the observed model error: a stage-only review returns pass.
     report_complete(task, "active")
     assert run_formal_review(task, "active")["verdict"] == "pass"
-    # 文档型任务不再以 diff 为归档依据，但仍必须有用户确认；仅有阶段审查 pass 不放行。
-    assert any("用户确认" in p for p in gate_review(task, read_readme(task)[0]))
+    # Empty review scope only limits inputs; a stage-only pass cannot replace implementation evidence.
+    assert any("实现 diff" in p for p in gate_review(task, read_readme(task)[0]))
     assert finalize(task, "active", task.parents[1], task.parents[1] / "archive")["status"] == "blocked"
     assert task.is_dir() and not (task.parents[1] / "archive" / task.name).exists()
     assert "> 状态：已完成" not in (task / "README.md").read_text(encoding="utf-8")
@@ -385,10 +385,61 @@ def test_user_archive_request_does_not_bypass_review(docs):
     set_state(task, "active", "accepted")
     result = finalize(task, "active", task.parents[1], task.parents[1] / "archive",
                       user_request="请归档这个文档任务")
-    # --user-request 只提供归档意图；文档型任务的用户确认必须由 record-acceptance 记录。
-    assert result["status"] == "blocked" and "record-acceptance" in result["message"]
+    # An explicit archive request still requires a valid current model review.
+    assert result["status"] == "blocked" and "formal.json" in result["message"]
     assert task.exists()
     (task / "verification.md").write_text(VERIFICATION_OK, encoding="utf-8")
     run_formal_review(task, "active", recheck=True)
     result = finalize(task, "active", task.parents[1], task.parents[1] / "archive", user_request="  ")
     assert result["status"] == "blocked" and "不能为空" in result["message"]
+
+
+def test_reopened_manual_acceptance_can_finish_with_model_review(code_task):
+    from core.finalize import finalize, gate_review, reopen
+    from core.review import record_acceptance
+
+    task, root = code_task
+    meta, body = read_readme(task)
+    meta["review_base"] = git(root, "rev-parse", "HEAD")
+    write_readme(task, meta, body)
+    assert record_acceptance(task, "active", user_confirmation="原交付已整体验收",
+                             evidence=["原交付现场验收记录"])["status"] == "recorded"
+    assert reopen(task, "active", reason="发现原范围内遗漏，补齐后改走模型审查")["status"] == "reopened"
+    revoked = (task / "reviews/acceptance.json").read_bytes()
+    (root / "src/feature.py").write_text("def value():\n    return 2\n", encoding="utf-8")
+    report_complete(task, "active")
+    assert run_formal_review(task, "active")["verdict"] == "pass"
+    assert not gate_review(task, read_readme(task)[0])
+    module, archive = task.parents[1], task.parents[1] / "archive"
+    assert finalize(task, "active", module, archive)["status"] == "archived"
+    assert (archive / task.name / "reviews/acceptance.json").read_bytes() == revoked
+    # Both retry entry points must use the new model evidence, not the revoked manual record.
+    assert finalize(task, "active", module, archive)["status"] == "already_archived"
+    assert finalize(archive / task.name, "archive", module, archive)["status"] == "already_archived"
+
+
+@pytest.mark.parametrize("review_state,expected_problem", [
+    ("missing", "formal.json"), ("fail", "未通过"), ("stale", "基线"), ("no_diff", "实现 diff"),
+])
+def test_revoked_acceptance_does_not_replace_model_evidence(code_task, review_state, expected_problem):
+    from core.finalize import finalize, gate_review, reopen
+    from core.review import record_acceptance
+
+    task, root = code_task
+    meta, body = read_readme(task)
+    meta["review_base"] = git(root, "rev-parse", "HEAD")
+    write_readme(task, meta, body)
+    record_acceptance(task, "active", user_confirmation="原交付已整体验收", evidence=["原现场记录"])
+    reopen(task, "active", reason="补齐遗漏")
+    if review_state != "no_diff":
+        (root / "src/feature.py").write_text("def value():\n    return 2\n", encoding="utf-8")
+    if review_state == "fail":
+        (task / "verification.md").unlink()  # The provider fixture returns fail without this evidence.
+    if review_state != "missing":
+        report_complete(task, "active")
+        result = run_formal_review(task, "active")
+        assert result["verdict"] == ("fail" if review_state == "fail" else "pass")
+    if review_state == "stale":
+        (root / "src/feature.py").write_text("def value():\n    return 3\n", encoding="utf-8")
+    assert any(expected_problem in p for p in gate_review(task, read_readme(task)[0]))
+    assert finalize(task, "active", task.parents[1], task.parents[1] / "archive")["status"] == "blocked"
