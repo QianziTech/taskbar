@@ -23,12 +23,12 @@ def archive_dirs(task):
 
 def test_doc_task_archives_with_materials_and_confirmation(docs):
     task = doc_task(docs, "2026-11-27-文档交付")
-    report_complete(task, "active")
     recorded = record_acceptance(task, "active", user_confirmation="文档核对完毕，可以归档",
                                  evidence=["逐节核对 research/plan；结论一致"])
     assert recorded["status"] == "recorded"
     module, archive = archive_dirs(task)
     assert gate_review(task, read_readme(task)[0]) == []
+    assert inspect(task, "active", docs)["next_action"].startswith("docgov finalize --task ")
     result = finalize(task, "active", module, archive)
     assert result["status"] == "archived", result
     archived = archive / task.name
@@ -61,12 +61,13 @@ def test_doc_task_archive_request_needs_current_review(docs):
     assert "材料不完整" in result["message"]
 
 
-def test_acceptance_rejects_active_task(docs):
-    task = doc_task(docs, "2026-11-27-未报告")
-    blocked = record_acceptance(task, "active", user_confirmation="通过", evidence=["现场核对"])
-    assert blocked["status"] == "blocked" and "report-complete" in blocked["message"]
-    report_complete(task, "active")
-    assert record_acceptance(task, "active", user_confirmation="通过", evidence=["现场核对"])["status"] == "recorded"
+def test_report_complete_only_declares_candidate_completion(docs, reviewer_stub):
+    task = doc_task(docs, "2026-11-27-候选完成", with_verification=False)
+    assert report_complete(task, "active")["status"] == "reported"
+    assert read_readme(task)[0]["state"] == "implementation_reported"
+    assert not reviewer_stub
+    assert not (task / "reviews").exists()
+    assert report_complete(task, "active")["status"] == "noop"
 
 
 def test_inspect_skips_gate_outside_archive_states(docs):

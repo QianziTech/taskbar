@@ -1,6 +1,6 @@
 # 实施计划：任务包状态机收敛
 
-> 状态：待实施（P0 可先落，P1 同批）
+> 状态：主体已实施；P0-3 已按本轮结论调整，P1-3 可选命令说明待实施
 > 编制日期：2026-11-27
 > 依据：[README](README.md)、[复核结论](research.md)
 
@@ -39,11 +39,12 @@ scope 为空（review_scope: []）
 - `tasks.inspect`：新增 `gate_applicable`（state ∈ ARCHIVEABLE）与 `next_action`（可直接复制的命令）；`gate_ready` 在非终态返回 `null`，不再恒 false。
 - `docgov inspect` 文本输出同步这两项；无归档阶段时不打印门禁问题清单。
 - 补 `formal_review` 到 `inspect` 状态白名单（`tasks.py:46-49`）。
+- `active` 提示先完成原任务实施与验证；`accepted` 的下一步根据已有归档依据判断，依据有效时直接提示 `finalize`。
 
-### P0-3 人工验收入口收紧
+### P0-3 保持人工验收独立入口（本轮调整）
 
-- `review.record_acceptance` 拒绝从 `active` 写入，提示「先 report-complete」。
-- 允许来源：`implementation_reported`、`needs_work`、`formal_review`、`review_blocked`、`substantive_review_pending`、`accepted`。
+- `report-complete` 只登记候选完成；撤回人工验收必须先报告完成的要求。
+- `review.record_acceptance` 允许从 `active`、`implementation_reported`、`needs_work`、`formal_review`、`review_blocked`、`substantive_review_pending`、`accepted` 记录用户整体验收，仍拒绝取消、替代和归档终态。
 - 归档路径仍要求 acceptance 完整（用户原话 + 证据 + 逐条 criteria），不因来源变化放宽。
 
 ### P1-1 文档与实现对齐
@@ -67,7 +68,7 @@ scope 为空（review_scope: []）
 ### P1-3 使用成本收敛
 
 - SKILL §3、§6 明确 `prepare-review`、`bind`、`classify-followup` 是**可选工具**，不是每次收尾的必经步骤。
-- 文档型任务的推荐链写清楚：`report-complete →（可选 formal-review）→ record-acceptance → finalize`。
+- 人工整体验收路径为 `record-acceptance → finalize`；模型审查路径从 `report-complete → formal-review` 开始，归档另按对应依据判断。
 
 ### 测试
 
@@ -77,7 +78,7 @@ scope 为空（review_scope: []）
 2. 文档型缺 `verification.md`/`decisions.md` → 拒绝。
 3. 文档型无 acceptance、无 `--user-request` → 拒绝并给出 `record-acceptance` 提示。
 4. 文档型带 `--user-request` 但材料不全 → 仍拒绝（不能只凭口供）。
-5. `record-acceptance` 从 `active` → blocked；从 `review_blocked` → recorded。
+5. `record-acceptance` 从 `active`、`review_blocked` 均可 recorded；缺用户确认或依据时拒绝，取消/替代/归档终态仍拒绝。
 6. `inspect` 对 active 返回 `gate_applicable=false`、`gate_ready=null`、`next_action` 非空。
 7. `cancel` 缺 `--reason` → 报错。
 8. `reopen` accepted → active，`reopened_on`/`reopen_reason` 落盘；不适用于 `archived`。

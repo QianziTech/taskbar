@@ -27,7 +27,7 @@
 - 本任务属文档型（`review_scope: []`），当前状态机下模型路径无法归档：`_archive_basis` 要 diff，而 `capture` 不允许把任务目录声明为范围。本任务最终只能走 `record-acceptance` 或 `finalize --user-request`。
 - `field-runtime` 与「文档型免 diff」必须分开：前者要求有运行证据，后者交付物就是文档。合并会导致「贴一段日志就归档」。
 - `evidence/` 纳入快照会改变 `input_sha`，因此顺序固定为「先落 runtime 证据 → 再审查/验收」，否则验收记录立刻失效。
-- 阻断级状态机缺陷（文档型不可归档、`gate_ready` 噪声、`record-acceptance` 可从 `active` 直进 `accepted`）不在本计划内，需单独批准后再改。
+- 状态机调整由 TB-DOCGOV-003 跟进；其中人工验收已明确保留从 `active` 直接记录的独立路径，`report-complete` 只登记候选完成，不作为人工验收前置条件。
 
 ## 需求追踪矩阵
 

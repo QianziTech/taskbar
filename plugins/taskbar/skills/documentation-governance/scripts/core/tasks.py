@@ -41,13 +41,15 @@ def task_summary(task_dir: Path, area: str, docs_root: Path) -> dict:
     }
 
 
-def _next_action(task_dir: Path, meta: dict, state: str) -> str:
+def _next_action(task_dir: Path, state: str, gate_ready: bool | None) -> str:
     """One concrete command for the current state; avoids re-reading gate noise."""
     task = str(task_dir)
     if state == "active":
-        return f"docgov report-complete --task {task}"
+        return (f"继续原任务实施与验证；整体完成后可运行 docgov report-complete --task {task} 登记候选完成，"
+                f"或在用户明确整体验收通过后直接运行 docgov record-acceptance --task {task}")
     if state == "needs_work":
-        return f"返工后 docgov report-complete --task {task}"
+        return (f"修复原验收缺口并验证后运行 docgov report-complete --task {task}；"
+                f"已有用户整体验收确认时可直接运行 docgov record-acceptance --task {task}")
     if state == "implementation_reported":
         return f"docgov formal-review --task {task}"
     if state == "formal_review":
@@ -57,9 +59,9 @@ def _next_action(task_dir: Path, meta: dict, state: str) -> str:
     if state == "review_blocked":
         return f"核对缺口后返工；或用户现场确认后 docgov record-acceptance --task {task}"
     if state == "accepted":
-        if meta.get("review_scope") == []:
-            return (f"文档型任务：docgov record-acceptance --task {task} "
-                    f"--user-confirmation \"...\" --evidence \"...\"，再 docgov finalize --task {task}")
+        if not gate_ready:
+            return (f"先核对 gate_problems；已有用户整体验收确认时可运行 docgov record-acceptance --task {task} "
+                    f"--user-confirmation \"<用户原话>\" --evidence \"<验收依据>\"，再运行 docgov finalize --task {task}")
         return f"docgov finalize --task {task}"
     if state in ("canceled", "superseded"):
         return f"docgov finalize --task {task}"
@@ -103,7 +105,7 @@ def inspect(task_dir: Path, area: str, docs_root: Path) -> dict:
         "gate_applicable": applicable,
         "gate_ready": (not gates) if applicable else None,
         "gate_problems": gates,
-        "next_action": _next_action(task_dir, meta, status),
+        "next_action": _next_action(task_dir, status, (not gates) if applicable else None),
         "reviews": reviews,
         "body_status": body,
     }
@@ -117,7 +119,7 @@ def report_complete(task_dir: Path, area: str) -> dict:
     if state not in REPORT_FROM:
         return {"status": "blocked", "message": f"report-complete 仅在状态 {REPORT_FROM} 可运行；当前 {state}"}
     set_state(task_dir, area, "implementation_reported")
-    return {"status": "reported", "message": "已标记候选完成（implementation_reported）；下一步 docgov formal-review"}
+    return {"status": "reported", "message": "已登记候选完成（implementation_reported）；模型审查运行 docgov formal-review，已有用户整体验收确认时可运行 docgov record-acceptance"}
 
 
 def adopt(task_dir: Path, area: str, *, state: str | None = None) -> dict:

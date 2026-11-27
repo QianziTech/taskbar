@@ -51,6 +51,7 @@ accepted → 整包归档依据成立 → finalize → archived
 ```
 
 `formal_review` 表示已发出原生 reviewer 请求、等待回填；回填后由结果推进到 accepted/needs_work/review_blocked。
+`report-complete` 只登记执行者的候选完成声明并更新 README 状态；实际实现与验收依据由后续审查核对。人工整体验收使用独立 `record-acceptance` 路径，可从 active 直接记录，无需补跑 `report-complete`。单独调用 `report-complete` 在状态写入后结束；已配置的 Stop Hook 才负责串联后续审查与归档判定。
 同基线重复失败不重新调用模型、不扣自动返工次数；新材料失败最多累计 3 次。人工 `--recheck` 可明确重审。
 
 ## 归档门禁

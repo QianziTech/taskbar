@@ -12,9 +12,6 @@ from .lifecycle import RECORD_REVIEW_FROM, current_state, effective_task_id, set
 from .paths import TaskError
 
 VERDICTS = ("pass", "fail", "needs_human", "error")
-# 现场验收只能接在“实施已报告”之后，避免从 active 直接把没做过的包标成已完成。
-ACCEPTANCE_FROM = ("implementation_reported", "formal_review", "needs_work",
-                   "review_blocked", "substantive_review_pending", "accepted")
 
 
 def same_baseline(reviewed: object, current: dict) -> bool:
@@ -166,9 +163,6 @@ def record_acceptance(task_dir: Path, area: str, *, user_confirmation: str, evid
     _meta, state, _body = current_state(task_dir, area)
     if area != "active" or state in ("canceled", "superseded", "archived"):
         return {"status": "blocked", "message": f"现场验收不允许在当前状态 {state} 写入"}
-    if state not in ACCEPTANCE_FROM:
-        return {"status": "blocked",
-                "message": f"现场验收需要任务先报告实施完成；当前 {state}。请先运行 docgov report-complete"}
     if not isinstance(user_confirmation, str) or not user_confirmation.strip() or not evidence or any(
             not isinstance(x, str) or not x.strip() for x in evidence):
         return {"status": "error", "message": "必须提供用户整体验收通过的原话和非空现场验收依据"}

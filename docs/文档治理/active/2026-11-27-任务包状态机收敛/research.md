@@ -24,8 +24,8 @@
    两者差的是一份 diff 或一次确认，状态机不表达；任务于是停在 `accepted` 或干脆不进入流程。
 3. **`gate_ready` 对非终态恒为 false**
    `tasks.inspect` 对 active 任务也跑完整归档门禁，必然报「缺 `reviews/formal.json`」「缺已审查 diff」，把「还没到归档阶段」显示成「门禁不过」。
-4. **`record-acceptance` 可从 `active` 直接进 `accepted`**
-   `review.record_acceptance` 只排除 `canceled/superseded/archived`，不要求任何实现报告；`finalize` 该路径也不校验 diff。用户一句「通过」即可把没做过的包标成已完成。
+4. **人工验收前置报告要求已撤回（2026-11-27 复核）**
+   初版把 `record-acceptance` 可从 `active` 直接进入 `accepted` 视为缺陷，但 `report-complete` 仅检查路径与状态、写回 README，不核验实现、diff 或验收证据；补跑它无法证明任务已经完成。人工整体验收沿用独立入口，仍须用户明确确认原任务整体验收通过并提供依据，不把阶段完成或 Agent 自称完成作为验收。
 
 ## 一致性缺陷（P1）
 

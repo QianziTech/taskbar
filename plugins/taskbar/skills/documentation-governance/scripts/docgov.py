@@ -308,7 +308,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("inspect", help="读取任务状态并检查必要材料")
     add_task(p, "inspect")
-    p = sub.add_parser("report-complete", help="执行器报告候选完成")
+    p = sub.add_parser("report-complete", help="执行器报告候选完成，仅登记状态")
     add_task(p, "report-complete")
     p = sub.add_parser("formal-review", help="运行格式审查并推进状态")
     add_task(p, "formal-review")
