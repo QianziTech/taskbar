@@ -47,6 +47,7 @@ const help = `TaskBar 0.6.0 — 本地任务看板
 taskbar init [路径] [--project <id>] [--docs-root <目录>] [--config <file>] [--json]
 taskbar modules set <模块目录> [--name <分类名称>] [--description <说明>] [--project <id>] [--config <file>] [--json]
 taskbar list [--all | --project <id>] [--modules | --module <目录> | --unclassified] [--task <id>] [--config <file>] [--json]
+taskbar search <关键词或 ID> [--project <id>] [--state <状态>] [--area active|archive] [--limit <条数>] [--config <file>] [--json]
 taskbar tasks list [--project <id>] [--task <id>] [--config <file>] [--json]
 taskbar web [--config <file>] [--port <0..65535>] [--open] [--no-static]
 taskbar tui [--project <id>] [--module <目录>] [--state <状态>] [--task <id>] [--config <file>]
@@ -73,6 +74,8 @@ list 在项目内默认按分类列出所属项目任务；项目外先选项目
 --modules 查看分类入口；--module 按原目录筛选；--unclassified 查看未分类任务。
 --json 或非交互终端不等待选择；--all 与 tasks list 显式汇总全部任务。
 list 读取任务与 tasks list 保存本机身份映射；dry-run 不写数据库、源文件或外部目的地。
+search 只读检索任务包：精确 ID 优先，其次标题、模块和目标段；关键词只用于找包。
+search 可跨已登记项目；--state 用机器状态，unknown 表示待确认。
 退出码：0 成功读取/预览；1 包冲突、解析或材料缺口；2 参数/配置错误或尚未实现的命令。
 飞书凭据保存在本机凭据文件，项目只保存目的地；保存配置和预览不上传。
 feishu set 的 Secret 用 --secret-stdin 从标准输入读取，避免留在 shell 历史里。
@@ -289,6 +292,7 @@ async function main(): Promise<void> {
       'create-missing-fields': { type: 'boolean', default: false },
       disable: { type: 'boolean', default: false },
       area: { type: 'string' },
+      limit: { type: 'string' },
       port: { type: 'string' },
       open: { type: 'boolean', default: false },
       'no-static': { type: 'boolean', default: false },
@@ -355,7 +359,7 @@ async function main(): Promise<void> {
   if (
     values.destination ||
     values.settings ||
-    values.area ||
+    (values.area && positionals[0] !== 'search') ||
     values.base ||
     values.folder ||
     values.table ||
@@ -368,7 +372,7 @@ async function main(): Promise<void> {
     values.disable
   )
     throw new Error(
-      '--destination、--settings、--area、--base、--folder、--table、--identity、--tenant、--device-code、--secret-stdin、--create-missing-fields 和 --disable 只用于相应同步/飞书命令',
+      '--destination、--settings、--area（检索时除外）、--base、--folder、--table、--identity、--tenant、--device-code、--secret-stdin、--create-missing-fields 和 --disable 只用于相应同步/飞书命令',
     );
   if (command === 'web') {
     if (
@@ -441,6 +445,70 @@ async function main(): Promise<void> {
       ...(values.state === undefined ? {} : { state: values.state }),
       ...(values.task === undefined ? {} : { taskId: values.task }),
     });
+    return;
+  }
+  if (values.limit !== undefined && positionals[0] !== 'search')
+    throw new Error('--limit 仅用于 search');
+  if (positionals[0] === 'search') {
+    if (
+      values.all ||
+      values.modules ||
+      values.module !== undefined ||
+      values.unclassified ||
+      values.task !== undefined ||
+      values['dry-run'] ||
+      values['docs-root'] !== undefined ||
+      values.name !== undefined ||
+      values.description !== undefined ||
+      values.destination !== undefined ||
+      values.settings !== undefined
+    )
+      throw new Error(
+        'search 仅支持关键词、--project、--state、--area、--limit、--config 和 --json',
+      );
+    const query = positionals.slice(1).join(' ').trim();
+    if (!query)
+      throw new Error(
+        '用法：taskbar search <关键词或 ID> [--project <id>] [--state <状态>] [--area active|archive] [--limit <条数>] [--config <file>] [--json]',
+      );
+    const limit = values.limit === undefined ? 10 : Number(values.limit);
+    if (!Number.isInteger(limit) || limit < 1)
+      throw new Error('--limit 必须为正整数');
+    const result = await new TaskApplication(
+      loadConfig(values.config).path,
+    ).search(
+      query,
+      {
+        ...(values.project === undefined ? {} : { projectId: values.project }),
+        ...(values.state === undefined ? {} : { state: values.state }),
+        ...(values.area === undefined
+          ? {}
+          : { area: values.area as 'active' | 'archive' }),
+      },
+      limit,
+    );
+    if (values.json) console.log(JSON.stringify(result, null, 2));
+    else {
+      console.log(`检索「${result.query}」：${result.matchCount} 个任务`);
+      if (!result.matchCount)
+        console.log(
+          '未命中；可改用任务 ID、更短的关键词，或用 --project 收窄/放宽范围。',
+        );
+      for (const [index, item] of result.results.entries()) {
+        console.log(
+          `\n  ${index + 1}. ${item.taskId}  ${item.state ?? '待确认'}  ${item.title}`,
+        );
+        console.log(
+          `     ${item.projectId} / ${item.classification ?? '未分类'} [${item.module}]  ${item.area}${item.priority ? `  ${item.priority}` : ''}${item.exactId ? '  精确 ID 命中' : ''}${item.conflict ? '  身份冲突' : ''}`,
+        );
+        console.log(`     ${item.readme}`);
+        if (!item.exactId && item.matched.length)
+          console.log(`     命中：${item.matched.join('、')}`);
+      }
+      for (const error of result.errors)
+        console.error(`${error.projectId}/${error.path}: ${error.message}`);
+    }
+    process.exitCode = result.ok ? 0 : 1;
     return;
   }
   if (

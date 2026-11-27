@@ -795,3 +795,79 @@ test('registration validates errors and preserves selection while reporting brok
   assert.equal(f.run(['init'], f.root).code, 2);
   assert.deepEqual(readFileSync(f.config), invalid);
 });
+
+test('search ranks exact IDs first, prefers target sections and stays read-only', (t) => {
+  const f = fixture(t);
+  f.task(
+    'tray-spin',
+    '---\ntask_id: tray-spin\nstate: active\n---\n# 托盘页面刷新\n\n## 目标\n\n点完继续后屏幕一直转圈，扫完又扫也不返回。\n\n## 范围\n\n只调整前端提示。\n',
+  );
+  f.task(
+    'led-board',
+    '---\ntask_id: led-board\nstate: active\n---\n# LED 显示屏接入\n\n## 目标\n\n扫码信息显示在屏幕上。\n\n## 背景\n\n现场屏幕一直转圈，扫完又扫没有新内容。\n',
+  );
+  f.task(
+    'unrelated',
+    '---\ntask_id: unrelated\nstate: archive\n---\n# 无关任务\n\n## 目标\n\n库存盘点。\n',
+    'archive',
+  );
+  const phrase = f.run(['search', '扫完又扫 屏幕一直转圈']);
+  assert.equal(phrase.code, 0);
+  assert.equal(phrase.data.mode, 'search');
+  assert.ok(phrase.data.matchCount >= 2);
+  assert.equal(
+    phrase.data.results.some((item) => item.taskId === 'unrelated'),
+    false,
+  );
+  assert.equal(phrase.data.results[0].taskId, 'tray-spin');
+
+  const exact = f.run(['search', 'unrelated']);
+  assert.equal(exact.code, 0);
+  assert.equal(exact.data.results[0].taskId, 'unrelated');
+  assert.equal(exact.data.results[0].exactId, true);
+
+  const limited = f.run(['search', '扫完又扫', '--limit', '1']);
+  assert.equal(limited.data.results.length, 1);
+  const archived = f.run(['search', '扫完又扫', '--area', 'archive']);
+  assert.deepEqual(archived.data.results, []);
+
+  // 检索只读：未建的索引库不会因一次检索被创建。
+  assert.equal(existsSync(f.state), false);
+  assert.deepEqual(readFileSync(f.config, 'utf8'), JSON.stringify(f.settings));
+  assert.equal(f.run(['search']).code, 2);
+  assert.equal(f.run(['search', '托盘', '--limit', '0']).code, 2);
+  assert.equal(f.run(['search', '托盘', '--all']).code, 2);
+  assert.equal(f.run(['list', '--limit', '3']).code, 2);
+});
+
+test('exact task IDs without keyword tokens still resolve directly', (t) => {
+  const f = fixture(t);
+  f.task(
+    'single-letter',
+    '---\ntask_id: A\nstate: active\n---\n# 短 ID 任务\n',
+  );
+  f.task(
+    'cyrillic',
+    '---\ntask_id: ЗАДАЧА\nstate: active\n---\n# 西里尔字母 ID 任务\n',
+  );
+  // 单个字母与纯西里尔字母都取不出关键词，仍应按 task_id 直达。
+  for (const query of ['A', 'a']) {
+    const result = f.run(['search', query]);
+    assert.equal(result.code, 0);
+    assert.equal(result.data.matchCount, 1, query);
+    assert.equal(result.data.results[0].taskId, 'A');
+    assert.equal(result.data.results[0].exactId, true);
+  }
+  for (const query of ['ЗАДАЧА', 'задача']) {
+    const result = f.run(['search', query]);
+    assert.equal(result.code, 0);
+    assert.equal(result.data.matchCount, 1, query);
+    assert.equal(result.data.results[0].taskId, 'ЗАДАЧА');
+    assert.equal(result.data.results[0].exactId, true);
+  }
+  // 无关键词且不构成精确 ID 的查询仍不返回任何任务。
+  const unmatched = f.run(['search', 'Б']);
+  assert.equal(unmatched.code, 0);
+  assert.equal(unmatched.data.matchCount, 0);
+  assert.deepEqual(unmatched.data.results, []);
+});

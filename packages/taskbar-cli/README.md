@@ -73,6 +73,18 @@ taskbar list --all
 
 `--modules`、`--module`、`--unclassified` 互斥且仅用于 `list`，不能与 `--all` 同用；`--modules` 不与 `--task` 同用。在项目外直接按任务/模块筛选时须指定项目。原有 `taskbar tasks list` 和 `sync --dry-run` 保持全部已配置项目范围。原先依赖项目外 `list` 汇总任务的脚本请改为 `list --all` 或 `tasks list`；显式 `--project ... --json` 的任务结果格式不变。
 
+## 只读检索
+
+按线索找包时用 `search`，不必从工作区根递归搜索。它默认覆盖所有已登记项目，读取 README 的标题、模块与目标段排序，不建索引、不写状态库、不改源文件。
+
+```powershell
+taskbar search TB-RETRIEVAL-001          # 精确 ID 优先，命中的 ID 排在最前
+taskbar search 扫完又扫 屏幕一直转圈      # 中文按二元词匹配，标题/目标段权重高于正文
+taskbar search 飞书 看板 --project taskbar --limit 5 --json
+```
+
+排序依次为精确 ID、加权得分、更新时间。输出含 `projectId`、`taskId`、标题、模块、分类、`state`、`area`、优先级、README 路径、命中的查询词和身份冲突标记；多候选时据此选择，再按 README 的目标、范围与验收读取。`--state`、`--area` 可收窄范围（`unknown` 表示待确认状态），`--limit` 默认 10。未命中返回 `matchCount: 0` 与退出码 0；解析错误仍按项目报告并以退出码 1 结束。关键词只用于找包，不替代正文读取。
+
 ## Agent 维护分类
 
 模块是项目定义的分类，可以按客户定制、共性功能、业务领域、前端/后端等组织。以 Warehousing 为例，客户定制项目各设模块，`基础版` 处理共性问题。Agent 读取项目约定和 `docs/README.md` 后决定分类、维护任务目录，再调用：
