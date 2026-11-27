@@ -839,3 +839,35 @@ test('search ranks exact IDs first, prefers target sections and stays read-only'
   assert.equal(f.run(['search', '托盘', '--all']).code, 2);
   assert.equal(f.run(['list', '--limit', '3']).code, 2);
 });
+
+test('exact task IDs without keyword tokens still resolve directly', (t) => {
+  const f = fixture(t);
+  f.task(
+    'single-letter',
+    '---\ntask_id: A\nstate: active\n---\n# 短 ID 任务\n',
+  );
+  f.task(
+    'cyrillic',
+    '---\ntask_id: ЗАДАЧА\nstate: active\n---\n# 西里尔字母 ID 任务\n',
+  );
+  // 单个字母与纯西里尔字母都取不出关键词，仍应按 task_id 直达。
+  for (const query of ['A', 'a']) {
+    const result = f.run(['search', query]);
+    assert.equal(result.code, 0);
+    assert.equal(result.data.matchCount, 1, query);
+    assert.equal(result.data.results[0].taskId, 'A');
+    assert.equal(result.data.results[0].exactId, true);
+  }
+  for (const query of ['ЗАДАЧА', 'задача']) {
+    const result = f.run(['search', query]);
+    assert.equal(result.code, 0);
+    assert.equal(result.data.matchCount, 1, query);
+    assert.equal(result.data.results[0].taskId, 'ЗАДАЧА');
+    assert.equal(result.data.results[0].exactId, true);
+  }
+  // 无关键词且不构成精确 ID 的查询仍不返回任何任务。
+  const unmatched = f.run(['search', 'Б']);
+  assert.equal(unmatched.code, 0);
+  assert.equal(unmatched.data.matchCount, 0);
+  assert.deepEqual(unmatched.data.results, []);
+});
