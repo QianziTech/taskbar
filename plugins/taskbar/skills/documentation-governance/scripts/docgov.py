@@ -63,7 +63,7 @@ def cmd_inspect(args):
     if not args.json:
         lines = [
             f"task: {data['task']}",
-            f"state: {data['state']}",
+            f"state: {data['state']}" + (f" (since {data['state_since']})" if data.get("state_since") else ""),
             f"complexity: {data['complexity']}",
             f"review_policy: {data['review_policy']}",
         ]
@@ -71,9 +71,14 @@ def cmd_inspect(args):
             lines.append(f"predecessors: {', '.join(data['predecessors'])}")
         if data.get("backlinks"):
             lines.append(f"backlinks: {', '.join(data['backlinks'])}")
-        lines.append(f"gate_ready: {data['gate_ready']}")
-        for problem in data.get("gate_problems", []):
-            lines.append(f"  - gate: {problem}")
+        lines.append(f"gate_applicable: {data['gate_applicable']}")
+        ready = data["gate_ready"]
+        lines.append(f"gate_ready: {'-' if ready is None else ready}")
+        if data.get("next_action"):
+            lines.append(f"next_action: {data['next_action']}")
+        if data["gate_applicable"]:
+            for problem in data.get("gate_problems", []):
+                lines.append(f"  - gate: {problem}")
         for kind, review in data.get("reviews", {}).items():
             verdict = review.get("verdict") if isinstance(review, dict) else "?"
             lines.append(f"reviews/{kind}: {verdict}")
@@ -183,6 +188,13 @@ def _default_date() -> str:
     from datetime import date
 
     return date.today().isoformat()
+
+
+def cmd_reopen(args):
+    t = _parse_task(args)
+    data = finalize_mod.reopen(t["task_dir"], t["area"], to=args.to, reason=args.reason)
+    _emit(data, args.json)
+    return 0 if data["status"] == "reopened" else 2
 
 
 def cmd_cancel(args):
@@ -298,7 +310,7 @@ def build_parser() -> argparse.ArgumentParser:
     add_task(p, "inspect")
     p = sub.add_parser("report-complete", help="执行器报告候选完成")
     add_task(p, "report-complete")
-    p = sub.add_parser("formal-review", help="运行形式审查并推进状态")
+    p = sub.add_parser("formal-review", help="运行格式审查并推进状态")
     add_task(p, "formal-review")
     p.add_argument("--harness", choices=("codex", "claude-code"), help="当前 Harness，选择其工作区 reviewer 配置")
     p.add_argument("--recheck", action="store_true", help="显式重审已 accepted/review_blocked 任务的新基线")
@@ -323,7 +335,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--gap", action="append", default=[], help="fail/needs_human 的具体缺口")
     p.add_argument("--model", default=None, help="兼容旧参数；人工记录始终标记 manual，不伪装模型调用")
     p.add_argument("--run-id", default=None)
-    p = sub.add_parser("record-acceptance", help="记录用户明确确认的现场整体验收，无需先通过模型一审")
+    p = sub.add_parser("record-acceptance", help="记录用户明确确认的现场整体验收，无需先通过格式审查")
     add_task(p, "record-acceptance")
     p.add_argument("--user-confirmation", required=True, help="用户明确确认原任务整体验收通过的原话；不得由 Agent 自行推导")
     p.add_argument("--evidence", action="append", required=True, help="现场验收版本/环境、通过的验收项或记录位置，可重复")
@@ -336,13 +348,17 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--today", default=None, help="YYYY-MM-DD（测试用，默认今天）")
     p.add_argument("--complexity", choices=("simple", "complex"), default=None)
     p.add_argument("--review-policy", choices=("advisory", "formal-only", "substantive-on-complex", "substantive-always"), default=None)
+    p = sub.add_parser("reopen", help="把已审查/受阻任务退回实施态，并撤销旧现场验收")
+    add_task(p, "reopen")
+    p.add_argument("--to", choices=("active", "needs_work"), default="active", help="退回的目标状态")
+    p.add_argument("--reason", required=True, help="退回原因；不得空缺")
     p = sub.add_parser("cancel", help="标记任务已取消（终态，待归档）")
     add_task(p, "cancel")
-    p.add_argument("--reason", default=None)
+    p.add_argument("--reason", required=True, help="取消原因；终态说明不能空缺")
     p = sub.add_parser("supersede", help="标记任务已由后继任务替代")
     add_task(p, "supersede")
     p.add_argument("--predecessor", default=None, help="后继任务相对 docs 根路径")
-    p.add_argument("--reason", default=None)
+    p.add_argument("--reason", required=True, help="替代原因；终态说明不能空缺")
     p = sub.add_parser("finalize", help="通过归档门禁后整目录原子移入 archive/")
     add_task(p, "finalize")
     p.add_argument("--user-request", help="用户明确要求归档该任务的原话；不得由文档完成或审查通过推导")

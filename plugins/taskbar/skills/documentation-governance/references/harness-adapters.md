@@ -19,7 +19,7 @@
 }
 ```
 
-Claude Code 在 `.claude/reviewers.json` 使用相同结构，把 `provider` 改为 `claude-code`。`provider` 可省略，默认当前 Harness；显式填写时必须与所在目录一致。两个深度可分别配置，只用一审时可省略 substantive。
+Claude Code 在 `.claude/reviewers.json` 使用相同结构，把 `provider` 改为 `claude-code`。`provider` 可省略，默认当前 Harness；显式填写时必须与所在目录一致。两个深度可分别配置，只用格式审查时可省略 substantive。
 不填 `model` 时继承当前端会话模型；本地配置文件一旦存在，不再从旧配置补字段。配置无效时直接报错。
 
 手工 `formal-review` / `substantive-review` 必须传 `--harness codex` 或 `--harness claude-code`；Hook 自动传入安装时指定的 Harness。例如：
@@ -52,13 +52,13 @@ docgov substantive-review --harness claude-code --task <任务> --approved
 Codex 使用 `request_user_input_async` 弹出问题对象：标题说明“原模型不可用，请选择本次审查的新模型”，选项使用实际可用型号并附简短取舍。默认推荐与当前审查深度相符的选项。工具不可用时普通提问，不使用阻塞式问答替代异步交互。
 
 等待期间审查保持待处理，主对话继续不依赖审查结果的实施、验证或问答；不反复询问，不把预选项、沉默或超时当成选择，也不推进依赖审查的验收/归档。
-用户选定后，只更新当前 Harness 的 `.codex/reviewers.json` 或 `.claude/reviewers.json` 对应级别的 `model`，保留其他字段；采用旧配置时，先把归属当前端的级别迁入新文件。不改另一端或旧共享配置。重新运行带 `--harness` 的审查入口生成请求，再显式派发所选型号。形式审查必要时用 `--recheck`；实质审查沿用已取得的用户授权。已启动的 reviewer 不改绑型号；等待期间材料有变化时使用新的输入请求。
+用户选定后，只更新当前 Harness 的 `.codex/reviewers.json` 或 `.claude/reviewers.json` 对应级别的 `model`，保留其他字段；采用旧配置时，先把归属当前端的级别迁入新文件。不改另一端或旧共享配置。重新运行带 `--harness` 的审查入口生成请求，再显式派发所选型号。格式审查必要时用 `--recheck`；实质审查沿用已取得的用户授权。已启动的 reviewer 不改绑型号；等待期间材料有变化时使用新的输入请求。
 
 ## 手工与自动入口
 
 无 Hook 也能运行 `report-complete → formal-review → [可选复检] → finalize`。
 `prepare-review` 可保存两级共用的真实材料快照；它本身不判定通过。
-`substantive-review --approved` 是显式高级模型入口；`record-review` 是一审后的人工/外部复检录入。用户已明确确认现场整体验收通过时用 `record-acceptance → finalize`，不依赖 reviewer 或模型一审；详见审查协议。人工命令均不调用模型。
+`substantive-review --approved` 是显式高级模型入口；`record-review` 是格式审查后的人工/外部复检录入。用户已明确确认现场整体验收通过时用 `record-acceptance → finalize`，不依赖 reviewer 或格式审查；详见审查协议。人工命令均不调用模型。
 
 用户要求自动收尾时，一次性安装当前项目 Hook：
 
@@ -76,7 +76,7 @@ Claude Code 的 command Hook 使用 exec form（`command` + `args`）直接启�
 - 绑定不要求每轮输出完成标记。局部文档修订或阶段完成保留 active；即使误输出标记并通过文档审查，缺少已审查实现 diff 也不能归档。用户明确要求归档时走手动 `finalize --user-request "<原话>"`，Hook 不推导或代传授权。
 - 有事件 ID 时按事件去重；否则按回合/消息/同一相关材料快照去重，代码修复会触发新审查。
 - TaskCompleted 仅遥测。普通 Stop 不推进。
-- 一审失败最多自动返工 3 次；相同失败不重复消费次数。其他异常告警并允许对话结束，但不归档。
+- 格式审查失败最多自动返工 3 次；相同失败不重复消费次数。其他异常告警并允许对话结束，但不归档。
 
 Generic 事件适配器保留兼容；完整收尾编排只有 `hook_entry` 一处，不再宣传未实现的启动包装器。
 

@@ -112,7 +112,7 @@ def request_review(task_dir: Path, package: dict, kind: str, *, automatic: bool 
                   "--request-id", request_id, "--agent-id", "<实际工具返回的AgentID>",
                   "--harness", "<当前Harness>", "--json-file", "<Agent输出JSON文件>"]
     instructions = (
-        "已授权的一审无需重复确认。使用当前 Harness 原生 Agent 工具继续："
+        "已授权的格式审查无需重复确认。使用当前 Harness 原生 Agent 工具继续："
         "已配置 model 时必须使用该型号，并确认它在本次工具模型清单中明确可用且 provider 匹配当前 Harness；"
         "指定型号未暴露或调用明确报告模型不可用时，读取当前会话实际可用模型列表，说明问题和依据，"
         "用 request_user_input_async 弹出模型选择问题（不可用时普通提问），列出可用型号及简短取舍，"
@@ -129,7 +129,7 @@ def request_review(task_dir: Path, package: dict, kind: str, *, automatic: bool 
         "回填通过后继续正常收尾；实质审查只在已有用户确认的请求中执行。")
     return {
         "status": "review_requested", "verdict": None,
-        "message": "待当前 Harness 原生 Agent 完成实现一审" if kind == "formal" else "用户已确认，待原生 Agent 完成实质复检",
+        "message": "待当前 Harness 原生 Agent 完成格式审查" if kind == "formal" else "用户已确认，待原生 Agent 完成实质复检",
         "dispatch": {"type": "native_agent_review", "request_id": request_id, "review_kind": kind,
                      "reuse_request": reusable, "model_policy": "configured_model_or_user_selection_else_inherit_current",
                      "preference": preference, "input_path": str(input_path.resolve()),
@@ -159,7 +159,7 @@ def complete_review(task_dir: Path, area: str, request_id: str, assessment: dict
             request, request_path = candidate, path
             break
     if request is None:
-        return {"status": "blocked", "message": "不存在匹配的原生审查请求，不能直接伪造形式审查 pass"}
+        return {"status": "blocked", "message": "不存在匹配的原生审查请求，不能直接伪造格式审查 pass"}
     try:
         package = capture(task_dir)
         kind = request["review_kind"]

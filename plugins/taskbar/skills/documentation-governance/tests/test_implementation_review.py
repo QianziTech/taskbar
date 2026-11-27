@@ -321,7 +321,8 @@ def test_document_stage_pass_does_not_archive_unimplemented_task(docs):
     # Simulate the observed model error: a stage-only review returns pass.
     report_complete(task, "active")
     assert run_formal_review(task, "active")["verdict"] == "pass"
-    assert any("实现 diff" in p for p in gate_review(task, read_readme(task)[0]))
+    # 文档型任务不再以 diff 为归档依据，但仍必须有用户确认；仅有阶段审查 pass 不放行。
+    assert any("用户确认" in p for p in gate_review(task, read_readme(task)[0]))
     assert finalize(task, "active", task.parents[1], task.parents[1] / "archive")["status"] == "blocked"
     assert task.is_dir() and not (task.parents[1] / "archive" / task.name).exists()
     assert "> 状态：已完成" not in (task / "README.md").read_text(encoding="utf-8")
@@ -384,7 +385,8 @@ def test_user_archive_request_does_not_bypass_review(docs):
     set_state(task, "active", "accepted")
     result = finalize(task, "active", task.parents[1], task.parents[1] / "archive",
                       user_request="请归档这个文档任务")
-    assert result["status"] == "blocked" and "formal.json" in result["message"]
+    # --user-request 只提供归档意图；文档型任务的用户确认必须由 record-acceptance 记录。
+    assert result["status"] == "blocked" and "record-acceptance" in result["message"]
     assert task.exists()
     (task / "verification.md").write_text(VERIFICATION_OK, encoding="utf-8")
     run_formal_review(task, "active", recheck=True)

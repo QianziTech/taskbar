@@ -19,6 +19,7 @@ from pathlib import Path
 
 from .lifecycle import (
     ARCHIVEABLE,
+    atomic_write,
     current_state,
     need_substantive,
     read_readme,
@@ -153,12 +154,40 @@ def _verify_refinements(task_dir: Path) -> list[str]:
     return problems
 
 
+def _doc_deliverable_problems(task_dir: Path, body: str) -> list[str]:
+    """文档型交付的材料完整性；用户确认由 acceptance 或 --user-request 提供。
+
+    A documentation package has no implementation diff to review, so the gate
+    checks that the deliverable itself is complete instead of demanding a diff
+    that can never exist.
+    """
+    problems: list[str] = []
+    for section in ("## 目标", "## 依据"):
+        if section not in body:
+            problems.append(f"文档型任务材料不完整：README 缺少 {section}")
+    if "## 当前结论" not in body and "## 归档说明" not in body:
+        problems.append("文档型任务材料不完整：README 缺少 当前结论/归档说明")
+    if not ((task_dir / "verification.md").is_file() or (task_dir / "decisions.md").is_file()):
+        problems.append("文档型任务材料不完整：需要 verification.md 或 decisions.md 记录核对结论")
+    from .formal import _check_links
+
+    link_issues: list = []
+    _check_links(task_dir, link_issues)
+    broken = sorted({issue.message for issue in link_issues})
+    if broken:
+        problems.append("文档型任务存在无效链接：" + "; ".join(broken))
+    return problems
+
+
 def _archive_basis(package: dict, formal: dict | None, user_request: str | None) -> list[str]:
     """A document review alone does not authorize closing the task package."""
     if user_request is not None:
         if isinstance(user_request, str) and user_request.strip():
             return []
         return ["用户归档要求不能为空；仅可传入用户明确要求归档该任务的原话"]
+    if not package.get("scope"):
+        # 文档型交付没有实现 diff；材料完整性与用户确认由 gate_review 的文档分支判定。
+        return []
     repositories = package.get("repositories", [])
     if repositories:
         references = {ref.partition("#L")[0] for ref in (formal or {}).get("evidence", [])}
@@ -172,7 +201,7 @@ def _archive_basis(package: dict, formal: dict | None, user_request: str | None)
                 else:
                     reviewed_change = True
         if missing:
-            return ["缺少已审查的任务实现 diff（仓库: " + ", ".join(missing) + "）；一审须逐项引用实际变更，保留 active"]
+            return ["缺少已审查的任务实现 diff（仓库: " + ", ".join(missing) + "）；格式审查须逐项引用实际变更，保留 active"]
         if not reviewed_change:
             return ["缺少已审查的任务实现 diff；为实施仓库提供明确 base，文档或阶段验收通过不足以归档，保留 active"]
         return []
@@ -197,6 +226,8 @@ def gate_review(task_dir: Path, meta: dict, *, user_request: str | None = None) 
         return problems
 
     from .evidence import capture
+    # review_scope: [] 且未声明实现仓库 = 以文档为交付物；没有可审查的实现 diff。
+    doc_only = meta.get("review_scope") == [] and not meta.get("review_repositories")
     acceptance_path = task_dir / "reviews" / "acceptance.json"
     if acceptance_path.exists():
         from .review import validate_acceptance
@@ -210,6 +241,47 @@ def gate_review(task_dir: Path, meta: dict, *, user_request: str | None = None) 
                 problems.extend(_verify_bound(acceptance, task_dir, "substantive", package))
             except (TaskError, OSError, UnicodeError) as exc:
                 problems.append(f"无法核验现场验收任务材料: {exc}")
+        if not problems and doc_only:
+            try:
+                problems.extend(_doc_deliverable_problems(task_dir, read_readme(task_dir)[1]))
+            except (TaskError, OSError, UnicodeError) as exc:
+                problems.append(f"无法读取文档型任务材料: {exc}")
+        problems.extend(_verify_refinements(task_dir))
+        return problems
+    if doc_only:
+        try:
+            body = read_readme(task_dir)[1]
+            package = capture(task_dir)
+        except (TaskError, OSError, UnicodeError) as exc:
+            return [f"无法读取文档型任务材料: {exc}"]
+        problems.extend(_doc_deliverable_problems(task_dir, body))
+        # 已有模型记录就要自洽；格式审查不是文档型的必要条件，但存在时不能是失败或过期记录。
+        formal_ok = False
+        formal = _load_json(task_dir / "reviews" / "formal.json")
+        if formal is not None:
+            try:
+                _validate_review(formal, allow_legacy=True)
+            except _ReviewError as exc:
+                problems.append(f"格式审查记录不合法: {exc}")
+            else:
+                if formal.get("verdict") != GATE_VERDICT_OK:
+                    problems.append(f"格式审查未通过: {formal.get('verdict')}；请返工或重审后再归档")
+                else:
+                    bound = _verify_bound(formal, task_dir, "formal", package)
+                    problems.extend(bound)
+                    formal_ok = not bound
+        has_request = isinstance(user_request, str) and bool(user_request.strip())
+        if user_request is not None and not has_request:
+            problems.append("用户归档要求不能为空；仅可传入用户明确要求归档该任务的原话")
+        if not has_request:
+            problems.append(
+                "文档型任务需要用户确认：先 docgov record-acceptance --task <任务> "
+                "--user-confirmation \"<用户原话>\" --evidence \"<核对依据>\" 再 finalize；"
+                "或用 finalize --user-request 传入用户原话")
+        elif not formal_ok:
+            problems.append(
+                "文档型任务用 --user-request 归档仍需当前基线有效的格式审查（reviews/formal.json）；"
+                "没有格式审查时请用 docgov record-acceptance 记录用户确认")
         problems.extend(_verify_refinements(task_dir))
         return problems
     try:
@@ -223,11 +295,11 @@ def gate_review(task_dir: Path, meta: dict, *, user_request: str | None = None) 
         try:
             _validate_review(formal)
         except _ReviewError as exc:
-            problems.append(f"形式审查记录不合法: {exc}")
+            problems.append(f"格式审查记录不合法: {exc}")
             formal = None
         else:
             if formal["verdict"] != GATE_VERDICT_OK:
-                problems.append(f"形式审查未通过: {formal['verdict']}")
+                problems.append(f"格式审查未通过: {formal['verdict']}")
             else:
                 problems.extend(_verify_bound(formal, task_dir, "formal", package))
 
@@ -494,7 +566,7 @@ def _verify_archive_target(target: Path, module_dir: Path) -> dict:
         if formal is None:
             return {
                 "status": "recovery_required",
-                "message": "archive 目标缺少形式审查记录",
+                "message": "archive 目标缺少格式审查记录",
                 "target": str(target),
             }
         try:
@@ -502,13 +574,13 @@ def _verify_archive_target(target: Path, module_dir: Path) -> dict:
         except _ReviewError as exc:
             return {
                 "status": "recovery_required",
-                "message": f"archive 目标形式审查记录不合法: {exc}",
+                "message": f"archive 目标格式审查记录不合法: {exc}",
                 "target": str(target),
             }
         if formal.get("verdict") != GATE_VERDICT_OK:
             return {
                 "status": "recovery_required",
-                "message": f"archive 目标形式审查未通过: {formal.get('verdict')}",
+                "message": f"archive 目标格式审查未通过: {formal.get('verdict')}",
                 "target": str(target),
             }
         if need_substantive(
@@ -781,10 +853,40 @@ def finalize(task_dir: Path, area: str, module_dir: Path, archive_dir: Path,
     }
 
 
+REOPEN_FROM = ("accepted", "review_blocked", "substantive_review_pending")
+
+
+def reopen(task_dir: Path, area: str, *, to: str = "active", reason: str | None = None) -> dict:
+    """把已审查/受阻任务退回实施态；撤销已有的现场验收记录。
+
+    用于「accepted 后又发现缺口」：不改审查记录本身，靠基线变化使其失效，
+    同时给 acceptance 打上撤销标记，避免旧口供被再次使用。
+    """
+    if area == "archive":
+        return {"status": "blocked", "message": "任务已归档，不能 reopen；如需返工请新建任务包"}
+    if to not in ("active", "needs_work"):
+        return {"status": "error", "message": "reopen 目标只能是 active 或 needs_work"}
+    if not isinstance(reason, str) or not reason.strip():
+        return {"status": "error", "message": "reopen 必须记录原因：--reason \"<原话或缺口>\""}
+    _meta, state, _body = current_state(task_dir, area)
+    if state not in REOPEN_FROM:
+        return {"status": "blocked", "message": f"当前状态 {state} 不可 reopen；仅支持 {REOPEN_FROM}"}
+    acceptance_path = task_dir / "reviews" / "acceptance.json"
+    if acceptance_path.is_file():
+        acceptance = _load_json(acceptance_path)
+        if isinstance(acceptance, dict):
+            acceptance.update(revoked_on=_utcnow()[:10], revoke_reason=reason.strip())
+            atomic_write(acceptance_path, json.dumps(acceptance, ensure_ascii=False, indent=2) + "\n")
+    set_state(task_dir, area, to, {"reopened_on": _utcnow()[:10], "reopen_reason": reason.strip()})
+    return {"status": "reopened", "message": f"任务已退回 {to}；已有现场验收记录标记撤销"}
+
+
 def cancel(task_dir: Path, area: str, reason: str | None) -> dict:
     """置 canceled（终态化）；仍留在 active/，由 finalize 移入 archive。幂等。"""
     if area == "archive":
         return {"status": "noop", "message": "任务已归档，无需 cancel"}
+    if not isinstance(reason, str) or not reason.strip():
+        return {"status": "blocked", "message": "取消必须记录原因：--reason \"<原因>\"，终态说明不能空缺"}
     meta, state, _ = current_state(task_dir, area)
     if state == "canceled":
         return {"status": "noop", "message": "任务已是 canceled"}
@@ -799,6 +901,8 @@ def supersede(task_dir: Path, area: str, predecessor_rel: str | None, reason: st
     """置 superseded 并记录被替代关系；仍留在 active/，由 finalize 移入 archive。幂等。"""
     if area == "archive":
         return {"status": "noop", "message": "任务已归档，无需 supersede"}
+    if not isinstance(reason, str) or not reason.strip():
+        return {"status": "blocked", "message": "替代必须记录原因：--reason \"<原因>\"，终态说明不能空缺"}
     meta, state, _body = current_state(task_dir, area)
     if state == "superseded":
         return {"status": "noop", "message": "任务已是 superseded"}

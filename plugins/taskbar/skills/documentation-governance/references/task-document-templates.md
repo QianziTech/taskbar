@@ -39,7 +39,7 @@ priority: P2                       # 可选：P0 紧急 / P1 高 / P2 普通 / P
 # updated_at: 2026-11-09           # 可选；TaskBar 优先读取它，其次正文最近更新，最后 README 修改时间
 state: active                       # 见 lifecycle.md 状态枚举
 complexity: simple                  # simple | complex
-review_policy: advisory             # 低成本模型一审；高级复检可选
+review_policy: advisory             # 低成本格式审查；高级复检可选
 review_scope: []                     # 当前仅审查文档；不代表整包完成。实施审查填写源码/测试/必要依赖路径
 # review_base: 明确的起始提交 SHA（可选，用于任务范围 diff）
 # review_limits: {"files": 1024, "bytes": 12000000}  # 可选，默认 512 项 / 6 MB
@@ -150,4 +150,4 @@ predecessors:                       # 仅后继任务填写
 ## 未完成项与残余风险
 ```
 
-形式审查由低成本模型对照真实实现与上述证据逐项验收，不能以模板标题或关键词判通过。无 SOP/reference 提炼时无需额外命令；实际交付要求仍须完成。高级模型复检由用户选择后运行。
+格式审查由低成本模型对照真实实现与上述证据逐项验收，不能以模板标题或关键词判通过。无 SOP/reference 提炼时无需额外命令；实际交付要求仍须完成。高级模型复检由用户选择后运行。

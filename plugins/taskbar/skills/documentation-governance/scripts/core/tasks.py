@@ -5,6 +5,7 @@ import re
 from pathlib import Path
 
 from .lifecycle import (
+    ARCHIVEABLE,
     REPORT_FROM,
     STATES,
     ensure_adopted,
@@ -40,17 +41,42 @@ def task_summary(task_dir: Path, area: str, docs_root: Path) -> dict:
     }
 
 
+def _next_action(task_dir: Path, meta: dict, state: str) -> str:
+    """One concrete command for the current state; avoids re-reading gate noise."""
+    task = str(task_dir)
+    if state == "active":
+        return f"docgov report-complete --task {task}"
+    if state == "needs_work":
+        return f"返工后 docgov report-complete --task {task}"
+    if state == "implementation_reported":
+        return f"docgov formal-review --task {task}"
+    if state == "formal_review":
+        return "等待原生 reviewer 结果，再用 docgov review-result 回填"
+    if state == "substantive_review_pending":
+        return f"用户选择后 docgov substantive-review --task {task} --approved"
+    if state == "review_blocked":
+        return f"核对缺口后返工；或用户现场确认后 docgov record-acceptance --task {task}"
+    if state == "accepted":
+        if meta.get("review_scope") == []:
+            return (f"文档型任务：docgov record-acceptance --task {task} "
+                    f"--user-confirmation \"...\" --evidence \"...\"，再 docgov finalize --task {task}")
+        return f"docgov finalize --task {task}"
+    if state in ("canceled", "superseded"):
+        return f"docgov finalize --task {task}"
+    return "已归档，无需操作"
+
+
 def inspect(task_dir: Path, area: str, docs_root: Path) -> dict:
     meta, state, body = current_state(task_dir, area)
     status = meta.get("state")
-    if not isinstance(status, str) or status not in (
-        "active", "implementation_reported", "needs_work", "substantive_review_pending",
-        "review_blocked", "accepted", "canceled", "superseded", "archived",
-    ):
+    if not isinstance(status, str) or status not in STATES:
         status = state
     from .finalize import gate_review
 
-    gates = gate_review(task_dir, meta)
+    # 归档门禁只对可归档状态有意义；active/needs_work 报“缺 diff”会把阶段
+    # 正常状态显示成门禁失败，历史会话已因此把 gate_ready 当噪声。
+    applicable = area == "archive" or status in ARCHIVEABLE
+    gates = gate_review(task_dir, meta) if applicable else []
     reviews = {}
     reviews_dir = task_dir / "reviews"
     if reviews_dir.is_dir():
@@ -68,13 +94,16 @@ def inspect(task_dir: Path, area: str, docs_root: Path) -> dict:
         "dir": str(task_dir),
         "area": area,
         "state": status,
+        "state_since": meta.get("state_since"),
         "complexity": meta.get("complexity") or "simple",
         "review_policy": meta.get("review_policy") or "advisory",
         "followup_policy": meta.get("followup_policy") or "successor-by-default",
         "predecessors": meta.get("predecessors") or [],
         "backlinks": meta.get("backlinks") or [],
-        "gate_ready": not gates,
+        "gate_applicable": applicable,
+        "gate_ready": (not gates) if applicable else None,
         "gate_problems": gates,
+        "next_action": _next_action(task_dir, meta, status),
         "reviews": reviews,
         "body_status": body,
     }

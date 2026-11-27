@@ -47,7 +47,8 @@ def normalize_readme(text: str) -> str:
     meta, body = split_frontmatter(text.replace("\r\n", "\n"))
     # These are lifecycle/provenance, not acceptance requirements.
     meta = {k: v for k, v in meta.items() if k not in
-            {"state", "backlinks", "archived_on", "review_base", "review_scope", "review_policy", "complexity", "review_repositories"}}
+            {"state", "state_since", "backlinks", "archived_on", "review_base", "review_scope",
+             "review_policy", "complexity", "review_repositories", "reopened_on", "reopen_reason"}}
     body = re.sub(r"(?m)^[ \t]*[->*]?[ \t]*状态[ \t]*[：:][^\n]*$",
                   "> 状态：<STATE>", body, count=1)
     return json.dumps(meta, ensure_ascii=False, sort_keys=True) + "\n" + body.strip()

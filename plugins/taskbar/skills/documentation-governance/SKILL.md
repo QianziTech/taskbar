@@ -1,6 +1,6 @@
 ---
 name: documentation-governance
-description: 创建、维护并执行项目 docs 任务包，管理模块分类、范围、验收、状态与归档；已接入 TaskBar 时联动分类登记和任务索引。候选完成任务运行确定性预检和低成本模型实现一审，高级复检仅在用户选择后执行。不把一般问答或无关优化扩成治理任务。
+description: 创建、维护并执行项目 docs 任务包，管理模块分类、范围、验收、状态与归档；已接入 TaskBar 时联动分类登记和任务索引。候选完成任务运行确定性预检和低成本格式审查，高级复检仅在用户选择后执行。不把一般问答或无关优化扩成治理任务。
 ---
 # 项目文档治理
 
@@ -79,13 +79,13 @@ docgov record-acceptance --task <任务> --user-confirmation "<用户明确整�
 docgov finalize --task <任务>
 ```
 
-该入口不要求先运行 `report-complete`、模型一审或高级复检，也不依赖本地实现仓库、`review_base`、材料上限或 reviewer 可用性。记录为 `reviews/acceptance.json`，身份为 manual，保留既有模型结果，不伪造模型 pass。只确认局部现象、部署成功、阶段结束或 Agent 自称完成，均不能作为整体验收确认；仍有原范围缺口时，先核对用户确认是否覆盖这些缺口，未覆盖则继续原任务。现有会话已明确授权验收/收尾时直接使用，不重复索要确认。
+该入口不要求先运行 `report-complete`、格式审查或高级复检，也不依赖本地实现仓库、`review_base`、材料上限或 reviewer 可用性。记录为 `reviews/acceptance.json`，身份为 manual，保留既有模型结果，不伪造模型 pass。只确认局部现象、部署成功、阶段结束或 Agent 自称完成，均不能作为整体验收确认；仍有原范围缺口时，先核对用户确认是否覆盖这些缺口，未覆盖则继续原任务。现有会话已明确授权验收/收尾时直接使用，不重复索要确认。
 
 现场记录说明已验收的交付版本；它绑定当前任务过程文档，不表示模型审查了本地源码，也不证明后续代码版本已验收。任务目标或过程材料更新后须重新确认。此入口不会安装 Hook 或自动归档其他任务。
 
 ```text
 report-complete
-  → formal-review：机械预检 + 低成本模型只读实现一审
+  → formal-review：机械预检 + 低成本模型只读格式审查
       fail → needs_work（只反馈原验收缺口；自动返工最多 3 次）
       调用失败/材料不足 → review_blocked（不假装通过，不自动换模型）
       pass → accepted（默认 advisory / formal-only）
@@ -95,19 +95,22 @@ report-complete
   → 有整包归档依据时才 finalize：核验实现 diff 或用户明确归档要求，再安全归档、同步模块 README
 ```
 
-形式审查不是单纯格式检查：必须逐项对照原验收条件、真实实现与验证依据。
+格式审查不是只查排版：必须逐项对照原验收条件、真实实现与验证依据。
 高级复检使用同一材料契约，深入检查根因、边界条件、调用链和回归风险；不自动修复或再派发 reviewer。
 默认高级复检可选；明确选择后必须等待结果。复杂 Bug/跨模块功能等可建议复检，不因任务标签自动消耗高级模型。
 
 reviewer 已配置 model 时必须使用当前 Harness 实际暴露的指定模型；指定模型不可用时读取当前会话可用型号，通过异步问题让用户选择替代模型；等待期间继续独立工作，不阻断对话、不静默替换。仅未配置 model 时继承当前会话模型。收到 `review_requested` 后按 [适配说明](references/harness-adapters.md) 派发原生 reviewer、等待并回填；请求生成不等于审查完成。调用失败、无效输出或运行中材料变化都不放行。
 reviewer 配置位于工作区根的 `.codex/reviewers.json` 或 `.claude/reviewers.json`，只读写当前端配置。手工审查命令传 `--harness codex` / `--harness claude-code`，Hook 自动传入；迁移旧共享配置与双端请求隔离见适配说明。
-旧 v1 确定性记录只保留历史读取，不可给尚未归档的任务冒充 v2 模型一审。
+旧 v1 确定性记录只保留历史读取，不可给尚未归档的任务冒充 v2 格式审查。
+
+文档型任务（`review_scope: []`）没有实现 diff，归档依据是材料完整 + 用户确认：
+`record-acceptance --task <任务> --user-confirmation "<原话>" --evidence "<核对依据>"` → `finalize`；只有格式审查 pass 或只有归档要求都不放行。
 
 ## 5. 文档归属与归档
 
 - 有原范围待办：`active/`；稳定操作：`SOP/`；有效设计/契约：`reference/`；终态快照：`archive/`。
 - 文档校验和阶段审查通过都不是整包归档依据。`accepted` 仅表示当前材料审查通过，仍须独立判断原任务是否完成。
-- 模型审查路径正常完成归档须有 `review_base` 对应的实际实现 diff，且一审逐项核对原任务验收并引用 `changes:diff`；任意代码变更或文档改动都不等于目标已兑现。未跟踪的新文本文件也纳入 diff。用户现场整体验收路径以有效 `acceptance.json` 为完成依据，不要求补做模型一审或历史 diff。
+- 模型审查路径正常完成归档须有 `review_base` 对应的实际实现 diff，且格式审查逐项核对原任务验收并引用 `changes:diff`；任意代码变更或文档改动都不等于目标已兑现。未跟踪的新文本文件也纳入 diff。用户现场整体验收路径以有效 `acceptance.json` 为完成依据，不要求补做格式审查或历史 diff。
 - 用户已明确要求归档该任务时，可运行 `finalize --task <任务> --user-request "<用户归档原话>"`；此参数仅提供归档意图，不跳过既有验收。不得用“完善任务包”“继续”“执行任务”、Agent 的完成声明或 reviewer 的 pass 冒充用户归档要求。取消/替代仍使用原有 `cancel` / `supersede` 入口，并以用户实际决定为依据。
 - 渐进生成过程文档，不创建空模板占位。目录名/固定标题/额外说明文件仅是规范提示，不代替验收。
 - 需要的 SOP/reference 由执行者提炼后纳入验收；无需提炼不必额外执行 `--none --reason`。
@@ -121,7 +124,7 @@ reviewer 配置位于工作区根的 `.codex/reviewers.json` 或 `.claude/review
 Hook 是可选的一次性项目设置，不是每次调用 Skill 的前置动作。
 只有用户要求接入自动收尾时，按适配说明安装当前项目 Hook；不修改另一 Harness 或全局配置。
 已接入时，当前提示中的任务路径绑定会话；普通 Stop 不推进生命周期。
-仅在原任务整体目标已兑现、实现 diff 和验证材料就绪后，最终回复独立一行输出 `DOCGOV_COMPLETE`，触发一审及归档判定。Hook 不推导或代传用户归档授权；缺少实现 diff 时保留 active，不要求用户为一次文档修订额外确认归档。
+仅在原任务整体目标已兑现、实现 diff 和验证材料就绪后，最终回复独立一行输出 `DOCGOV_COMPLETE`，触发格式审查及归档判定。Hook 不推导或代传用户归档授权；缺少实现 diff 时保留 active，不要求用户为一次文档修订额外确认归档。
 未配置 reviewer 时正常说明缺口；不为输出完成标记而绕过门禁。Hook 故障放行对话结束，但不归档。
 
 脚本均从本 Skill 目录定位；`--docs-root` 可覆盖默认 `docs`。没有 Hook 也可运行全部 CLI 命令。

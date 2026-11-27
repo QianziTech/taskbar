@@ -286,7 +286,7 @@ def _binding_context(rel: str) -> str:
         "局部文档修订、文档校验或阶段完成不触发整包收尾；绑定路径不代表用户要求归档。"
         "完成实现、验证、审查材料和必要的 "
         "SOP/reference 提炼后（无提炼无需额外命令），声明 review_scope 并准备真实验收证据；"
-        "如收到 native_agent_review 请求，立即用当前 Harness 原生只读 Agent 继续一审，"
+        "如收到 native_agent_review 请求，立即用当前 Harness 原生只读 Agent 继续格式审查，"
         "推荐模型不可用时不传模型覆盖、继承当前模型；实质复检先征得用户确认。"
         f"仅原任务整体目标已兑现且有已审查的实现 diff 时，最终回复才输出独立行 {COMPLETION_MARKER}。"
         "用户明确要求归档时可手动 finalize --user-request 引用原话；Hook 不推导或代传归档授权。"
@@ -517,7 +517,7 @@ def _stop_result(ev: dict, docs_root: Path, harness: str = "generic") -> dict:
         return {
             "status": "warning",
             "reason": "review_blocked",
-            "message": formal.get("message") or "形式审查返工已达上限或需要人工判断，请人工处理",
+            "message": formal.get("message") or "格式审查返工已达上限或需要人工判断，请人工处理",
             "task": rel,
         }
     if formal.get("verdict") == "fail" or state == "needs_work":
@@ -531,7 +531,7 @@ def _stop_result(ev: dict, docs_root: Path, harness: str = "generic") -> dict:
         return {
             "status": "needs_work",
             "reason": "formal_review_failed",
-            "message": formal.get("message") or "形式审查未通过，请修复缺口后再次完成",
+            "message": formal.get("message") or "格式审查未通过，请修复缺口后再次完成",
             "task": rel,
             "continuation": {
                 "kind": "formal_rework",

@@ -4,7 +4,7 @@
 先按 [适配说明](../../references/harness-adapters.md) 配置实际可用 reviewer。
 
 UserPromptSubmit 只绑定当前提示里的任务路径；Stop 只在已绑定、无后台任务、非递归且最后回复有独立行 `DOCGOV_COMPLETE` 时执行候选验收。
-候选验收必须经过实际模型一审；普通结束不推进。高级复检不由 Hook 自动授权。
+候选验收必须经过实际格式审查；普通结束不推进。高级复检不由 Hook 自动授权。
 无提炼无需额外收据；异常允许对话结束但不归档。有限返工和重复事件保护由共享核心维护。
 
 安装当前项目：`python <skill>/scripts/install_hooks.py --harness codex --repo <项目根> --apply`。
