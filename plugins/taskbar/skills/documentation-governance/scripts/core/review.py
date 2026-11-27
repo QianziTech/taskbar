@@ -69,7 +69,7 @@ def validate_result(data: object, *, allow_legacy: bool = False) -> list[str]:
         if not isinstance(bound, dict) or not re.fullmatch(r"[0-9a-f]{64}", str(bound.get("input_sha", ""))):
             errors.append("pass 缺少 reviewed_baseline.input_sha")
         if isinstance(reviewer, dict) and reviewer.get("model") == "deterministic":
-            errors.append("确定性预检不能替代实现一审")
+            errors.append("确定性预检不能替代低成本实现审查")
     if data.get("verdict") in ("fail", "needs_human") and not data.get("acceptance_gaps"):
         errors.append("fail/needs_human 必须携带具体 acceptance_gaps")
     return errors
@@ -153,6 +153,8 @@ def validate_acceptance(result: dict) -> list[str]:
     evidence = result.get("acceptance_evidence")
     if not isinstance(evidence, list) or not evidence or any(not isinstance(x, str) or not x.strip() for x in evidence):
         problems.append("缺少现场验收依据（版本/环境、通过的验收项或记录位置）")
+    if result.get("revoked_on"):
+        problems.append(f"现场验收记录已于 {result['revoked_on']} 被 reopen 撤销，需重新确认")
     return problems
 
 
@@ -184,7 +186,7 @@ def record_review(task_dir: Path, area: str, payload: dict, *,
     if not isinstance(payload, dict):
         return {"status": "error", "message": "审查结果必须是 JSON 对象"}
     if payload.get("review_kind") != "substantive" or kind_override not in (None, "substantive"):
-        return {"status": "error", "message": "record-review 只接受实质审查。形式审查请运行 docgov formal-review。"}
+        return {"status": "error", "message": "record-review 只接受实质审查。低成本实现审查请运行 docgov formal-review。"}
     meta, state, _ = current_state(task_dir, area)
     if area != "active" or state not in (*RECORD_REVIEW_FROM, "accepted"):
         return {"status": "blocked", "message": f"实质审查记录不允许在当前状态 {state} 写入"}
@@ -201,7 +203,7 @@ def record_review(task_dir: Path, area: str, payload: dict, *,
         formal = json.loads((task_dir / "reviews" / "formal.json").read_text(encoding="utf-8"))
         if (validate_result(formal) or formal.get("review_kind") != "formal" or formal.get("task_id") != package["task_id"]
                 or formal.get("verdict") != "pass" or not same_baseline(formal.get("reviewed_baseline"), package["reviewed_baseline"])):
-            return {"status": "blocked", "message": "请先 formal-review --recheck，通过当前基线的模型一审"}
+            return {"status": "blocked", "message": "请先 formal-review --recheck，通过当前基线的低成本实现审查"}
         if not manual_current:
             problems = validate_evidence(result, package)
             if problems:
@@ -230,13 +232,13 @@ def run_substantive(task_dir: Path, area: str, *, approved: bool = False, harnes
     from .lifecycle import write_readme
     meta, state, body = current_state(task_dir, area)
     if area != "active" or state not in ("accepted", "substantive_review_pending", "review_blocked"):
-        return {"status": "blocked", "message": "请先完成模型一审"}
+        return {"status": "blocked", "message": "请先完成低成本实现审查"}
     try:
         package = capture(task_dir)
         formal = json.loads((task_dir / "reviews" / "formal.json").read_text(encoding="utf-8"))
         if (validate_result(formal) or formal.get("review_kind") != "formal" or formal.get("verdict") != "pass"
                 or formal.get("task_id") != package["task_id"] or not same_baseline(formal.get("reviewed_baseline"), package["reviewed_baseline"])):
-            raise TaskError("当前基线缺少有效的一审 pass")
+            raise TaskError("当前基线缺少有效的低成本实现审查 pass")
         meta["review_policy"] = "substantive-always"
         write_readme(task_dir, meta, body)
         set_state(task_dir, area, "substantive_review_pending")

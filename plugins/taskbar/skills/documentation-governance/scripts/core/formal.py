@@ -1,4 +1,4 @@
-"""形式审查 = 机械预检 + 低成本模型实现一审；格式提示不代替验收。"""
+"""低成本实现审查：机械预检后由模型核对交付，格式提示不代替验收。"""
 from __future__ import annotations
 
 import json
@@ -147,7 +147,7 @@ def run_formal_review(task_dir: Path, area: str, *, recheck: bool = False, autom
     """Preflight + actual read-only implementation review; never deterministic acceptance."""
     meta, state, body = current_state(task_dir, area)
     if area != "active" or state in ("canceled", "superseded", "archived"):
-        return {"status": "noop", "verdict": None, "message": "终态历史任务不重复运行形式审查"}
+        return {"status": "noop", "verdict": None, "message": "终态历史任务不重复运行低成本实现审查"}
     prior = _load_or_new(reviews_dir(task_dir) / "formal.json")
     package = None
     issues = formal_checks(task_dir, meta, body)
@@ -194,7 +194,7 @@ def run_formal_review(task_dir: Path, area: str, *, recheck: bool = False, autom
 def apply_formal_result(task_dir: Path, area: str, result: dict, *, automatic: bool = False) -> dict:
     meta, state, body = current_state(task_dir, area)
     if area != "active" or state in ("canceled", "superseded", "archived"):
-        return {"status": "blocked", "message": "终态任务不接受新的形式审查结果"}
+        return {"status": "blocked", "message": "终态任务不接受新的低成本实现审查结果"}
     prior = _load_or_new(reviews_dir(task_dir) / "formal.json")
     verdict = result["verdict"]
     count = ((_rework_count(prior) if prior.get("automatic") else 0) + 1
@@ -206,9 +206,9 @@ def apply_formal_result(task_dir: Path, area: str, result: dict, *, automatic: b
         target = "review_blocked" if verdict != "fail" or automatic and count >= MAX_REWORK else "needs_work"
         set_state(task_dir, area, target)
         return {"status": "error" if verdict == "error" else "recorded", "verdict": verdict,
-                "issues": result["acceptance_gaps"], "message": f"实现一审未通过，已置 {target}: " + "; ".join(result["acceptance_gaps"])}
+                "issues": result["acceptance_gaps"], "message": f"低成本实现审查未通过，已置 {target}: " + "; ".join(result["acceptance_gaps"])}
     pending = need_substantive(meta.get("complexity") or "simple", meta.get("review_policy") or "advisory")
     target = "substantive_review_pending" if pending else "accepted"
     set_state(task_dir, area, target)
     return {"status": "recorded", "verdict": "pass", "issues": [], "warnings": result["warnings"],
-            "message": f"原生 Agent 实现一审通过，任务 {target}；高级复检仅经用户明确选择后启动"}
+            "message": f"原生 Agent 低成本实现审查通过，任务 {target}；高级复检仅经用户明确选择后启动"}

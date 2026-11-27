@@ -27,6 +27,7 @@ docs/<模块>/
 ```
 
 `YYYY-MM-DD` 为任务立项日期；归档不重命名目录，只更新 README 记录完成/替代日期。`reviews/` 与 `assets/` 是推荐子目录；额外说明文件属于规范提示，不因文件名而否决实现验收。
+简单任务的验收结论可直接写在 README 中，无需为归档额外创建 verification.md 或 decisions.md。是否完成按原目标和验收内容判断，不能以固定标题或文件存在代替核对。
 
 模块分类依据项目约定，可按客户、功能、技术端等组织；建包时优先复用适合的已有模块，并维护相关入口。已接入 TaskBar 时按 [联动说明](taskbar-integration.md)登记相关分类，新任务写入稳定 task_id；无 TaskBar 时仍使用本模板，不要求先登记或安装 CLI。
 
@@ -39,7 +40,7 @@ priority: P2                       # 可选：P0 紧急 / P1 高 / P2 普通 / P
 # updated_at: 2026-11-09           # 可选；TaskBar 优先读取它，其次正文最近更新，最后 README 修改时间
 state: active                       # 见 lifecycle.md 状态枚举
 complexity: simple                  # simple | complex
-review_policy: advisory             # 低成本模型一审；高级复检可选
+review_policy: advisory             # 低成本实现审查；高级复检可选
 review_scope: []                     # 当前仅审查文档；不代表整包完成。实施审查填写源码/测试/必要依赖路径
 # review_base: 明确的起始提交 SHA（可选，用于任务范围 diff）
 # review_limits: {"files": 1024, "bytes": 12000000}  # 可选，默认 512 项 / 6 MB
@@ -150,4 +151,4 @@ predecessors:                       # 仅后继任务填写
 ## 未完成项与残余风险
 ```
 
-形式审查由低成本模型对照真实实现与上述证据逐项验收，不能以模板标题或关键词判通过。无 SOP/reference 提炼时无需额外命令；实际交付要求仍须完成。高级模型复检由用户选择后运行。
+低成本实现审查由低成本模型对照真实实现与上述证据逐项验收，不能以模板标题或关键词判通过。无 SOP/reference 提炼时无需额外命令；实际交付要求仍须完成。高级模型复检由用户选择后运行。

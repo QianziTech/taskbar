@@ -1,4 +1,4 @@
-"""形式审查与后继任务路由。"""
+"""低成本实现审查与后继任务路由。"""
 from __future__ import annotations
 
 from pathlib import Path

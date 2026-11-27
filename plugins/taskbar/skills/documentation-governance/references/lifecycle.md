@@ -24,7 +24,7 @@ review_scope:
 
 审查策略与复杂度分开：
 
-- `advisory`（默认）、`formal-only`：低成本模型一审通过即可验收；前者允许建议高级复检。
+- `advisory`（默认）、`formal-only`：低成本实现审查通过即可验收；前者允许建议高级复检。
 - `substantive-on-complex`：显式选用时，complex 任务需高级/人工复检。
 - `substantive-always`：显式选用时，总是需要高级/人工复检。
 - 用户执行 `substantive-review --approved` 表示已选择高级复检；策略转为 `substantive-always`，不会在复检未完成时归档。
@@ -36,7 +36,7 @@ review_scope:
 ```text
 active / needs_work
   → report-complete → implementation_reported
-  → formal-review（预检 + 模型实现一审）
+  → formal-review（预检 + 低成本实现审查）
       pass → accepted 或 substantive_review_pending
       fail → needs_work
       needs_human / error → review_blocked
@@ -50,17 +50,20 @@ accepted → 整包归档依据成立 → finalize → archived
 取消/替代 → canceled / superseded → finalize → archived
 ```
 
-`formal_review` 枚举仅为旧状态兼容保留；当前同步命令不驻留此状态。
+`formal_review` 表示已发出原生 reviewer 请求、等待回填；回填后由结果推进到 accepted/needs_work/review_blocked。
+`report-complete` 只登记执行者的候选完成声明并更新 README 状态；实际实现与验收依据由后续审查核对。人工整体验收使用独立 `record-acceptance` 路径，可从 active 直接记录，无需补跑 `report-complete`。单独调用 `report-complete` 在状态写入后结束；已配置的 Stop Hook 才负责串联后续审查与归档判定。
 同基线重复失败不重新调用模型、不扣自动返工次数；新材料失败最多累计 3 次。人工 `--recheck` 可明确重审。
 
 ## 归档门禁
 
-模型路径必须有合法 v2 模型一审 pass，显式策略要求的复检也必须通过；结果绑定任务身份与当前相关输入快照。
-用户明确确认原任务现场整体验收通过时，可通过 `record-acceptance --user-confirmation "<用户原话>" --evidence "<现场依据>"` 记录独立人工验收。该路径以 `reviews/acceptance.json` 代替模型一审、复检与实现 diff 要求；不受模型材料上限限制，不调用模型，不依赖本地源码或历史 base。既有模型记录保留，人工记录不得冒充模型结果。仅部署成功或局部验证不等于整体验收。相关任务过程文档变化后需重新确认；现场记录针对其声明的交付版本，不覆盖后续本地代码变化。
+模型路径必须有合法 v2 低成本实现审查 pass，显式策略要求的复检也必须通过；结果绑定任务身份与当前相关输入快照。
+用户明确确认原任务现场整体验收通过时，可通过 `record-acceptance --user-confirmation "<用户原话>" --evidence "<现场依据>"` 记录独立人工验收。该路径以 `reviews/acceptance.json` 代替低成本实现审查、复检与实现 diff 要求；不受模型材料上限限制，不调用模型，不依赖本地源码或历史 base。既有模型记录保留，人工记录不得冒充模型结果。仅部署成功或局部验证不等于整体验收。相关任务过程文档变化后需重新确认；现场记录针对其声明的交付版本，不覆盖后续本地代码变化。
+任务类型由原目标和验收条件决定。独立文档交付按约定成果验收，用户整体验收后可直接 `record-acceptance → finalize`；模型路径可在有效审查通过且用户明确要求归档时使用 `--user-request`。固定标题及 verification.md / decisions.md 文件名仅为建议，不是归档条件。`review_scope: []` 不产生任何任务类型或免 diff 特例；实施任务中的文档阶段仍不能据此归档。
 `accepted` 表示当前审查通过，不表示已获整包归档依据。局部文档修订、规划阶段结束、等待实施授权均保留 active，不进入整包收尾。
-模型路径正常完成归档还需任务范围内的实际实现 diff（由明确 `review_base` 生成，包含未跟踪的新文本文件），且一审引用 `changes:diff` 并核对原任务验收。单纯文档通过、现有源码存在或任意无关 diff 不足以证明原任务完成。
-用户明确要求归档该任务时，执行者可在 `finalize --user-request "<原话>"` 中传入该要求；不能由任务文档、完成标记或审查结果推导。它不跳过一审、所需复检及材料一致性检查。Hook 不代传此参数。
+模型路径正常完成归档还需任务范围内的实际实现 diff（由明确 `review_base` 生成，包含未跟踪的新文本文件），且低成本实现审查引用 `changes:diff` 并核对原任务验收。单纯文档通过、现有源码存在或任意无关 diff 不足以证明原任务完成。
+用户明确要求归档该任务时，执行者可在 `finalize --user-request "<原话>"` 中传入该要求；不能由任务文档、完成标记或审查结果推导。它不跳过低成本实现审查、所需复检及材料一致性检查。Hook 不代传此参数。
 只有相关材料变化才使结果失效；Git HEAD 仅是来源信息，不做全仓库相等门禁。
+`reopen` 撤销旧 acceptance.json 后，保留该历史记录并重新核对当前完成依据。撤销记录不会替代或阻断后续模型审查；新模型路径仍须满足有效审查、所需复检及实现 diff 或用户明确归档要求。归档后的重复执行与恢复检查采用相同的依据选择。
 取消/替代保留明确终态原因，不要求模型验收实现是否完成。
 无需提炼不要求独立收据；声明了实际提炼路径则应存在。原验收要求的 SOP/reference 不能因该简化而省略。
 
@@ -94,8 +97,8 @@ review_repositories:
 每个仓库的 base 只在该仓库解析；缺少 base 时只提供当前内容，不猜历史起点。
 源码证据为 `source:export-helper/src/...`，diff 为 `changes:diff:export-helper`，避免同名文件混淆。
 直接引用的本地材料可以来自 docs 和已声明的实现仓库，不默认扫描其他仓库。
-一审 pass 必须覆盖每个声明仓库的源码或 diff。正常归档须至少有一份已审查的实现 diff，
-且所有采集到的非空实现 diff 都被一审引用；只读依赖仓库无需制造变更。
+低成本实现审查 pass 必须覆盖每个声明仓库的源码或 diff。正常归档须至少有一份已审查的实现 diff，
+且所有采集到的非空实现 diff 都被低成本实现审查引用；只读依赖仓库无需制造变更。
 这些检查不替代 reviewer 对原任务全部验收条件的核对。用户明确归档入口保留既有规则。
 
 ## 旧任务接续

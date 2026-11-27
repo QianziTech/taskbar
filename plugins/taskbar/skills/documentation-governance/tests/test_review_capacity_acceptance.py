@@ -83,16 +83,17 @@ def test_source_collection_prunes_dependency_directories(docs, monkeypatch):
     assert all("node_modules" not in p.parts for p in visited)
 
 
-def acceptance_task(docs):
+def acceptance_task(docs, state="review_blocked"):
     return write_task(docs, "inventory", "2026-11-17-field", frontmatter={
-        "state": "review_blocked", "complexity": "complex", "review_policy": "substantive-always",
+        "state": state, "complexity": "complex", "review_policy": "substantive-always",
         "review_limits": {"bytes": 1},
         "review_repositories": [{"path": "unavailable-local-repo", "scope": ["src"], "base": "abcdef0"}]},
         extra_files={"verification.md": "现场交付 v1.2，原任务所有验收项通过。"})
 
 
-def test_field_acceptance_closes_without_model_repo_or_material_limit(docs, reviewer_stub):
-    task = acceptance_task(docs)
+@pytest.mark.parametrize("state", ["active", "review_blocked"])
+def test_field_acceptance_closes_without_model_repo_or_material_limit(docs, reviewer_stub, state):
+    task = acceptance_task(docs, state)
     (task / "reviews").mkdir()
     failed = {"task_id": "inventory-2026-11-17-field", "verdict": "error"}
     # Derive the fixture task identity through the same task-only input.
@@ -135,7 +136,7 @@ def test_acceptance_rejects_empty_or_forged_records_at_archive(docs):
     assert any("manual" in problem for problem in gate_review(task, read_readme(task)[0]))
 
 
-@pytest.mark.parametrize("state", ["canceled", "superseded"])
+@pytest.mark.parametrize("state", ["canceled", "superseded", "archived"])
 def test_acceptance_does_not_reopen_terminal_tasks(docs, state):
     task = write_task(docs, "inventory", "2026-11-17-terminal", frontmatter={"state": state})
     result = record_acceptance(task, "active", user_confirmation="全部验收通过", evidence=["现场 v1.2"])
@@ -144,15 +145,17 @@ def test_acceptance_does_not_reopen_terminal_tasks(docs, state):
 
 
 @pytest.mark.parametrize("confirmation,evidence", [("", ["现场通过"]), ("已验收", []), ("已验收", [" "])])
-def test_acceptance_requires_confirmation_and_evidence(docs, confirmation, evidence):
-    task = acceptance_task(docs)
+@pytest.mark.parametrize("state", ["active", "review_blocked"])
+def test_acceptance_requires_confirmation_and_evidence(docs, confirmation, evidence, state):
+    task = acceptance_task(docs, state)
     assert record_acceptance(task, "active", user_confirmation=confirmation, evidence=evidence)["status"] == "error"
-    assert read_readme(task)[0]["state"] == "review_blocked"
+    assert read_readme(task)[0]["state"] == state
     assert not (task / "reviews/acceptance.json").exists()
 
 
-def test_acceptance_cli_records_and_inspects(docs):
-    task = acceptance_task(docs)
+@pytest.mark.parametrize("state", ["active", "review_blocked"])
+def test_acceptance_cli_records_and_inspects(docs, state):
+    task = acceptance_task(docs, state)
     cli = [sys.executable, "-X", "utf8", str(Path(__file__).parents[1] / "scripts/docgov.py"),
            "--docs-root", str(docs), "--json"]
     result = subprocess.run(cli + ["record-acceptance", "--task", str(task), "--user-confirmation", "现场全部验收通过",
@@ -162,3 +165,4 @@ def test_acceptance_cli_records_and_inspects(docs):
     assert result.returncode == 0, result.stderr
     record = json.loads(result.stdout)
     assert record["gate_ready"] and record["reviews"]["acceptance"]["verdict"] == "pass"
+    assert record["next_action"].startswith("docgov finalize --task ")

@@ -48,7 +48,7 @@ def write_task(
     text = body
     if frontmatter:
         frontmatter = dict(frontmatter)
-        frontmatter.setdefault("review_scope", [])  # These fixtures are documentation-only.
+        frontmatter.setdefault("review_scope", [])  # Default review input; the task goal remains independent.
         from core.lifecycle import render_frontmatter
 
         text = render_frontmatter(frontmatter) + "\n" + body
