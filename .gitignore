@@ -5,6 +5,9 @@ coverage/
 *.tsbuildinfo
 *.tgz
 
+# Standalone docs repository mounted at docs/ inside this workspace
+/docs/
+
 # Local TaskBar configuration, state and backup work directories
 .taskbar/
 task-materials/
