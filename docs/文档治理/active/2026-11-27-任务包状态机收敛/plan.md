@@ -55,6 +55,7 @@ scope 为空（review_scope: []）
 | `--reason` 必填 | `finalize.cancel/supersede`、`docgov.py` | 代码强制 `--reason`，与文档一致 |
 | 正文状态口径 | `lifecycle.STATE_TO_BODY`、`BODY_TO_STATE` | 中间态不再统一写「进行中」，改为可回读的词：已报告待一审 / 待返工 / 审查受阻 / 待高级复检 / 审查中 |
 | 状态时间 | `lifecycle.set_state` | 状态变化时写 `state_since`，`inspect` 输出；不改名、不清历史 |
+| 术语 | 全仓 skill 文案与代码消息 | 「一审 / 形式审查」统一改称「格式审查」，避免把一致性核对说成实质审查 |
 
 ### P1-2 返工与重开
 

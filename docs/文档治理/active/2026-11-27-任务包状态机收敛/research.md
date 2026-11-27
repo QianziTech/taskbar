@@ -36,6 +36,7 @@
 9. `tasks.inspect` 的状态白名单漏了 `formal_review`（`tasks.py:46-49`）。
 10. 状态无时间戳、无历史，只有 `archived_on`/`canceled_on`，回答不了「卡了多久」「何时 accepted」。
 11. 没有 reopen 或受限 `state set`：`adopt` 在已有合法状态时 no-op，状态写错只能手改 frontmatter，而手改会静默改变审查基线。
+12. 术语把低成本一致性核对说成「一审 / 形式审查」，实际深度只是格式与一致性检查，容易让人以为已有实质审查。已统一改称「格式审查」。
 
 ## 技能使用记录分析
 
