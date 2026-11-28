@@ -9,6 +9,12 @@ UserPromptSubmit 只绑定当前提示里的任务路径；Stop 只在已绑定�
 
 安装器生成 120 秒 Hook 进程超时；随后原生 reviewer 的等待与停止由宿主管理，该超时不限制模型审查时长。旧配置应显式重装，不绕过宿主信任。
 
+## 执行证据
+
+任务绑定收据记录当前原生事件提供的会话 ID、运行 ID 和相关轮次等来源。支持注入上下文的宿主会给出 `record-execution` 的绑定参数。实际实施、验证或重要澄清发生后，由 Skill 调用该命令将摘要及依据写入任务包。`session_id` 缺失时，`run_id` 保留为运行引用。普通 Stop 沿用现有流程。
+
+未接收 Hook 上下文时，可以使用已知的原生 ID、链接、导出或摘要手工记录。通过 [Skill 的执行日志入口](../SKILL.md#执行日志与会话续接)读取和补挂。Hook 收据中可能带有本机 transcript 路径，执行日志中的原文引用由执行者按实际访问与共享范围填写。
+
 ## 工作区范围与本地检测
 
 所有原生入口先经过 `handle_workspace_event → core/workspace.py`，再进入原有绑定/收尾逻辑。检测只读当前工作区入口与任务 README；不调用 TaskBar、不读取数据库、不登记、不自动 adopt。TaskBar 缺失或故障不影响本地任务能力。
@@ -111,7 +117,7 @@ docgov 以接入入口显式传给 Python 的 `--harness` 选择会话绑定和 
 | 原生扩展或 bundle 里的 Python 启动调用 | Pi、DSH、OpenCode、Cline 分别传 `pi`、`dsh`、`opencode`、`cline` |
 | 手工 CLI | 主 Agent 根据实际会话传当前端标识。旧 Windsurf/Cascade 目前只有 `windsurf` 手工入口 |
 
-Hook 收到可识别的冲突输入会跳过绑定和推进。检查项包括事件携带的 `harness`、Cursor 的 `cursor_version`、Copilot 的 `sessionId`，以及导入旧双端 Hook 时出现的 Devin `prompt_id`、WorkBuddy/CodeBuddy 共用的 `generation_id` 或无明确宿主的 `timestamp`。这些字段用于识别冲突，`generation_id` 无法区分 WorkBuddy 与 CodeBuddy。普通 shell 直接运行 docgov 时没有 Hook 事件，CLI 按显式参数选配置。派发前仍须核对请求身份与实际会话。
+Hook 收到可识别的冲突输入会跳过绑定和推进。检查项包括事件携带的 `harness`、Cursor 的 `cursor_version`、Copilot 的 `sessionId`，以及导入旧双端 Hook 时出现的 WorkBuddy/CodeBuddy 共用的 `generation_id` 或无明确宿主的 `timestamp`。Claude Code 与 Devin 均使用 `prompt_id`，旧双端适配通过 Claude Code 的 `transcript_path` 与 `permission_mode` 共同识别其输入。普通 shell 直接运行 docgov 时没有 Hook 事件，CLI 按显式参数选配置。派发前仍须核对请求身份与实际会话。
 
 ## 生成与卸载
 

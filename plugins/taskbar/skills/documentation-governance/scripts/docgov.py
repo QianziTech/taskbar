@@ -17,6 +17,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from core import finalize as finalize_mod
+from core import execution as execution_mod
 from core import followup as followup_mod
 from core import formal as formal_mod
 from core import review as review_mod
@@ -260,6 +261,18 @@ def cmd_bind(args):
     return 0
 
 
+def cmd_record_execution(args):
+    result = execution_mod.record(
+        args.docs_root, args.task, args.harness, args.summary, binding=args.binding,
+        entry=args.entry, log_name=args.log, at=args.at, device=args.device, session_id=args.session_id,
+        run_id=args.run_id, turn_id=args.turn_id, message_id=args.message_id,
+        session_link=args.session_link, source=args.source, visibility=args.visibility,
+        reference=args.reference, evidence="；".join(args.evidence),
+    )
+    _emit(result, args.json)
+    return 0
+
+
 def cmd_prepare_review(args):
     t = _parse_task(args)
     from core import governance as gov
@@ -399,6 +412,24 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--session", default=None, help="会话 ID（Claude Code session_id / Codex run_id）")
     p.add_argument("--run-id", default=None)
     p.add_argument("--harness", default="docgov-cli")
+    p = sub.add_parser("record-execution", help="记录实际任务工作及会话来源，不推进状态")
+    add_task(p, "record-execution")
+    p.add_argument("--harness", required=True, help="实际来源宿主，未知时填写 unknown")
+    p.add_argument("--summary", required=True, help="实际实施、验证或需要保留的澄清")
+    p.add_argument("--binding", help="当前 Hook 上下文给出的绑定标识")
+    p.add_argument("--entry", help="按自选标识更新同一记录；没有会话、运行 ID 或链接时必填")
+    p.add_argument("--log", help="复用任务包内另有文件名的既有执行日志")
+    p.add_argument("--at", help="已知实际发生时间；首次写入默认使用当前 UTC 时间")
+    p.add_argument("--device")
+    p.add_argument("--session-id", help="宿主提供的原生会话 ID")
+    p.add_argument("--run-id", help="宿主提供的运行 ID")
+    p.add_argument("--turn-id")
+    p.add_argument("--message-id")
+    p.add_argument("--session-link")
+    p.add_argument("--source", help="手工记录时必填，说明会话、导出或摘要从哪里取得")
+    p.add_argument("--visibility", choices=tuple(execution_mod.VISIBILITY))
+    p.add_argument("--reference", help="原文链接或可访问的导出路径及范围")
+    p.add_argument("--evidence", action="append", default=[], help="改动、验证结果或任务材料引用，可重复")
     p = sub.add_parser("prepare-review", help="生成包含实际实现的隔离审查快照")
     add_task(p, "prepare-review")
     p.add_argument("--run-id", default=None)
