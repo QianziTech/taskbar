@@ -9,7 +9,8 @@
     "npm": ">=11"
   },
   "workspaces": [
-    "packages/taskbar-cli"
+    "packages/taskbar-cli",
+    "packages/taskbar-dsh"
   ],
   "scripts": {
     "build": "npm run build --workspaces",

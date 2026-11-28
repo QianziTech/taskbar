@@ -102,6 +102,78 @@ function sourceFiles(root) {
   return result;
 }
 
+test('projects enumerates consistently inside and outside a project; show/read share the material boundary', (t) => {
+  const f = fixture(t);
+  const source = f.task(
+    '中文 空格',
+    '---\ntask_id: TB-DSH-TEST\nstate: active\n---\n# 材料测试\n',
+  );
+  const relative = 'docs/module/active/中文 空格/plan.md';
+  const content = '\uFEFF# 原始材料\r\n保留换行。\r\n';
+  f.file(relative, content);
+  f.file('outside.md', '不可读取');
+  const before = readFileSync(source);
+  assert.deepEqual(f.run(['projects'], f.root).data, f.run(['projects']).data);
+  assert.equal(f.run(['projects']).data.projects[0].id, 'demo');
+  const shown = f.run(['show', 'TB-DSH-TEST', '--project', 'demo']);
+  assert.equal(shown.code, 0);
+  assert.ok(shown.data.materials.files.includes(relative));
+  const read = f.run([
+    'read',
+    relative,
+    '--project',
+    'demo',
+    '--task',
+    'TB-DSH-TEST',
+  ]);
+  assert.equal(read.code, 0);
+  assert.equal(read.data.text, content);
+  assert.deepEqual(readFileSync(source), before);
+  assert.equal(
+    f.run(['read', 'outside.md', '--project', 'demo', '--task', 'TB-DSH-TEST'])
+      .code,
+    2,
+  );
+  assert.equal(
+    f.run([
+      'read',
+      '../config.json',
+      '--project',
+      'demo',
+      '--task',
+      'TB-DSH-TEST',
+    ]).code,
+    2,
+  );
+  assert.equal(f.run(['show', 'TB-DSH-TEST']).code, 2);
+  assert.equal(f.run(['projects', '--unknown']).code, 2);
+});
+
+test('show returns partial materials; read rejects binary and identity conflicts', (t) => {
+  const f = fixture(t);
+  f.task(
+    'broken-link',
+    '---\ntask_id: DSH-MATERIAL\nstate: active\n---\n# 材料\n[缺失](assets/missing.pdf)\n',
+  );
+  const binary = 'docs/module/active/broken-link/data.bin';
+  f.file(binary, Buffer.from([0, 255, 129]));
+  const partial = f.run(['show', 'DSH-MATERIAL', '--project', 'demo']);
+  assert.equal(partial.code, 1);
+  assert.ok(partial.data.materials.files.includes(binary));
+  assert.ok(partial.data.materials.unresolved.length);
+  assert.equal(
+    f.run(['read', binary, '--project', 'demo', '--task', 'DSH-MATERIAL']).code,
+    2,
+  );
+  f.task(
+    'duplicate',
+    '---\ntask_id: DSH-MATERIAL\nstate: active\n---\n# 重复\n',
+  );
+  const conflict = f.run(['show', 'DSH-MATERIAL', '--project', 'demo']);
+  assert.equal(conflict.code, 2);
+  assert.match(conflict.data.error, /身份冲突/);
+});
+
 test('tasks sort by declared update then README mtime and expose optional priority without rewriting sources', (t) => {
   const f = fixture(t);
   const old = f.task(

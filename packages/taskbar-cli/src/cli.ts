@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
+import { queryCommand } from './query-cli.js';
 import { readFileSync } from 'node:fs';
 import { SyncService, syncStatus } from './application/sync.js';
 import { SyncBusyError } from './application/sync-lock.js';
@@ -49,6 +50,9 @@ taskbar modules set <模块目录> [--name <分类名称>] [--description <说�
 taskbar list [--all | --project <id>] [--modules | --module <目录> | --unclassified] [--task <id>] [--config <file>] [--json]
 taskbar search <关键词或 ID> [--project <id>] [--state <状态>] [--area active|archive] [--limit <条数>] [--config <file>] [--json]
 taskbar tasks list [--project <id>] [--task <id>] [--config <file>] [--json]
+taskbar projects [--config <file>] [--json]
+taskbar show <任务 ID> --project <id> [--config <file>] [--json]
+taskbar read <材料相对路径> --project <id> --task <任务 ID> [--open] [--config <file>] [--json]
 taskbar web [--config <file>] [--port <0..65535>] [--open] [--no-static]
 taskbar tui [--project <id>] [--module <目录>] [--state <状态>] [--task <id>] [--config <file>]
 taskbar sync [--dry-run] [--destination git|feishu|all] [--project <id>] [--task <id>] [--config <file>] [--json]
@@ -266,6 +270,7 @@ async function feishuCommand(
 }
 
 async function main(): Promise<void> {
+  if (await queryCommand(process.argv.slice(2))) return;
   const { values, positionals } = parseArgs({
     options: {
       config: { type: 'string' },
