@@ -81,10 +81,12 @@ python <skill>/scripts/install_hooks.py --harness claude-code --repo <项目根>
 ```
 
 只选当前 Harness。安装或信任失败不阻断用户原需求；不得绕过信任，也不在每次 Skill 调用时反复安装。
+WorkBuddy 按 [工作区本地安装](../hooks/README.md#workbuddy-工作区本地安装) 使用宿主原生 `--scope local`。导出文件不等于安装；通过 WorkBuddy 自身 CLI 与配置目录管理插件，不把独立 CodeBuddy CLI 的用户安装视为 WorkBuddy 安装。迁移既有用户级安装需有对应授权。
 Hook 只返回原生审查请求；其进程超时不限制随后由宿主执行的 reviewer。
 Claude Code 的 command Hook 使用 exec form（`command` + `args`）直接启动 Python，不经 PowerShell/Git Bash 分词；否则 Windows 反斜杠路径、引号或换行可破坏 stdin JSON。Hook 标准流统一按 UTF-8 处理。
 
-- UserPromptSubmit：只从当前 prompt 提取明确任务路径并绑定会话，不扫描历史/transcript/tool_input。
+- 先按[工作区范围](../hooks/README.md#工作区范围与本地检测)检测实际 cwd、任务包和显式禁用；未识别或范围不符时跳过所有治理写入。`--repo` 只限定工作区，不能填补缺失 cwd。
+- UserPromptSubmit：只从当前 prompt 提取明确且已存在的有效任务路径并绑定会话，不扫描历史/transcript/tool_input，也不绑定尚未创建的候选目录。
 - Stop：已绑定、无后台任务、非递归且最后回复含独立行 `DOCGOV_COMPLETE` 才进入候选验收。
 - 绑定不要求每轮输出完成标记。局部文档修订或阶段完成保留 active；即使误输出标记并通过文档审查，缺少已审查实现 diff 也不能归档。用户明确要求归档时走手动 `finalize --user-request "<原话>"`，Hook 不推导或代传授权。
 - 有事件 ID 时按事件去重；否则按回合/消息/同一相关材料快照去重，代码修复会触发新审查。

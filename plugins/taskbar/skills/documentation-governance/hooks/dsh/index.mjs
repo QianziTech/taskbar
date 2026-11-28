@@ -7,6 +7,9 @@ export const inject = ["agents", "workingDirectory"];
 export const Config = Schema.object({
   python: Schema.string().required(),
   hookScript: Schema.string().required(),
+  scope: Schema.union(["workspace", "global"]).default("workspace"),
+  workspaceRoot: Schema.string(),
+  docsRoot: Schema.string(),
 });
 
 export function apply(ctx, config) {
@@ -14,11 +17,17 @@ export function apply(ctx, config) {
       || typeof config.hookScript !== "string" || !config.hookScript.trim()) {
     throw new Error("documentation-governance requires python and hookScript in the selected profile");
   }
+  if ((config.scope || "workspace") === "workspace" && !config.workspaceRoot) {
+    throw new Error("documentation-governance requires workspaceRoot, or explicit scope: global");
+  }
+  const args = [config.hookScript, "--harness", "dsh", "--scope", config.scope || "workspace"];
+  if (config.workspaceRoot) args.push("--repo", config.workspaceRoot);
+  if (config.docsRoot) args.push("--docs-root", config.docsRoot);
   const replies = new WeakMap();
   const lifetime = new AbortController();
   ctx.effect(() => () => lifetime.abort());
   const run = (event, signal) => new Promise((resolve, reject) => {
-    const child = execFile(config.python, [config.hookScript, "--harness", "dsh"],
+    const child = execFile(config.python, args,
       { encoding: "utf8", timeout: 120000, maxBuffer: 8 * 1024 * 1024, windowsHide: true,
         signal: AbortSignal.any([signal, lifetime.signal]) },
       (error, stdout, stderr) => {

@@ -1,4 +1,4 @@
 // documentation-governance owned entry
 import { Plugin } from "@opencode/plugin";
 import setup from @DOCGOV_SOURCE@;
-export default Plugin.define({ id: "documentation-governance", setup: (ctx) => setup(ctx, { python: @DOCGOV_PYTHON@, script: @DOCGOV_SCRIPT@ }) });
+export default Plugin.define({ id: "documentation-governance", setup: (ctx) => setup(ctx, { python: @DOCGOV_PYTHON@, script: @DOCGOV_SCRIPT@, repo: @DOCGOV_REPO@ }) });

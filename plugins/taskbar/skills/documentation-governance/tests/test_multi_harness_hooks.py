@@ -138,7 +138,7 @@ def test_generated_followup_and_extension_input_do_not_rebind(docs):
 
 def test_portable_cwd_and_no_op_result(tmp_path, docs):
     task = write_task(docs, "inventory", "中文 路径")
-    argv = [sys.executable, str(SCRIPT), "--harness", "pi", "--protocol", "portable"]
+    argv = [sys.executable, str(SCRIPT), "--harness", "pi", "--protocol", "portable", "--scope", "global"]
     event = {"hook_event_name": "UserPromptSubmit", "session_id": "portable", "cwd": str(docs.parent), "prompt": f'执行 "{task}"'}
     proc = subprocess.run(argv, input=json.dumps(event), cwd=tmp_path, capture_output=True, encoding="utf-8")
     assert proc.returncode == 0
@@ -179,7 +179,8 @@ def test_cloud_uses_checkout_relative_paths_and_explicit_identity(tmp_path, monk
     data = json.loads(path.read_text(encoding="utf-8"))
     command = data["hooks"]["userPromptSubmitted"][0]["bash"]
     assert shlex.split(command)[:2] == ["python3", "plugins/skill/scripts/hook_entry.py"]
-    assert str(repo) not in command and "--repo" not in command
+    assert str(repo) not in command
+    assert shlex.split(command)[shlex.split(command).index("--repo") + 1] == "."
     assert shlex.split(command)[shlex.split(command).index("--harness") + 1] == "copilot"
 
 
@@ -289,7 +290,7 @@ def test_bash_command_preserves_chinese_spaces_and_stdin(docs):
         pytest.skip("此验证需要本机 Git Bash")
     task = write_task(docs, "inventory", "带 空格")
     command = install_hooks._command("UserPromptSubmit", "codebuddy", docs.parent)
-    event = {"session_id": "bash-fixture", "prompt": f'执行 "{task}"\n保留“引号”'}
+    event = {"session_id": "bash-fixture", "cwd": str(docs.parent), "prompt": f'执行 "{task}"\n保留“引号”'}
     proc = subprocess.run([str(bash), "-c", command], input=json.dumps(event, ensure_ascii=False),
                           capture_output=True, encoding="utf-8", timeout=15)
     assert proc.returncode == 0, proc.stderr

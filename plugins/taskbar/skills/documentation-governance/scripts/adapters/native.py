@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from pathlib import Path
 
 from core.harnesses import HARNESS_DIRS, LEGACY_HARNESSES, hook_adapter
 
@@ -57,6 +58,23 @@ def normalize(ev: dict, harness: str, command: str, protocol: str = "native") ->
                 if key in ("hook_event_name", "session_id", "cwd", "prompt", "continuation_active", "_identity_mismatch")}
         data["_completion_problem"] = "Portable Stop 没有最终回复和后台状态；请使用显式手工验收入口"
     elif harness == "cursor":
+        roots = ev.get("workspace_roots")
+        if roots is not None:
+            data["cwd"] = None
+            if isinstance(roots, list) and roots and all(isinstance(root, str) and Path(root).is_absolute() for root in roots):
+                roots = list(dict.fromkeys(Path(root).resolve() for root in roots))
+                current = ev.get("cwd")
+                if isinstance(current, str) and Path(current).is_absolute():
+                    selected = [root for root in roots if Path(current).resolve().is_relative_to(root)]
+                    if len(selected) == 1:
+                        data["cwd"] = current
+                elif len(roots) == 1:
+                    data["cwd"] = str(roots[0])
+                else:
+                    prompt = str(ev.get("prompt", "")).replace("\\", "/")
+                    selected = [root for root in roots if root.as_posix() + "/" in prompt]
+                    if len(selected) == 1:
+                        data["cwd"] = str(selected[0])
         data["session_id"] = ev.get("conversation_id")
         data["turn_id"] = ev.get("generation_id")
         if command == "response":

@@ -28,7 +28,8 @@ from core.governance import (  # noqa: E402
     write_binding_receipt,
 )
 from core.lifecycle import current_state  # noqa: E402
-from core.paths import TaskError, parse_task, resolve_docs_root  # noqa: E402
+from core.paths import TaskError, parse_task  # noqa: E402
+from core.workspace import detect_workspace, task_info  # noqa: E402
 from core.evidence import baseline as review_baseline, normalize_readme  # noqa: E402
 from core.harnesses import HARNESS_DIRS  # noqa: E402
 from adapters.native import normalize, output, CONTINUATION_PREFIX  # noqa: E402
@@ -36,9 +37,9 @@ from adapters.native import normalize, output, CONTINUATION_PREFIX  # noqa: E402
 COMPLETION_MARKER = "DOCGOV_COMPLETE"
 COMPLETION_RE = re.compile(rf"(?m)^[ \t]*{re.escape(COMPLETION_MARKER)}[ \t]*\r?$")
 TASK_PATH_RE = re.compile(
-    r"(?P<path>(?:(?:[A-Za-z]:[\\/])|(?:\.{0,2}[\\/])|(?:[^\\/\s\"'`<>(),;:]+[\\/]))"
-    r"(?:[^\s\"'`<>(),;]+[\\/])*"
-    r"(?:docs[\\/])?[^\s\"'`<>(),;]+[\\/]active[\\/][^\s\"'`<>(),;]+)",
+    r"(?P<path>(?:(?:[A-Za-z]:[\\/])|(?:\.{0,2}[\\/])|(?:[^\\/\s\"'`<>(),;:，；：！？。]+[\\/]))"
+    r"(?:[^\s\"'`<>(),;，；：！？。]+[\\/])*"
+    r"(?:docs[\\/])?[^\s\"'`<>(),;，；：！？。]+[\\/]active[\\/][^\s\"'`<>(),;，；：！？。]+)",
     re.IGNORECASE,
 )
 ARCHIVE_PATH_RE = re.compile(
@@ -46,11 +47,11 @@ ARCHIVE_PATH_RE = re.compile(
     re.IGNORECASE,
 )
 SHORT_TASK_PATH_RE = re.compile(
-    r"(?P<path>[^\\/\s\"'`<>(),;:]+[\\/]active[\\/][^\s\"'`<>(),;]+)",
+    r"(?P<path>[^\\/\s\"'`<>(),;:，；：！？。]+[\\/]active[\\/][^\s\"'`<>(),;，；：！？。]+)",
     re.IGNORECASE,
 )
 SHORT_ARCHIVE_PATH_RE = re.compile(
-    r"(?P<path>[^\\/\s\"'`<>(),;:]+[\\/]archive[\\/][^\s\"'`<>(),;]+)",
+    r"(?P<path>[^\\/\s\"'`<>(),;:，；：！？。]+[\\/]archive[\\/][^\s\"'`<>(),;，；：！？。]+)",
     re.IGNORECASE,
 )
 QUOTED_TASK_PATH_RE = re.compile(
@@ -135,7 +136,8 @@ def _background_value_active(value: object) -> bool:
     return bool(value)
 
 
-def _candidate_path(raw: str, docs_root: Path, expected_area: str = "active") -> tuple[str, Path] | None:
+def _candidate_path(raw: str, docs_root: Path, expected_area: str = "active",
+                    cwd: str | None = None) -> tuple[str, Path] | None:
     raw = raw.strip().strip("<>\"'`")
     if not raw:
         return None
@@ -148,7 +150,7 @@ def _candidate_path(raw: str, docs_root: Path, expected_area: str = "active") ->
     trimmed = raw.rstrip(TRAILING_PATH_PUNCT)
     if trimmed and trimmed != raw:
         variants.append(trimmed)
-    bases = [Path.cwd(), docs_root, docs_root.parent]
+    bases = [Path(cwd), docs_root, docs_root.parent] if cwd else [docs_root, docs_root.parent]
     missing: tuple[str, Path] | None = None
     for variant in variants:
         value = Path(variant)
@@ -218,7 +220,7 @@ def _task_candidates(ev: dict, docs_root: Path) -> list[tuple[str, Path]]:
             )
         )
         for candidate in candidates:
-            normalized = _candidate_path(candidate, docs_root)
+            normalized = _candidate_path(candidate, docs_root, cwd=ev.get("cwd"))
             if normalized:
                 # Windows path resolution is case-insensitive; normalize the
                 # dedupe key accordingly while retaining the canonical
@@ -256,7 +258,7 @@ def _archive_candidates(ev: dict, docs_root: Path) -> list[str]:
             )
         )
         for candidate in candidates:
-            normalized = _candidate_path(candidate, docs_root, expected_area="archive")
+            normalized = _candidate_path(candidate, docs_root, expected_area="archive", cwd=ev.get("cwd"))
             if normalized:
                 key = os.path.normcase(normalized[0]).replace("\\", "/")
                 found[key] = normalized[0]
@@ -411,12 +413,15 @@ def _maybe_bind(ev: dict, docs_root: Path, harness: str = "generic") -> dict:
 
     rel, candidate = candidates[0]
     try:
+        task_info(docs_root, candidate)
+    except (TaskError, OSError) as exc:
+        return {"status": "noop", "reason": "invalid_task", "message": str(exc)}
+    try:
         path = write_binding_receipt(
             docs_root,
             session_id,
             rel,
             harness,
-            pending=not candidate.is_dir(),
             turn_id=ev.get("turn_id"),
         )
     except Exception as exc:  # fail-open: binding must not block the prompt
@@ -628,6 +633,57 @@ def handle_event(ev: dict, docs_root: Path, command: str = "auto", harness: str 
     return {"status": "noop", "reason": "unhandled", "message": f"未处理事件: {event}"}
 
 
+def _prompt_target(ev: dict) -> str | None:
+    """Use an exact current task path before scanning unrelated task READMEs."""
+    if "prompt" not in ev:
+        return ev["task_path"].strip().strip("\"'`<>") if isinstance(ev.get("task_path"), str) else None
+    prompt = ev.get("prompt")
+    if not isinstance(prompt, str):
+        return None
+    quoted = list(QUOTED_TASK_PATH_RE.finditer(prompt)) + list(QUOTED_ARCHIVE_PATH_RE.finditer(prompt))
+    masked = prompt
+    for match in sorted(quoted, key=lambda item: item.start(), reverse=True):
+        masked = masked[:match.start()] + " " * len(match.group(0)) + masked[match.end():]
+    paths = [match.group("path") for match in quoted]
+    paths.extend(match.group("path").rstrip(TRAILING_PATH_PUNCT)
+                 for pattern in (TASK_PATH_RE, ARCHIVE_PATH_RE) for match in pattern.finditer(masked))
+    unique = list(dict.fromkeys(paths))
+    return unique[0] if len(unique) == 1 else None
+
+
+def handle_workspace_event(ev: dict, *, repo: str | None = None, docs_root: str | None = None,
+                           scope: str = "workspace", command: str = "auto",
+                           harness: str = "generic", protocol: str = "native") -> dict:
+    """Runtime boundary for every adapter, before any receipt or context write."""
+    normalized, normalized_command = normalize(ev, harness, command, protocol)
+    if normalized.get("_identity_mismatch"):
+        return {"status": "noop", "reason": "harness_mismatch"}
+    cwd = normalized.get("cwd")
+    if not isinstance(cwd, str) or not Path(cwd).is_absolute():
+        return {"status": "noop", "reason": "workspace_unknown"}
+    if scope == "workspace" and not repo:
+        return {"status": "noop", "reason": "workspace_not_configured"}
+    target = _prompt_target(normalized) if normalized_command == "bind" else None
+    session = _session_id(normalized)
+    detection = detect_workspace(cwd, workspace_root=Path(repo).resolve() if scope == "workspace" else None,
+                                 docs_root=docs_root if scope == "workspace" else None,
+                                 task=target, harness=harness, session=session)
+    if detection["status"] != "supported" or not detection.get("hooks_enabled", True):
+        return {"status": "noop", "reason": "workspace_skipped", "workspace": detection}
+    root = Path(detection["docs_root"])
+    if scope == "global" and docs_root and (Path(detection["workspace_root"]) / docs_root).resolve() != root:
+        return {"status": "noop", "reason": "docs_root_conflict"}
+    binding = read_binding(root, session, harness) if session else None
+    if target is None and binding and binding.get("task_path"):
+        # Revalidate recovered sessions; stale bindings cannot keep an unrelated
+        # project active or attach context after the task was removed/archived.
+        area = detection.get("task", {}).get("area")
+        if area != "active" and not (area == "archive" and normalized_command == "stop"):
+            return {"status": "noop", "reason": "invalid_binding"}
+    # Pass the original envelope to the lifecycle adapter, not normalized data.
+    return handle_event(ev, root, command=command, harness=harness, protocol=protocol)
+
+
 def _output(result: dict, event: str, harness: str, protocol: str = "native") -> dict | str:
     """Convert the shared business result to the selected host's wire format."""
     return output(result, event, harness, protocol)
@@ -635,8 +691,10 @@ def _output(result: dict, event: str, harness: str, protocol: str = "native") ->
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="docgov Hook 输入与结果适配")
-    parser.add_argument("--docs-root", default=None, help="文档根（默认自 repo/cwd 向上查找 docs/）")
-    parser.add_argument("--repo", default=None, help="项目根（用于从不相关 cwd 解析 docs/）")
+    parser.add_argument("--docs-root", default=None, help="明确配置的文档根，相对所选工作区解析")
+    parser.add_argument("--repo", default=None, help="项目 Hook 的适用工作区，不替代事件 cwd")
+    parser.add_argument("--scope", choices=("workspace", "global"), default="workspace",
+                        help="默认仅 --repo；显式 global 按每次会话目录检测")
     parser.add_argument("--harness", default="generic", choices=(*HARNESS_DIRS, "generic"))
     parser.add_argument("--protocol", choices=("native", "portable"), default="native")
     parser.add_argument("--owner", default=None, help=argparse.SUPPRESS)
@@ -657,10 +715,8 @@ def main() -> int:
         ev = json.load(sys.stdin)
         if not isinstance(ev, dict):
             raise ValueError("Hook stdin 必须是 JSON 对象")
-        # Extension hosts can load from a profile unrelated to the session cwd.
-        start = Path(ev.get("cwd") or args.repo or Path.cwd()).resolve()
-        docs_root = resolve_docs_root(args.docs_root, start=start)
-        result = handle_event(ev, docs_root, command=args.command, harness=args.harness, protocol=args.protocol)
+        result = handle_workspace_event(ev, repo=args.repo, docs_root=args.docs_root, scope=args.scope,
+                                        command=args.command, harness=args.harness, protocol=args.protocol)
         event = _event_name(ev)
         if args.command == "bind":
             event = "userpromptsubmit"

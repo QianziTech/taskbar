@@ -76,7 +76,7 @@ def _command_argv(event: str, harness: str, repo: Path) -> list[str]:
             script = _script_path().relative_to(repo).as_posix()
         except ValueError as exc:
             raise InstallError("Cloud 物料要求 skill 位于目标仓库内，供云端 checkout 读取") from exc
-        return ["python3", script, "--command", command, "--harness", "copilot", "--owner", OWNER]
+        return ["python3", script, "--command", command, "--harness", "copilot", "--repo", ".", "--owner", OWNER]
     return [
         sys.executable,
         str(_script_path()),
@@ -251,14 +251,16 @@ def _flat_config(data: dict, harness: str, repo: Path, uninstall: bool) -> int:
 
 def _extension(repo: Path, harness: str, apply: bool, uninstall: bool) -> tuple[list[str], Path]:
     adapter = hook_adapter(harness) or {}
+    if adapter.get("kind") == "plugin-export":
+        raise InstallError("WorkBuddy 先用 --plugin-dir 导出，再通过宿主原生 CLI 的 --scope local 安装；见 hooks/README.md")
     if adapter.get("kind") != "extension":
         raise InstallError(f"{harness} 尚无已验证的项目安装契约；见 hooks/README.md 的手工入口与待验证项")
     path = repo / adapter["config_path"]
     source = HOOKS_DIR / harness / adapter["runtime"]
     marker = "// documentation-governance owned entry\n"
     content = (HOOKS_DIR / harness / adapter["entry_template"]).read_text(encoding="utf-8")
-    values = {"SOURCE": source.as_uri(), "PYTHON": sys.executable, "SCRIPT": str(_script_path())}
-    content = re.sub(r"@DOCGOV_(SOURCE|PYTHON|SCRIPT)@",
+    values = {"SOURCE": source.as_uri(), "PYTHON": sys.executable, "SCRIPT": str(_script_path()), "REPO": str(repo)}
+    content = re.sub(r"@DOCGOV_(SOURCE|PYTHON|SCRIPT|REPO)@",
                      lambda match: json.dumps(values[match.group(1)]), content)
     old = path.read_text(encoding="utf-8") if path.exists() else None
     if old is not None and not old.startswith(marker):
@@ -316,7 +318,7 @@ def _workbuddy_plugin(repo: Path, target: Path, apply: bool, uninstall: bool) ->
         _write_json(manifest, expected)
         _write_json(hooks_file, data)
     return ([f"已导出 {target}" if apply and changed else "已导出（无变化）" if not changed else f"dry-run：将导出 {target}",
-             "此操作仅生成本地插件；需在目标 WorkBuddy 导入并验证触发"], hooks_file)
+             "此操作仅导出插件；请在目标工作区通过 WorkBuddy 原生 CLI 安装并启用 --scope local，再重载会话验证触发"], hooks_file)
 
 
 def _event_list(data: dict, event: str) -> list[dict]:
@@ -601,7 +603,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--harness", choices=(*HARNESS_DIRS, "copilot-cloud", "all"), default="all",
                         help="all 仅保留 codex + claude-code；新端必须显式指定")
     parser.add_argument("--repo", default=None, help="目标工作区根（默认当前目录）")
-    parser.add_argument("--plugin-dir", help="WorkBuddy 本地插件导出目录；不启用桌面插件")
+    parser.add_argument("--plugin-dir", help="WorkBuddy 插件导出目录；后续需由宿主原生 CLI 以 --scope local 安装")
     parser.add_argument("--action", choices=("install", "uninstall"), default="install")
     parser.add_argument(
         "--uninstall",

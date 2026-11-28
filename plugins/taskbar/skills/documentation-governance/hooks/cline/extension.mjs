@@ -27,7 +27,16 @@ export default function create(config) {
       });
     },
     hooks: {
-      beforeRun() {
+      async beforeRun() {
+        // Session/workspace changes and local opt-outs invalidate cached context.
+        if (!context || controller?.signal.aborted) return;
+        try {
+          const result = await invoke(config, "cline", { ...envelope(), event: "UserPromptSubmit", prompt: "" }, controller.signal);
+          context = result.additional_context;
+        } catch (error) {
+          context = undefined;
+          console.warn(`documentation-governance: ${error.message}`);
+        }
         if (context) return { appendContext: context };
       },
       async afterRun({ result }) {

@@ -13,13 +13,23 @@
 
 已知项目时明确传 `--project`；未知项目时可省略，在已登记项目中检索。使用自定义配置时持续传本轮选定的 `--config`，不因切换工作目录改用另一份配置。
 
-只有 TaskBar 未安装、项目未登记或旧版 CLI 明确不支持 `search` 时，才回退到文档根内检索。精确 ID 先查已知模块的任务 README，未知模块或模块内未命中时再查文档根：
+优先级固定为 **TaskBar 加速 > skill 自带能力 > rg 等原生工具**。已知准确路径直接读取，不重复搜索。TaskBar 已知不可用时直接跳过；无命中或报错时保留必要诊断，在已确认的项目/文档根内继续使用本地入口：
+
+```text
+python <skill>/scripts/docgov.py detect-workspace --cwd <实际绝对工作目录>
+python <skill>/scripts/docgov.py search <ID或关键词> --cwd <工作目录> --module <已知模块>
+python <skill>/scripts/docgov.py --docs-root <明确文档根> search <ID或关键词> --cwd <工作目录>
+```
+
+`--module` 可省略。本地 `search` 只读取任务 README，在 module/active或archive/task 结构内按 ID、路径及正文做词法匹配，返回真实路径和状态；不建索引、不调用 TaskBar、不改任务。损坏任务单独列入 `errors`，不丢弃其他命中。工作区/文档根关系不确定时先核对实际声明，不自动扩到其他仓库。`detect-workspace --task <准确任务路径>` 可优先检查目标，避免无关损坏材料干扰。
+
+skill 本地入口仍不足以定位时，使用 rg。精确 ID 先查已知模块的任务 README，未知模块或模块内未命中时再查同一文档根：
 
 ```text
 rg -l -F --glob README.md -- "<task_id>" <docsRoot>/<模块>/active <docsRoot>/<模块>/archive
 ```
 
-`docsRoot` 使用项目实际文档根；关键词回退同样限定文档范围。配置或解析错误应如实处理，无命中先核对项目、配置范围与关键词，不把这些情况当作旧版缺少命令，不自动扩大登记范围、安装、升级或初始化。
+`docsRoot` 使用项目实际文档根；关键词回退同样限定文档范围。配置或解析错误应如实处理，不把无命中当作旧版缺少命令，不自动扩大登记范围、安装、升级或初始化。TaskBar 配置损坏或未登记不阻断已经确认范围内的本地任务能力。
 
 - 任务定位只搜索文档根，不搜索 `.agents` 等技能目录；源码定位限定实际实现目录，不从多仓库工作区根递归。`grep -r ... . | head` 不算限定搜索，`head` 只截输出，未凑够结果时仍会扫完依赖与构建目录。
 - `taskbar search` 精确 ID 排在最前，其次标题、模块和目标段，正文权重最低；返回项目、路径、状态与命中词，多候选时据此选择。

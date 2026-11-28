@@ -9,7 +9,11 @@ export default function create(pi, config) {
   const signalFor = (ctx) => ctx.signal ? AbortSignal.any([ctx.signal, lifetime.signal]) : lifetime.signal;
   const envelope = (ctx) => ({ session_id: ctx.sessionManager.getSessionId(), cwd: ctx.cwd });
   const warn = (ctx, error) => ctx.ui.notify(`documentation-governance: ${error.message || error}`, "warning");
-  pi.on("session_start", () => { if (lifetime.signal.aborted) lifetime = new AbortController(); });
+  pi.on("session_start", () => {
+    latest = undefined;
+    bindingContext = undefined;
+    if (lifetime.signal.aborted) lifetime = new AbortController();
+  });
   pi.on("input", async (event, ctx) => {
     if (event.source === "extension") return;
     latest = undefined;

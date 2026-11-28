@@ -3,4 +3,5 @@
       name: taskbar-docgov-dsh
       disabled: true
       # Enable in a profile overlay with python and hookScript pointing to
-      # the installed docgov skill. No process cwd or global project is assumed.
+      # the installed docgov skill and workspaceRoot to the selected workspace.
+      # Cross-workspace detection requires explicit scope: global.

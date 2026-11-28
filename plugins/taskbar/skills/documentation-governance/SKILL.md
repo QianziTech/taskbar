@@ -20,7 +20,7 @@ description: 创建、维护并执行项目 docs 任务包，管理模块分类�
 
 - 已知 README、计划或材料路径：直接读取，不再搜索确认。
 - 只有任务 ID 或关键词：项目已接入且 CLI 支持 `search` 时，优先使用 `taskbar search`；已知项目时明确传 `--project`，沿用本轮选定的 `--config`。
-- TaskBar 未安装、项目未登记或旧版 CLI 不支持 `search` 时，才按细则在文档根内限域检索；不自动安装、升级或初始化。
+- 检索顺序为 **TaskBar 加速 > skill 自带能力 > rg 等原生工具**。TaskBar 不可用、报错或未定位时，在同一已确认范围内使用 `docgov search`，仍不足时再限域检索；保留必要诊断，不自动安装、升级或初始化。
 
 找到任务后按需直接读取源文档；当前 `search` 负责定位，不提供材料正文读取。任务定位不从多仓库工作区根递归搜索，也不搜索 `.agents` 等技能目录。检索约 15 秒仍无结果时取消自己发起的命令并收窄路径，不把运行中的检索留到会话结束。
 
@@ -126,7 +126,9 @@ reviewer 已配置 model 时必须使用当前 Harness 实际暴露的指定模�
 `prepare-review`、`bind`、`classify-followup` 均为按需使用的辅助工具，手工调用可以省略，不是每次收尾的必经步骤。用户已明确确认整体验收通过时走 `record-acceptance → finalize`；模型审查从 `report-complete → formal-review` 开始，归档仍须满足对应验收依据。
 
 Hook 是可选的一次性项目设置，不是每次调用 Skill 的前置动作。
+Hook 先用本地 `detect-workspace` 核对真实任务包与工作区关系，不依赖 TaskBar。默认只处理配置的工作区；显式全局模式逐会话检测。目录未知、目标无效或项目/端禁用时跳过绑定、上下文和状态写入。旧包不要求 task_id，自定义或共享文档根按[工作区范围](hooks/README.md#工作区范围与本地检测)处理；支持任务包不等于启用 Hook 或授权执行。
 只有用户要求接入自动收尾时，按适配说明安装当前项目 Hook；不修改另一 Harness 或全局配置。
+WorkBuddy 使用原生插件的 `local` 安装范围：在目标工作区导出插件后，通过 WorkBuddy 自身 CLI 安装并启用 `--scope local`，不要在桌面插件页按用户级启用。`--plugin-dir` 只是导出位置，`--repo` 只是文档定位起点，都不是运行范围限制。既有用户级安装仅在用户要求迁移时移除，具体步骤见 [WorkBuddy 本地安装](hooks/README.md#workbuddy-工作区本地安装)。
 已接入时，当前提示中的任务路径绑定会话；普通 Stop 不推进生命周期。
 仅在原任务整体目标已兑现、实现 diff 和验证材料就绪后，最终回复独立一行输出 `DOCGOV_COMPLETE`，触发低成本实现审查及归档判定。Hook 不推导或代传用户归档授权；缺少实现 diff 时保留 active，不要求用户为一次文档修订额外确认归档。
 未配置 reviewer 时正常说明缺口；不为输出完成标记而绕过门禁。Hook 故障放行对话结束，但不归档。

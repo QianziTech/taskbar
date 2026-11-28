@@ -7,14 +7,26 @@ export default async function setup(ctx, config) {
   const lifetime = new AbortController();
   const registration = await ctx.session.hook("prompt", async (event) => {
     try {
+      const session = await ctx.session.get({ sessionID: event.sessionID });
       const result = await invoke(config, "opencode", { event: "UserPromptSubmit",
-        session_id: event.sessionID, cwd: ctx.location.directory, prompt: event.prompt.text }, lifetime.signal);
+        session_id: event.sessionID, cwd: session.location?.directory, prompt: event.prompt.text }, lifetime.signal);
       if (result.additional_context && !lifetime.signal.aborted) {
         await ctx.session.instructions.entry.put({ sessionID: event.sessionID,
           key: "documentation-governance", value: result.additional_context });
         sessions.add(event.sessionID);
+      } else if (sessions.has(event.sessionID)) {
+        await ctx.session.instructions.entry.remove({ sessionID: event.sessionID, key: "documentation-governance" });
+        sessions.delete(event.sessionID);
       }
-    } catch (error) { console.warn(`documentation-governance: ${error.message}`); }
+    } catch (error) {
+      console.warn(`documentation-governance: ${error.message}`);
+      if (sessions.has(event.sessionID)) {
+        try {
+          await ctx.session.instructions.entry.remove({ sessionID: event.sessionID, key: "documentation-governance" });
+          sessions.delete(event.sessionID);
+        } catch (cleanupError) { console.warn(`documentation-governance: ${cleanupError.message}`); }
+      }
+    }
   });
   return async () => {
     lifetime.abort();
