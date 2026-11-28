@@ -279,17 +279,24 @@ def _completion_signal(ev: dict) -> bool:
     return isinstance(latest, str) and bool(COMPLETION_RE.search(latest))
 
 
-def _binding_context(rel: str) -> str:
+def _binding_context(rel: str, harness: str) -> str:
+    identity = (
+        f"当前 Hook 声明的 Harness 为 `{harness}`。"
+        f"本会话手工执行 formal-review、substantive-review 或 review-result 时使用 `--harness {harness}`。"
+        if harness in HARNESS_DIRS
+        else "通用 Hook 未声明具体宿主。先根据实际会话确认 Harness，再显式传入 --harness。"
+    )
     return (
-        f"documentation-governance 已绑定任务 {rel}。继续执行用户当前的原始需求；"
+        f"documentation-governance 已绑定任务 {rel}。{identity}继续执行用户当前的原始需求；"
         "治理流程只补充收尾条件，不得改写需求或反复重做已完成工作。"
         "明确要求实施/落地代码时，创建后继任务只是路由步骤，必须在同一会话继续实施；"
         "若当前包明确仅评估/调研，完成时必须说明代码尚未实施，并保留 active 等待实施决策。"
         "局部文档修订、文档校验或阶段完成不触发整包收尾；绑定路径不代表用户要求归档。"
         "完成实现、验证、审查材料和必要的 "
         "SOP/reference 提炼后（无提炼无需额外命令），声明 review_scope 并准备真实验收证据；"
-        "如收到 native_agent_review 请求，立即用当前 Harness 原生只读 Agent 继续低成本实现审查，"
-        "指定模型不可用时让用户选择，不静默替换；未指定型号时继承。实质复检先征得用户确认。"
+        "收到 native_agent_review 后先核对 preference.harness 与实际会话一致，再用本端原生只读 Agent 执行。"
+        "身份不一致或本端无原生 reviewer 时，说明原因并保留待审，不换端或启动其他 CLI。"
+        "指定模型不可用时让用户选择，不静默替换。未指定型号时继承。实质复检先征得用户确认。"
         f"仅原任务整体目标已兑现且有已审查的实现 diff 时，最终回复才输出独立行 {COMPLETION_MARKER}。"
         "用户明确要求归档时可手动 finalize --user-request 引用原话；Hook 不推导或代传归档授权。"
     )
@@ -398,7 +405,7 @@ def _maybe_bind(ev: dict, docs_root: Path, harness: str = "generic") -> dict:
                 "reason": "retained",
                 "task": existing["task_path"],
                 "message": f"保留任务绑定: {existing['task_path']}",
-                "additional_context": _binding_context(existing["task_path"]),
+                "additional_context": _binding_context(existing["task_path"], harness),
             }
         return {"status": "noop", "reason": "no_task_path", "message": "提示中未识别任务路径，不绑定"}
 
@@ -422,7 +429,7 @@ def _maybe_bind(ev: dict, docs_root: Path, harness: str = "generic") -> dict:
         "task": rel,
         "receipt": str(path),
         "message": f"{state}绑定任务: {rel}",
-        "additional_context": _binding_context(rel),
+        "additional_context": _binding_context(rel, harness),
     }
 
 

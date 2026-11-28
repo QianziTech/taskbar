@@ -62,6 +62,20 @@ Copilot Cloud 读取 `copilot/adapter.json`，仅选择 Linux 启动方式，实
 
 Copilot CLI/Cloud 和 Kiro IDE/CLI 使用产品身份：两者分别共用配置搜索路径，不能靠文件名伪造当前运行面。同一产品的运行面分别验收，仍与其他产品隔离 reviewer、pending 请求和绑定。
 
+## Harness 身份从哪里来
+
+docgov 以接入入口显式传给 Python 的 `--harness` 选择会话绑定和 reviewer 配置。下表记录当前各适配器的声明位置。宿主允许注入绑定上下文时，提示会给出相同的标识和手工参数。
+
+| 声明入口 | 宿主标识 |
+| --- | --- |
+| 安装器生成的宿主命令配置 | `codex`、`claude-code`、`codebuddy`、`gemini`、`cursor`、`qwen`、`devin` |
+| WorkBuddy 插件导出的 Hook 命令 | `workbuddy`。接入用的 `.codebuddy/settings.local.json` 路径由宿主共用 |
+| Copilot CLI/Cloud 和 Kiro IDE/CLI 的生成配置 | 分别使用 `copilot` 和 `kiro`。安装目标 `copilot-cloud` 生成的命令仍传 `--harness copilot` |
+| 原生扩展或 bundle 里的 Python 启动调用 | Pi、DSH、OpenCode、Cline 分别传 `pi`、`dsh`、`opencode`、`cline` |
+| 手工 CLI | 主 Agent 根据实际会话传当前端标识。旧 Windsurf/Cascade 目前只有 `windsurf` 手工入口 |
+
+Hook 收到可识别的冲突输入会跳过绑定和推进。检查项包括事件携带的 `harness`、Cursor 的 `cursor_version`、Copilot 的 `sessionId`，以及导入旧双端 Hook 时出现的 Devin `prompt_id`、WorkBuddy/CodeBuddy 共用的 `generation_id` 或无明确宿主的 `timestamp`。这些字段用于识别冲突，`generation_id` 无法区分 WorkBuddy 与 CodeBuddy。普通 shell 直接运行 docgov 时没有 Hook 事件，CLI 按显式参数选配置。派发前仍须核对请求身份与实际会话。
+
 ## 生成与卸载
 
 从 skill 的 `scripts/` 定位命令。省略 `--apply` 只预览，不写配置；`all` 仅保持 Codex + Claude Code，绝不扩为所有新端。

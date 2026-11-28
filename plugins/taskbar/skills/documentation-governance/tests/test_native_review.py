@@ -265,8 +265,11 @@ def test_substantive_uses_current_host_config(native_task):
                                     agent_id="substantive-agent", harness="claude-code", model="claude-substantive")["verdict"] == "pass"
 
 
-@pytest.mark.parametrize("harness", ["codex", "claude-code"])
+@pytest.mark.parametrize("harness", ["codex", "claude-code", "workbuddy"])
 def test_cli_selects_host_config(native_task, harness):
+    if harness == "workbuddy":
+        configure(native_task, "codex", formal={"model": "codex-model"})
+        configure(native_task, "codebuddy", formal={"model": "codebuddy-model"})
     config = configure(native_task, harness, formal={"model": "host-model"})
     cli = Path(__file__).resolve().parents[1] / "scripts/docgov.py"
     result = subprocess.run([sys.executable, "-X", "utf8", "-B", str(cli), "--docs-root", str(native_task.parents[2]),

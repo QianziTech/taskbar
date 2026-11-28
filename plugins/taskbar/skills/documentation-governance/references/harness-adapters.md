@@ -22,11 +22,11 @@
 Claude Code 在 `.claude/reviewers.json` 使用相同结构，把 `provider` 改为 `claude-code`。`provider` 可省略，默认当前 Harness；显式填写时必须与所在目录一致。两个深度可分别配置，只用低成本实现审查时可省略 substantive。
 不填 `model` 时继承当前端会话模型；本地配置文件一旦存在，不再从旧配置补字段。配置无效时直接报错。
 
-手工 `formal-review` / `substantive-review` 传 `--harness <当前端>`；Hook 传入已选身份，并拒绝可识别的跨端导入。例如：
+手工 `formal-review`、`substantive-review` 和 `review-result` 的 `--harness` 使用当前主 Agent 所在会话的宿主标识。Hook 提示给出安装或扩展声明的实际标识。没有提示时，依据当前会话和[身份表](../hooks/README.md#harness-身份从哪里来)确认。共享 skill 路径、配置文件是否存在、模型名称和相似的工具都不能确定宿主。无法确认时先说明情况，暂缓生成或回填请求。
 
 ```text
-docgov formal-review --harness codex --task <任务>
-docgov substantive-review --harness claude-code --task <任务> --approved
+docgov formal-review --harness <当前宿主标识> --task <任务>
+docgov substantive-review --harness <当前宿主标识> --task <任务> --approved
 ```
 
 | Harness 标识 | reviewer 文件 |
@@ -38,6 +38,8 @@ docgov substantive-review --harness claude-code --task <任务> --approved
 
 身份集中于 `scripts/core/harnesses.py`；支持手工请求不表示已验证原生 reviewer 或完整自动收尾。运行面能力与配置生成见 [Hook 表](../hooks/README.md)。Copilot CLI/Cloud、Kiro IDE/CLI 复用同产品配置和身份，运行面分开验收，不能按共用路径猜来源。
 
+WorkBuddy 会话的手工参数是 `--harness workbuddy`，读取 `.workbuddy/reviewers.json`。即使技能从 `.workbuddy/skills` 链接到 `.agents/skills`，或插件启用项写在 `.codebuddy/settings.local.json`，会话身份仍是 `workbuddy`。缺少本端模型配置时按下述旧配置规则处理，不能借用 Codex、Claude Code 或 CodeBuddy 的配置。
+
 旧 `<docs-root>/.governance/reviewers.json` 只读兼容：当前端本地文件不存在且旧级别明确声明相同 `provider` 时才读取；另一端的模型不会被采用。迁移时只把匹配当前端的级别复制到对应新文件，不删除旧文件或改动另一端。旧模型未声明 provider 时先迁移，不猜归属。未传 Harness 的旧调用仅在没有已登记端本地配置时兼容原路径；新调用始终显式传入。
 用户选择模型，不从旧缓存猜可用性，不设统一子代理模型，不修改全局提供方/推理档位/并发。
 不自动重试、换模型或退回确定性验收。
@@ -47,6 +49,7 @@ docgov substantive-review --harness claude-code --task <任务> --approved
 
 `core/provider.py` 不启动第二个 CLI；Python 无法直接调用宿主工具，返回 `review_requested` 和 `dispatch`，由当前主 Agent 完成调用。
 
+- 先核对 `dispatch.preference.harness` 与实际宿主会话。身份不符时保留原请求待审，并说明发起命令选错了身份。确认可在本端审查后，用本端标识重新生成请求。禁止改绑旧请求或另启 CLI。本端缺少原生 reviewer 时说明能力限制并保留待审。
 - 读取 `dispatch.instructions` 与 `reviewer_prompt`；Codex 使用原生 `spawn_agent`，`fork_turns="none"`，只传该审查提示和输入路径。reviewer 只读，不再派发 Agent；这不是工具权限隔离，仍须遵守宿主权限约束。
 - 配置了 model 时，核对本次工具暴露的模型与当前 Harness，显式使用该型号。指定模型未暴露或实际调用明确报告模型不可用时，进入下面的异步选择流程；provider 不匹配时说明配置问题，不自动换 Harness 或调用 CLI 绕过限制。只有未配置 model 时继承当前会话模型。不从旧缓存判断工具能力；没有型号信息只能说明无法核实，不能断言不支持。历史继承派发成功也不能证明指定型号已被调用。
 - 等待真实 Agent 完成，由主 Agent 保存 assessment JSON，执行 `dispatch.completion_argv` 回填真实 Agent ID、Harness 与实际派发型号；继承且工具未报告型号时省略 `--model`，记录 `inherit-current`。已在运行的同一请求继续等待，不重复派发。

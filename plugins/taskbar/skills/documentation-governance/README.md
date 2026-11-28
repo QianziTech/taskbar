@@ -38,7 +38,9 @@ python -m pytest skills/documentation-governance/tests -q
 ```
 
 核心运行使用 Python 标准库；测试依赖 pytest，模型审查依赖当前 Harness 暴露的原生 Agent 工具。
-各端使用自己的 reviewer 配置目录，保留 `.codex/reviewers.json` / `.claude/reviewers.json`；手工审查指定 `--harness`，Hook 传真实身份。待处理请求和绑定按 Harness 隔离，最终验收记录与任务状态共用。配置目录、各端物料与尚缺的真实验收见 [多端 Hook](hooks/README.md)；登记身份不表示该端已具有原生 reviewer。旧共享配置的只读兼容见配置与适配。
+Hook 明示当前标识，手工审查按实际主 Agent 会话传 `--harness`。派发前核对请求身份，使用本端原生 reviewer。声明入口和标识见 [Harness 身份表](hooks/README.md#harness-身份从哪里来)。
+
+各端各用自己的 reviewer 配置目录，保留 `.codex/reviewers.json` / `.claude/reviewers.json`。待处理请求和绑定按 Harness 隔离，最终验收记录与任务状态共用。物料和真实验收进度见 [多端 Hook](hooks/README.md)，旧共享配置兼容见 [配置与适配](references/harness-adapters.md)。
 自动测试使用测试 reviewer 与原生调用结果夹具，覆盖范围隔离、过期结果、实际输入传输、无 Provider 不放行及归档安全；不等于真实模型验收能力已验证。
 严格目录规范检查仍可单独运行 `scripts/validate_docs_structure.py`，不作为默认成果验收门禁。
 

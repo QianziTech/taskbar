@@ -55,9 +55,12 @@ def test_review_request_and_result_find_each_identity(docs, monkeypatch, harness
     request = provider.request_review(task, capture(task), "formal", harness=harness)
     assert (task / f"reviews/formal-{harness}-request.json").exists()
     assert (task / f"reviews/formal-{harness}-input.json").exists()
+    instructions = request["dispatch"]["instructions"]
+    assert instructions.startswith(f"此请求声明的 Harness 为 `{harness}`")
+    assert instructions.index("先核对") < instructions.index("使用当前 Harness 原生 Agent")
     if harness != "codex":
-        assert "request_user_input_async" not in request["dispatch"]["instructions"]
-        assert "fork_turns" not in request["dispatch"]["instructions"]
+        assert "request_user_input_async" not in instructions
+        assert "fork_turns" not in instructions
     assessment = {"verdict": "fail", "criteria": [], "acceptance_gaps": ["fixture gap"], "followup_candidates": []}
     rejected = provider.complete_review(task, "active", request["dispatch"]["request_id"], assessment,
                                         agent_id="fixture", harness="other", model="configured")
@@ -117,6 +120,7 @@ def test_cursor_correlates_response_and_never_reuses_old_marker(docs):
 def test_imported_hook_does_not_claim_other_harness(docs):
     task = write_task(docs, "inventory", "identity")
     for extra in ({"cursor_version": "test", "conversation_id": "s"}, {"sessionId": "s"}, {"harness": "dsh"},
+                  {"generation_id": "workbuddy-turn"}, {"prompt_id": "devin-turn"},
                   {"timestamp": "2026-11-27T12:00:00Z"}):
         result = handle_event({"event": "UserPromptSubmit", "session_id": "s", "prompt": str(task), **extra}, docs, harness="claude-code")
         assert result["reason"] == "harness_mismatch"
@@ -243,7 +247,16 @@ def test_installed_pi_loader_and_boundary_dispatch(docs):
 
 def test_workbuddy_unknown_stop_reason_cannot_report_complete(docs):
     task = write_task(docs, "inventory", "workbuddy")
-    bind(docs, task, "workbuddy")
+    event = {"event": "UserPromptSubmit", "session_id": "shared", "generation_id": "current"}
+    first = handle_event(dict(event, prompt=str(task)), docs, harness="workbuddy")
+    retained = handle_event(dict(event, prompt="继续"), docs, harness="workbuddy")
+    for bound in (first, retained):
+        context = _output(bound, "userpromptsubmit", "workbuddy")["hookSpecificOutput"]["additionalContext"]
+        assert "当前 Hook 声明的 Harness 为 `workbuddy`" in context
+        assert "--harness workbuddy" in context
+        assert "先核对 preference.harness" in context
+        assert "--harness codex" not in context
+    assert governance.read_binding(docs, "shared", "codex") is None
     result = handle_event({"event": "Stop", "session_id": "shared", "generation_id": "current",
                            "last_assistant_message": "DOCGOV_COMPLETE", "background_tasks": [], "session_crons": []},
                           docs, harness="workbuddy")
