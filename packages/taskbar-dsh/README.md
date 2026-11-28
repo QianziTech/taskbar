@@ -15,6 +15,8 @@
 
 ## 构建与安装
 
+Client 源码按职责组织：`src/client.tsx` 只注册 DSH Slot，`client/Panel.tsx` 负责页面切换，`client/tasks/` 维护任务列表与材料阅读，`client/workspaces/` 维护工作区列表及编辑表单，`client/shared/` 复用请求、取消和诊断显示。构建后仍交付 DSH 要求的单个 `dist/client.js` 入口。
+
 从 TaskBar 仓库根执行：
 
 ```powershell
