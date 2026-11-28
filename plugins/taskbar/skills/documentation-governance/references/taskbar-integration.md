@@ -69,7 +69,7 @@ taskbar modules set 上海飞云 --name 上海飞云 --description "客户定制
 taskbar list --project warehousing --json
 ```
 
-核对本次任务的 projectId、taskId、module、classification、readme 和原正式状态；目录调整后确认仍为原 ID。只需要看单个任务时可加 --task。list 会刷新本机 SQLite 身份索引；只读请求直接检查配置与源文档，必要时使用 `sync --dry-run`，不把 list 当作零写入命令。
+核对本次任务的 projectId、taskId、module、classification、readme 和原正式状态；目录调整后确认仍为原 ID。只需要看单个任务时可加 --task。list 会刷新本机 SQLite 身份索引，不把它当作零写入命令。只需按 ID 或关键词定位任务时，按[检索入口](retrieval-routing.md)优先使用只读的 `taskbar search`，命中后直接读取源文档；需要材料清单与诊断时可使用 `sync --dry-run`。
 
 退出 0 表示本次命令成功；退出 1 检查 errors 中的单包问题，init 的项目登记可能已经保存，不反复 init 覆盖处理；退出 2 处理具体参数、配置或运行环境错误。无法完成联动时保留已完成文档并准确说明缺口，不虚报任务已分类或已同步。sync --dry-run 的材料缺口、尚未配置的目的地与分类登记是不同问题，不为分类操作扩大材料范围或触发上传。
 
