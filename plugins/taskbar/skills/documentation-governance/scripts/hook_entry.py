@@ -13,6 +13,7 @@ import hashlib
 import json
 import os
 import re
+import socket
 import sys
 from pathlib import Path
 
@@ -260,7 +261,7 @@ def _completion_signal(ev: dict) -> bool:
     return isinstance(latest, str) and bool(COMPLETION_RE.search(latest))
 
 
-def _binding_context(rel: str, harness: str) -> str:
+def _binding_context(rel: str, harness: str, session: str) -> str:
     identity = (
         f"当前 Hook 声明的 Harness 为 `{harness}`。"
         f"本会话手工执行 formal-review、substantive-review 或 review-result 时使用 `--harness {harness}`。"
@@ -273,6 +274,9 @@ def _binding_context(rel: str, harness: str) -> str:
         "明确要求实施/落地代码时，创建后继任务只是路由步骤，必须在同一会话继续实施；"
         "若当前包明确仅评估/调研，完成时必须说明代码尚未实施，并保留 active 等待实施决策。"
         "局部文档修订、文档校验或阶段完成不触发整包收尾；绑定路径不代表用户要求归档。"
+        "实际实施、验证或需要保留的澄清发生后，按 Skill 写入执行日志。"
+        f"当前来源使用 record-execution --harness {harness} --binding {json.dumps(session, ensure_ascii=False)}；"
+        "执行前核对任务，普通问答只读。"
         "完成实现、验证、审查材料和必要的 "
         "SOP/reference 提炼后（无提炼无需额外命令），声明 review_scope 并准备真实验收证据；"
         "收到 native_agent_review 后先核对 preference.harness 与实际会话一致，再用本端原生只读 Agent 执行。"
@@ -286,6 +290,18 @@ def _binding_context(rel: str, harness: str) -> str:
 def _session_id(ev: dict) -> str | None:
     value = ev.get("session_id") or ev.get("run_id")
     return str(value) if value else None
+
+
+def _execution_source(ev: dict) -> dict:
+    return {
+        "session_id": ev.get("session_id") or None,
+        "run_id": ev.get("run_id") or None,
+        "turn_id": ev.get("turn_id") or None,
+        "message_id": ev.get("message_id") or None,
+        "session_link": ev.get("session_link") or ev.get("session_url") or None,
+        "transcript_path": ev.get("transcript_path") or None,
+        "device": socket.gethostname(),
+    }
 
 
 def _review_identity(task_dir: Path | None) -> object:
@@ -380,13 +396,14 @@ def _maybe_bind(ev: dict, docs_root: Path, harness: str = "generic") -> dict:
         existing = read_binding(docs_root, session_id, harness)
         if existing and existing.get("task_path"):
             update_binding_receipt(docs_root, session_id,
-                                   {"response": None, "turn_id": ev.get("turn_id")}, harness)
+                                   {"response": None, "turn_id": ev.get("turn_id"),
+                                    "execution_source": _execution_source(ev)}, harness)
             return {
                 "status": "bound",
                 "reason": "retained",
                 "task": existing["task_path"],
                 "message": f"保留任务绑定: {existing['task_path']}",
-                "additional_context": _binding_context(existing["task_path"], harness),
+                "additional_context": _binding_context(existing["task_path"], harness, session_id),
             }
         return {"status": "noop", "reason": "no_task_path", "message": "提示中未识别任务路径，不绑定"}
 
@@ -403,6 +420,7 @@ def _maybe_bind(ev: dict, docs_root: Path, harness: str = "generic") -> dict:
             rel,
             harness,
             turn_id=ev.get("turn_id"),
+            execution_source=_execution_source(ev),
         )
     except Exception as exc:  # fail-open: binding must not block the prompt
         # Binding must never prevent the user's prompt from being processed.
@@ -413,7 +431,7 @@ def _maybe_bind(ev: dict, docs_root: Path, harness: str = "generic") -> dict:
         "task": rel,
         "receipt": str(path),
         "message": f"已绑定任务: {rel}",
-        "additional_context": _binding_context(rel, harness),
+        "additional_context": _binding_context(rel, harness, session_id),
     }
 
 
