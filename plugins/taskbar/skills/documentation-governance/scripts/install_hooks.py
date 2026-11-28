@@ -17,8 +17,19 @@ import sys
 import tempfile
 from pathlib import Path
 
+from core.harnesses import HARNESS_DIRS, LEGACY_HARNESSES, HOOKS_DIR, hook_adapter
+from adapters.native import EVENT_COMMANDS, event_name
+
 OWNER = "documentation-governance"
 EVENTS = ("UserPromptSubmit", "Stop")
+
+
+def _events(harness: str) -> tuple[str, ...]:
+    return tuple((hook_adapter(harness) or {}).get("events", EVENTS))
+
+
+def _hook_command(event: str) -> str:
+    return EVENT_COMMANDS.get(event_name({"event": event}), event)
 
 
 class InstallError(Exception):
@@ -47,6 +58,9 @@ def _shell_arg(value: str) -> str:
 
 def _command(event: str, harness: str, repo: Path) -> str:
     args = _command_argv(event, harness, repo)
+    if (hook_adapter(harness) or {}).get("launch") == "bash":
+        # These hosts use Bash on Windows; backslashes must not become escapes.
+        return shlex.join([arg.replace("\\", "/") if "\\" in arg else arg for arg in args])
     if os.name == "nt":
         return subprocess.list2cmdline(args)
     return " ".join(_shell_arg(arg) for arg in args)
@@ -54,13 +68,15 @@ def _command(event: str, harness: str, repo: Path) -> str:
 
 def _command_argv(event: str, harness: str, repo: Path) -> list[str]:
     """Return the hook process argv without involving a shell."""
-    # The platform event name is not the hook_entry command name.  Keep the
-    # mapping in the installer so generated handlers always use the small,
-    # stable command surface accepted by hook_entry.py.
-    command = {
-        "UserPromptSubmit": "bind",
-        "Stop": "stop",
-    }.get(event, event)
+    # Per-host definitions map native events to the existing core commands.
+    command = _hook_command(event)
+    if (hook_adapter(harness) or {}).get("launch") == "cloud-bash":
+        # Cloud executes a checked-out copy, never paths from this Windows machine.
+        try:
+            script = _script_path().relative_to(repo).as_posix()
+        except ValueError as exc:
+            raise InstallError("Cloud 物料要求 skill 位于目标仓库内，供云端 checkout 读取") from exc
+        return ["python3", script, "--command", command, "--harness", "copilot", "--owner", OWNER]
     return [
         sys.executable,
         str(_script_path()),
@@ -85,7 +101,7 @@ def _owned(command: object, event: str | None = None) -> bool:
         return False
     if event is None:
         return True
-    aliases = [event]
+    aliases = [event, _hook_command(event)]
     if event.lower() == "userpromptsubmit":
         aliases.append("bind")
     elif event.lower() == "stop":
@@ -174,7 +190,8 @@ def _write_json(path: Path, data: dict) -> None:
 
 
 def _hook_group(event: str, harness: str, repo: Path) -> dict:
-    if harness == "claude-code":
+    adapter = hook_adapter(harness) or {}
+    if adapter.get("launch") == "exec":
         # Exec form preserves stdin JSON and bypasses PowerShell / Git Bash
         # tokenization. This matters for backslashes, quotes and newlines in
         # Windows prompts and assistant messages.
@@ -193,9 +210,113 @@ def _hook_group(event: str, harness: str, repo: Path) -> dict:
         "command": command,
         "timeout": 120,
     }
-    if harness == "codex" and os.name == "nt":
+    if adapter.get("command_windows") and os.name == "nt":
         handler["commandWindows"] = command
     return {"hooks": [handler]}
+
+
+def _flat_handler(event: str, harness: str, repo: Path) -> dict:
+    argv = _command_argv(event, harness, repo)
+    launch = (hook_adapter(harness) or {}).get("launch")
+    if launch == "exec":
+        return {"type": "command", "exec": argv[0], "args": argv[1:], "timeoutSec": 120}
+    if launch == "cloud-bash":
+        return {"type": "command", "bash": shlex.join(argv), "timeoutSec": 120}
+    return {"command": _command(event, harness, repo), "timeout": 120}
+
+
+def _flat_owned(entry: object, event: str) -> bool:
+    if not isinstance(entry, dict):
+        return False
+    if "exec" in entry:
+        return _owned([entry["exec"], *entry.get("args", [])], event)
+    return _owned(entry.get("command") or entry.get("bash"), event)
+
+
+def _flat_config(data: dict, harness: str, repo: Path, uninstall: bool) -> int:
+    if "version" in data and data["version"] != 1:
+        raise InstallError("仅支持 version: 1 的项目 Hook 配置")
+    if not uninstall:
+        data.setdefault("version", 1)
+    changed = 0
+    for event in _events(harness):
+        entries = _event_list(data, event)
+        kept = [entry for entry in entries if not _flat_owned(entry, event)]
+        desired = kept if uninstall else [*kept, _flat_handler(event, harness, repo)]
+        if desired != entries:
+            entries[:] = desired
+            changed += 1
+    return changed
+
+
+def _extension(repo: Path, harness: str, apply: bool, uninstall: bool) -> tuple[list[str], Path]:
+    adapter = hook_adapter(harness) or {}
+    if adapter.get("kind") != "extension":
+        raise InstallError(f"{harness} 尚无已验证的项目安装契约；见 hooks/README.md 的手工入口与待验证项")
+    path = repo / adapter["config_path"]
+    source = HOOKS_DIR / harness / adapter["runtime"]
+    marker = "// documentation-governance owned entry\n"
+    content = (HOOKS_DIR / harness / adapter["entry_template"]).read_text(encoding="utf-8")
+    values = {"SOURCE": source.as_uri(), "PYTHON": sys.executable, "SCRIPT": str(_script_path())}
+    content = re.sub(r"@DOCGOV_(SOURCE|PYTHON|SCRIPT)@",
+                     lambda match: json.dumps(values[match.group(1)]), content)
+    old = path.read_text(encoding="utf-8") if path.exists() else None
+    if old is not None and not old.startswith(marker):
+        raise InstallError(f"{path} 不是本工具入口，保留原文件")
+    if uninstall:
+        if old is None:
+            return ["没有本工具注入的条目，无需卸载"], path
+        if apply:
+            path.unlink()
+        return ["已移除" if apply else f"dry-run：将移除 {path}"], path
+    if old == content:
+        return ["已安装（无变化）"], path
+    if apply:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+    return [f"已写入 {path}" if apply else f"dry-run：将写入 {path}", f"项目扩展需按 {harness} 信任流程加载"], path
+
+
+def _kiro_config(data: dict, repo: Path, uninstall: bool) -> bool:
+    if data.get("version", "v1") != "v1" or not isinstance(data.get("hooks", []), list):
+        raise InstallError("Kiro 仅支持 IDE 1.x / CLI V3 的 version: v1、hooks 数组")
+    entries = data.get("hooks", [])
+    kept = [entry for entry in entries if not (
+        isinstance(entry, dict) and isinstance(entry.get("action"), dict)
+        and _owned(entry["action"].get("command")))]
+    desired = kept if uninstall else kept + [
+        {"name": f"documentation-governance-{_hook_command(event)}", "trigger": event,
+         "action": {"type": "command", "command": _command(event, "kiro", repo)}, "timeout": 120}
+        for event in _events("kiro")]
+    if entries == desired:
+        return False
+    data.update(version="v1", hooks=desired)
+    return True
+
+
+def _workbuddy_plugin(repo: Path, target: Path, apply: bool, uninstall: bool) -> tuple[list[str], Path]:
+    """Export a locally importable plugin, never assume a private desktop settings path."""
+    adapter = hook_adapter("workbuddy")
+    manifest = target / adapter["manifest_path"]
+    expected = adapter["manifest"]
+    hooks_file = target / expected["hooks"]
+    current = _read_json(manifest)
+    if current and current != expected:
+        raise InstallError(f"{manifest} 不是本工具生成的入口，保留原文件")
+    data = _read_json(hooks_file)
+    if uninstall:
+        changed = sum(_remove_owned(data, event) for event in _events("workbuddy"))
+        if apply and changed:
+            _write_json(hooks_file, data)
+        return ["已移除本工具 Hook 条目" if apply and changed else "没有条目或 dry-run；未改动插件"], hooks_file
+    changed = current != expected
+    for event in _events("workbuddy"):
+        changed = _merge_event(data, event, "workbuddy", repo) or changed
+    if apply and changed:
+        _write_json(manifest, expected)
+        _write_json(hooks_file, data)
+    return ([f"已导出 {target}" if apply and changed else "已导出（无变化）" if not changed else f"dry-run：将导出 {target}",
+             "此操作仅生成本地插件；需在目标 WorkBuddy 导入并验证触发"], hooks_file)
 
 
 def _event_list(data: dict, event: str) -> list[dict]:
@@ -383,16 +504,24 @@ def _git_tracks(repo: Path, path: Path) -> bool:
 
 
 def _install(repo: Path, harness: str, apply: bool) -> tuple[list[str], Path]:
-    if harness == "codex":
-        path = repo / ".codex" / "hooks.json"
-    else:
-        path = repo / ".claude" / "settings.local.json"
+    adapter = hook_adapter(harness) or {}
+    if adapter.get("kind") != "command":
+        return _extension(repo, harness, apply, False)
+    path = repo / adapter["config_path"]
+    layout = adapter["layout"]
     existed = path.exists()
     data = _read_json(path)
+    if layout == "root-groups":
+        data = {"hooks": data}
     changed = _migrate_legacy_codex(data) if harness == "codex" else False
-    for event in EVENTS:
-        if _merge_event(data, event, harness, repo):
-            changed = True
+    if layout == "kiro":
+        changed = _kiro_config(data, repo, False)
+    elif layout == "flat":
+        changed = bool(_flat_config(data, harness, repo, False)) or changed
+    else:
+        for event in _events(harness):
+            if _merge_event(data, event, harness, repo):
+                changed = True
     actions: list[str] = []
     if not changed:
         actions.append("已安装（无变化）")
@@ -402,19 +531,25 @@ def _install(repo: Path, harness: str, apply: bool) -> tuple[list[str], Path]:
     if not apply:
         actions.append(f"dry-run：将写入 {path}")
         return actions, path
-    _write_json(path, data)
+    _write_json(path, data["hooks"] if layout == "root-groups" else data)
     if harness == "codex" and existed and _git_tracks(repo, path):
         actions.append("已跟踪的 Codex 配置仅做本地合并，未设置 skip-worktree")
     if harness == "codex" and _codex_exclude(repo, created=not existed):
         actions.append("已将本地 Codex Hook 配置加入 .git/info/exclude")
     actions.append(f"已写入 {path}")
-    actions.append("Codex 项目 Hook 需要在 /hooks 中信任后生效" if harness == "codex" else "Claude Code 项目 Hook 需要工作区信任")
+    actions.append("Codex 项目 Hook 需要在 /hooks 中信任后生效" if harness == "codex" else f"{harness} 配置已生成；仍需宿主加载/信任与真实触发验收")
     return actions, path
 
 
 def _uninstall(repo: Path, harness: str, apply: bool) -> tuple[list[str], Path]:
-    path = repo / (".codex/hooks.json" if harness == "codex" else ".claude/settings.local.json")
+    adapter = hook_adapter(harness) or {}
+    if adapter.get("kind") != "command":
+        return _extension(repo, harness, apply, True)
+    path = repo / adapter["config_path"]
+    layout = adapter["layout"]
     data = _read_json(path)
+    if layout == "root-groups":
+        data = {"hooks": data}
     legacy_owned = 0
     if harness == "codex":
         # Clean up the pre-root-hooks shape as well, so uninstall is safe to
@@ -429,12 +564,14 @@ def _uninstall(repo: Path, harness: str, apply: bool) -> tuple[list[str], Path]:
                             for handler in entry["hooks"]
                         )
         _migrate_legacy_codex(data)
-    removed = sum(_remove_owned(data, event) for event in EVENTS)
+    removed = (_kiro_config(data, repo, True) if layout == "kiro" else
+               _flat_config(data, harness, repo, True) if layout == "flat"
+               else sum(_remove_owned(data, event) for event in _events(harness)))
     total_removed = removed + legacy_owned
     if total_removed == 0:
         return ["没有本工具注入的条目，无需卸载"], path
     if apply:
-        _write_json(path, data)
+        _write_json(path, data["hooks"] if layout == "root-groups" else data)
         return [f"已移除 {total_removed} 条 docgov 注入: {path}"], path
     return [f"dry-run：将移除 {total_removed} 条 docgov 注入: {path}"], path
 
@@ -461,8 +598,10 @@ def uninstall_claude_code(repo: Path, apply: bool) -> tuple[list[str], Path]:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="安装/卸载 docgov 项目级 Hook")
-    parser.add_argument("--harness", choices=("codex", "claude-code", "all"), default="all")
+    parser.add_argument("--harness", choices=(*HARNESS_DIRS, "copilot-cloud", "all"), default="all",
+                        help="all 仅保留 codex + claude-code；新端必须显式指定")
     parser.add_argument("--repo", default=None, help="目标工作区根（默认当前目录）")
+    parser.add_argument("--plugin-dir", help="WorkBuddy 本地插件导出目录；不启用桌面插件")
     parser.add_argument("--action", choices=("install", "uninstall"), default="install")
     parser.add_argument(
         "--uninstall",
@@ -482,7 +621,7 @@ def main() -> int:
             if callable(reconfigure):
                 reconfigure(encoding="utf-8")
         repo = _resolve_repo(args.repo)
-        harnesses = ["codex", "claude-code"] if args.harness == "all" else [args.harness]
+        harnesses = LEGACY_HARNESSES if args.harness == "all" else [args.harness]
         action = "uninstall" if args.uninstall else args.action
         # ``--uninstall`` is the historical action-style shorthand; unlike
         # ``--action uninstall`` it performs the requested removal directly.
@@ -491,7 +630,9 @@ def main() -> int:
         exit_code = 0
         for harness in harnesses:
             try:
-                if action == "install":
+                if harness == "workbuddy" and args.plugin_dir:
+                    actions, path = _workbuddy_plugin(repo, Path(args.plugin_dir).resolve(), apply, action == "uninstall")
+                elif action == "install":
                     actions, path = _install(repo, harness, apply)
                 else:
                     actions, path = _uninstall(repo, harness, apply)
@@ -500,8 +641,8 @@ def main() -> int:
                 print(f"[{harness}]\n  错误: {exc}", file=sys.stderr)
                 continue
             print(f"[{harness}]")
-            for action in actions:
-                print(f"  {action}")
+            for message in actions:
+                print(f"  {message}")
             if args.verbose:
                 print(f"  配置: {path}")
         return exit_code

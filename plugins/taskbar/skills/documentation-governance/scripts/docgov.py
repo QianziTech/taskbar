@@ -22,6 +22,7 @@ from core import formal as formal_mod
 from core import review as review_mod
 from core import tasks as tasks_mod
 from core.paths import TaskError, parse_task, resolve_docs_root
+from core.harnesses import HARNESS_DIRS
 
 
 def _parse_task(args) -> dict:
@@ -312,11 +313,11 @@ def build_parser() -> argparse.ArgumentParser:
     add_task(p, "report-complete")
     p = sub.add_parser("formal-review", help="运行低成本实现审查并推进状态")
     add_task(p, "formal-review")
-    p.add_argument("--harness", choices=("codex", "claude-code"), help="当前 Harness，选择其工作区 reviewer 配置")
+    p.add_argument("--harness", choices=tuple(HARNESS_DIRS), help="当前 Harness，选择其工作区 reviewer 配置")
     p.add_argument("--recheck", action="store_true", help="显式重审已 accepted/review_blocked 任务的新基线")
     p = sub.add_parser("substantive-review", help="经用户选择后执行高级模型只读复检")
     add_task(p, "substantive-review")
-    p.add_argument("--harness", choices=("codex", "claude-code"), help="当前 Harness，选择其工作区 reviewer 配置")
+    p.add_argument("--harness", choices=tuple(HARNESS_DIRS), help="当前 Harness，选择其工作区 reviewer 配置")
     p.add_argument("--approved", action="store_true", help="用户已明确选择高级复检；不自动设置")
     p = sub.add_parser("review-result", help="回填真实原生 Agent 的审查结果，不允许跳过请求/基线")
     add_task(p, "review-result")

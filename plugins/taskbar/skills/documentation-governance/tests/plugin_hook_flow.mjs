@@ -1,0 +1,53 @@
+import assert from "node:assert/strict";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { readFile, readdir } from "node:fs/promises";
+
+const [skill, workspace, python, task] = process.argv.slice(2);
+const config = { python, script: path.join(skill, "scripts/hook_entry.py") };
+const readme = path.join(task, "README.md");
+const before = await readFile(readme, "utf8");
+
+// Public SDK callbacks + actual Python process; this is not client-loading evidence.
+const { default: createCline } = await import(pathToFileURL(path.join(skill, "hooks/cline/extension.mjs")));
+const cline = createCline(config);
+let command;
+let dispose;
+cline.setup({ registerCommand: (value) => { command = value; } }, {
+  cwd: workspace, session: { sessionId: "cline-fixture" }, onDispose: (fn) => { dispose = fn; },
+});
+assert.equal(command.name, "docgov-bind");
+assert.match(await command.handler(`"${task}"`), /绑定/);
+assert.match(cline.hooks.beforeRun().appendContext, /documentation-governance/);
+for (const status of ["failed", "aborted", "completed"]) {
+  await cline.hooks.afterRun({ result: { status, outputText: "DOCGOV_COMPLETE", runId: "current" } });
+}
+assert.equal(await readFile(readme, "utf8"), before);
+dispose();
+
+const { default: setupOpenCode } = await import(pathToFileURL(path.join(skill, "hooks/opencode/extension.mjs")));
+let prompt;
+let stopped = false;
+const contexts = new Map();
+const stop = await setupOpenCode({ location: { directory: workspace }, session: {
+  hook: async (name, handler) => {
+    assert.equal(name, "prompt"); prompt = handler;
+    return { dispose: async () => { stopped = true; } };
+  },
+  instructions: { entry: {
+    put: async (entry) => { contexts.set(entry.sessionID, entry.value); },
+    remove: async (entry) => { contexts.delete(entry.sessionID); },
+  } },
+} }, config);
+const event = { sessionID: "opencode-fixture", prompt: { text: `执行 "${task}"` } };
+await prompt(event);
+assert.equal(event.prompt.text, `执行 "${task}"`);
+assert.match(contexts.get(event.sessionID), /documentation-governance/);
+await stop();
+assert(stopped);
+assert.equal(contexts.size, 0);
+assert.equal(await readFile(readme, "utf8"), before);
+const records = await Promise.all((await readdir(path.join(workspace, "docs/.governance/bindings")))
+  .map(async (name) => JSON.parse(await readFile(path.join(workspace, "docs/.governance/bindings", name), "utf8"))));
+assert.deepEqual(new Set(records.map((record) => record.harness)), new Set(["cline", "opencode"]));
+console.log("Cline/OpenCode callback and Python transport contracts passed; no client or model invoked");

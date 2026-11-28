@@ -1,0 +1,14 @@
+{
+  "kind": "plugin-export",
+  "layout": "groups",
+  "launch": "bash",
+  "events": { "UserPromptSubmit": "bind", "Stop": "stop" },
+  "output": "codebuddy",
+  "manifest_path": ".codebuddy-plugin/plugin.json",
+  "manifest": {
+    "name": "taskbar-documentation-governance",
+    "version": "0.0.0",
+    "description": "TaskBar docgov hooks for WorkBuddy",
+    "hooks": "./hooks/hooks.json"
+  }
+}

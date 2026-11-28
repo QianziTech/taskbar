@@ -105,6 +105,8 @@ pwsh -File scripts/set-documentation-skill.ps1 -Harness codex -Disable
 
 重新加载或重启对应 Agent 后使用。若已通过插件安装同一 skill，不再创建本地入口。链接操作不安装 Hook、不配置 reviewer，也不改用户全局设置。
 
+多 Harness 的 Hook 配置生成、Pi/DSH/OpenCode/Cline 扩展及部分支持边界见 [Hook 入口与验收状态](plugins/taskbar/skills/documentation-governance/hooks/README.md)。默认不启用，真实客户端与 reviewer 验收按端记录；安装器的 `all` 仍只表示 Codex 和 Claude Code。
+
 设计物料与正式任务包位于独立 `docs` 仓库，任务包按 `docs/<模块>/active/YYYY-MM-DD-任务概要/` 建立，模块包括项目初始化、任务包接入、同步备份、飞书看板、定时同步。任务当前保持 active，实施结果写入对应 verification；本轮未启动生命周期审查或归档。
 
 在仓库根运行：

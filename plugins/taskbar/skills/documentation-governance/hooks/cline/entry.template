@@ -1,0 +1,3 @@
+// documentation-governance owned entry
+import create from @DOCGOV_SOURCE@;
+export default create({ python: @DOCGOV_PYTHON@, script: @DOCGOV_SCRIPT@ });

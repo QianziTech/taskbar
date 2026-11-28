@@ -1,0 +1,6 @@
+{
+  "kind": "bundle",
+  "runtime": "index.mjs",
+  "events": { "UserPromptSubmit": "bind", "Stop": "stop" },
+  "output": "internal"
+}

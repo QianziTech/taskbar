@@ -1,0 +1,6 @@
+- insert:
+    - id: taskbar-documentation-governance
+      name: taskbar-docgov-dsh
+      disabled: true
+      # Enable in a profile overlay with python and hookScript pointing to
+      # the installed docgov skill. No process cwd or global project is assumed.

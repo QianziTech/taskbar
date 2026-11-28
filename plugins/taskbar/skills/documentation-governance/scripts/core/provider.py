@@ -13,9 +13,9 @@ from pathlib import Path
 
 from .lifecycle import atomic_write
 from .paths import TaskError
+from .harnesses import HARNESS_DIRS
 
 SCHEMA_PATH = Path(__file__).resolve().parents[1] / "schemas" / "review-result.schema.json"
-HARNESS_DIRS = {"codex": ".codex", "claude-code": ".claude"}
 
 
 class NativeReviewRequired(Exception):
@@ -27,7 +27,7 @@ class NativeReviewRequired(Exception):
 
 def reviewer_config_path(task_dir: Path, harness: str) -> Path:
     if harness not in HARNESS_DIRS:
-        raise TaskError("审查 Harness 必须为 codex 或 claude-code")
+        raise TaskError(f"不支持的审查 Harness: {harness}；可选：{', '.join(HARNESS_DIRS)}")
     return task_dir.parents[3] / HARNESS_DIRS[harness] / "reviewers.json"
 
 
@@ -35,7 +35,7 @@ def preferences(task_dir: Path, kind: str, harness: str | None = None) -> dict:
     legacy_path = task_dir.parents[2] / ".governance" / "reviewers.json"
     path = reviewer_config_path(task_dir, harness) if harness else legacy_path
     if not harness and any(reviewer_config_path(task_dir, h).exists() for h in HARNESS_DIRS):
-        raise TaskError("请传 --harness codex 或 --harness claude-code，读取对应工作区 reviewer 配置")
+        raise TaskError("请传 --harness <当前端>，读取对应工作区 reviewer 配置")
     local = path.exists() if harness else False
     if harness and not local:
         path = legacy_path
@@ -111,18 +111,22 @@ def request_review(task_dir: Path, package: dict, kind: str, *, automatic: bool 
     completion = [sys.executable, str(Path(__file__).resolve().parents[1] / "docgov.py"),
                   "--docs-root", str(task_dir.parents[2]), "review-result", "--task", str(task_dir),
                   "--request-id", request_id, "--agent-id", "<实际工具返回的AgentID>",
-                  "--harness", "<当前Harness>", "--json-file", "<Agent输出JSON文件>"]
+                  "--harness", harness or "<当前Harness>", "--json-file", "<Agent输出JSON文件>"]
+    selection = ("用 request_user_input_async 弹出模型选择问题（不可用时普通提问），"
+                 if harness == "codex" else "用当前宿主实际提供的提问工具或对话让用户选择模型，")
+    config_location = str(reviewer_config_path(task_dir, harness)) if harness else "当前 Harness 的 reviewers.json"
     instructions = (
         "已授权的审查无需重复确认。使用当前 Harness 原生 Agent 工具继续："
         "已配置 model 时必须使用该型号，并确认它在本次工具模型清单中明确可用且 provider 匹配当前 Harness；"
         "指定型号未暴露或调用明确报告模型不可用时，读取当前会话实际可用模型列表，说明问题和依据，"
-        "用 request_user_input_async 弹出模型选择问题（不可用时普通提问），列出可用型号及简短取舍，"
+        + selection + "列出可用型号及简短取舍，"
         "等待选择期间继续不依赖该审查的工作，不结束或阻断现有对话；不得把预选项或等待超时当成用户选择。"
-        "用户选定后只更新当前 Harness 工作区目录（.codex/.claude）下 reviewers.json 对应级别的 model，"
+        f"用户选定后只更新 {config_location} 对应级别的 model，"
         "不修改另一端或 docs/.governance 中的旧配置；重新生成请求再显式派发；"
         "已有运行中 Agent 不改绑模型。Harness 不匹配时说明配置问题，不自动切换 Harness。"
         "仅未配置 model 时省略 model/effort 覆盖，继承当前会话模型。不得查询旧缓存猜型号、"
-        "切换 Harness 或改全局配置。创建一个干净上下文的只读 reviewer，Codex 使用 fork_turns=none，"
+        "切换 Harness 或改全局配置。创建一个干净上下文的只读 reviewer，"
+        + ("Codex 使用 fork_turns=none，" if harness == "codex" else "") +
         "不传整段对话，不允许嵌套派发。若此 request 已有运行中的 Agent，等待/继续同一个，不重复创建。"
         "等待真实 Agent 完成后，由主 Agent 保存其 JSON 并执行下面回填命令；不能自己编造 reviewer 结论。"
         "显式型号派发成功后回填 --model 为实际派发型号；继承时仅工具报告型号才传 --model，否则记录 inherit-current。"
@@ -150,7 +154,7 @@ def complete_review(task_dir: Path, area: str, request_id: str, assessment: dict
         return {"status": "blocked", "message": "回填需要 active 任务与真实 Agent ID/Harness"}
     request = None
     for stem in (f"{kind}{suffix}" for kind in ("formal", "substantive")
-                 for suffix in ("", "-codex", "-claude-code")):
+                 for suffix in ("", *(f"-{name}" for name in HARNESS_DIRS))):
         path = task_dir / "reviews" / f"{stem}-request.json"
         try:
             candidate = json.loads(path.read_text(encoding="utf-8"))

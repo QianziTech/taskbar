@@ -1,0 +1,8 @@
+{
+  "kind": "command",
+  "config_path": ".devin/hooks.v1.json",
+  "layout": "root-groups",
+  "launch": "shell",
+  "events": { "UserPromptSubmit": "bind", "Stop": "stop" },
+  "output": "block-json"
+}

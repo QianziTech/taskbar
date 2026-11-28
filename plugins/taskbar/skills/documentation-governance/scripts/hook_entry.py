@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Thin Codex/Claude Code hook adapter.
+"""Thin host adapters around the shared docgov lifecycle.
 
 The platform event is read from stdin.  UserPromptSubmit only records a
 session-to-task binding and injects instructions; Stop is deliberately quiet
@@ -30,6 +30,8 @@ from core.governance import (  # noqa: E402
 from core.lifecycle import current_state  # noqa: E402
 from core.paths import TaskError, parse_task, resolve_docs_root  # noqa: E402
 from core.evidence import baseline as review_baseline, normalize_readme  # noqa: E402
+from core.harnesses import HARNESS_DIRS  # noqa: E402
+from adapters.native import normalize, output, CONTINUATION_PREFIX  # noqa: E402
 
 COMPLETION_MARKER = "DOCGOV_COMPLETE"
 COMPLETION_RE = re.compile(rf"(?m)^[ \t]*{re.escape(COMPLETION_MARKER)}[ \t]*\r?$")
@@ -287,7 +289,7 @@ def _binding_context(rel: str) -> str:
         "完成实现、验证、审查材料和必要的 "
         "SOP/reference 提炼后（无提炼无需额外命令），声明 review_scope 并准备真实验收证据；"
         "如收到 native_agent_review 请求，立即用当前 Harness 原生只读 Agent 继续低成本实现审查，"
-        "推荐模型不可用时不传模型覆盖、继承当前模型；实质复检先征得用户确认。"
+        "指定模型不可用时让用户选择，不静默替换；未指定型号时继承。实质复检先征得用户确认。"
         f"仅原任务整体目标已兑现且有已审查的实现 diff 时，最终回复才输出独立行 {COMPLETION_MARKER}。"
         "用户明确要求归档时可手动 finalize --user-request 引用原话；Hook 不推导或代传归档授权。"
     )
@@ -360,11 +362,13 @@ def _maybe_bind(ev: dict, docs_root: Path, harness: str = "generic") -> dict:
     session_id = _session_id(ev)
     if not session_id:
         return {"status": "noop", "reason": "missing_session", "message": "事件缺少 session_id，跳过绑定"}
+    if ev.get("source") == "extension" or str(ev.get("prompt", "")).startswith(CONTINUATION_PREFIX):
+        return {"status": "noop", "reason": "extension_input", "message": "接续上下文不是新的用户授权"}
     candidates = _task_candidates(ev, docs_root)
     if len(candidates) > 1:
         # The new prompt supersedes any previous target.  Leaving its receipt
         # alive would let a later Stop finalize an unrelated, formerly bound task.
-        clear_binding(docs_root, session_id)
+        clear_binding(docs_root, session_id, harness)
         paths = ", ".join(path for path, _ in candidates)
         return {
             "status": "noop",
@@ -375,7 +379,7 @@ def _maybe_bind(ev: dict, docs_root: Path, harness: str = "generic") -> dict:
     if not candidates:
         archives = _archive_candidates(ev, docs_root)
         if archives:
-            clear_binding(docs_root, session_id)
+            clear_binding(docs_root, session_id, harness)
             paths = ", ".join(archives)
             return {
                 "status": "noop",
@@ -385,8 +389,10 @@ def _maybe_bind(ev: dict, docs_root: Path, harness: str = "generic") -> dict:
                     f"发现归档任务路径：{paths}。归档任务不自动绑定，请按后继任务规则判断是否创建后继任务。"
                 ),
             }
-        existing = read_binding(docs_root, session_id)
+        existing = read_binding(docs_root, session_id, harness)
         if existing and existing.get("task_path"):
+            update_binding_receipt(docs_root, session_id,
+                                   {"response": None, "turn_id": ev.get("turn_id")}, harness)
             return {
                 "status": "bound",
                 "reason": "retained",
@@ -440,17 +446,32 @@ def _resolve_bound_task(docs_root: Path, rel: str) -> dict | None:
 def _stop_result(ev: dict, docs_root: Path, harness: str = "generic") -> dict:
     if not _non_recursive(ev):
         return {"status": "noop", "reason": "recursive", "message": "内部审查进程，跳过 Stop Hook"}
+    if ev.get("stop_reason") not in (None, "end_turn", "completed", "stop") or ev.get("aborted") is True:
+        if harness == "cursor" and _session_id(ev):
+            update_binding_receipt(docs_root, _session_id(ev), {"response": None}, harness)
+        return {"status": "noop", "reason": "abnormal_stop", "message": "非正常结束，不推进验收"}
     if _has_background_tasks(ev):
         return {"status": "noop", "reason": "background_tasks_active", "message": "存在后台任务，暂不推进文档治理"}
-    if not _completion_signal(ev):
+    if not _completion_signal(ev) and harness != "cursor":
         return {"status": "noop", "reason": "no_completion_signal", "message": "未发现严格完成标记，普通 Stop 放行"}
 
     session_id = _session_id(ev)
     if not session_id:
         return {"status": "noop", "reason": "missing_session", "message": "Stop 缺少 session_id，普通结束放行"}
-    binding = read_binding(docs_root, session_id)
+    binding = read_binding(docs_root, session_id, harness)
     if not binding or not binding.get("task_path"):
         return {"status": "noop", "reason": "no_binding", "message": "会话未绑定任务，普通结束放行"}
+    if harness == "cursor":
+        response = binding.get("response") or {}
+        if not ev.get("turn_id") or response.get("turn_id") != ev["turn_id"]:
+            return {"status": "noop", "reason": "missing_current_response"}
+        ev = dict(ev, last_assistant_message=response.get("text"))
+        # Consume once; a later Stop cannot reuse a prior assistant response.
+        update_binding_receipt(docs_root, session_id, {"response": None}, harness)
+        if not _completion_signal(ev):
+            return {"status": "noop", "reason": "no_completion_signal"}
+    if ev.get("_completion_problem"):
+        return {"status": "warning", "reason": "completion_unverified", "message": ev["_completion_problem"]}
     rel = str(binding["task_path"])
     task = _resolve_bound_task(docs_root, rel)
     if task is None:
@@ -459,7 +480,7 @@ def _stop_result(ev: dict, docs_root: Path, harness: str = "generic") -> dict:
     if binding.get("last_stop_fingerprint") == fingerprint:
         return {"status": "noop", "reason": "duplicate_event", "message": "重复 Stop 事件，跳过重复推进", "task": rel}
     try:
-        update_binding_receipt(docs_root, session_id, {"last_stop_fingerprint": fingerprint})
+        update_binding_receipt(docs_root, session_id, {"last_stop_fingerprint": fingerprint}, harness)
     except OSError:
         # A read-only workspace must not turn a Stop signal into a blocked
         # response.  Core processing below remains fail-open as well.
@@ -472,7 +493,7 @@ def _stop_result(ev: dict, docs_root: Path, harness: str = "generic") -> dict:
         except Exception as exc:  # fail-open Stop boundary
             return {"status": "warning", "reason": "archive_verify_error", "message": str(exc), "task": rel}
         if repaired.get("status") == "already_archived":
-            clear_binding(docs_root, session_id)
+            clear_binding(docs_root, session_id, harness)
             return {
                 "status": "completed",
                 "reason": "already_archived",
@@ -495,10 +516,10 @@ def _stop_result(ev: dict, docs_root: Path, harness: str = "generic") -> dict:
             if report.get("status") == "blocked":
                 return {"status": "warning", "reason": "report_blocked", "message": report.get("message"), "task": rel}
             formal = formal_mod.run_formal_review(task["task_dir"], task["area"], automatic=True,
-                                                harness=harness if harness in ("codex", "claude-code") else None)
+                                                harness=harness if harness in HARNESS_DIRS else None)
         elif state in ("implementation_reported", "formal_review", "review_blocked", "accepted"):
             formal = formal_mod.run_formal_review(task["task_dir"], task["area"], automatic=True,
-                                                harness=harness if harness in ("codex", "claude-code") else None)
+                                                harness=harness if harness in HARNESS_DIRS else None)
         state_meta, state, _ = current_state(task["task_dir"], task["area"])
     except Exception as exc:  # fail-open Stop boundary
         return {"status": "warning", "reason": "core_error", "message": str(exc), "task": rel}
@@ -554,7 +575,7 @@ def _stop_result(ev: dict, docs_root: Path, harness: str = "generic") -> dict:
     except Exception as exc:  # fail-open Stop boundary
         return {"status": "warning", "reason": "finalize_error", "message": str(exc), "task": rel}
     if result.get("status") in ("archived", "already_archived"):
-        clear_binding(docs_root, session_id)
+        clear_binding(docs_root, session_id, harness)
         return {"status": "completed", "reason": result.get("status"), "message": result.get("message"), "task": rel, "target": result.get("target")}
     if result.get("status") == "blocked":
         # Finalizer gates and recovery conflicts are fail-open at the Harness
@@ -565,9 +586,23 @@ def _stop_result(ev: dict, docs_root: Path, harness: str = "generic") -> dict:
     return {"status": "warning", "reason": result.get("status"), "message": result.get("message"), "task": rel}
 
 
-def handle_event(ev: dict, docs_root: Path, command: str = "auto", harness: str = "generic") -> dict:
+def handle_event(ev: dict, docs_root: Path, command: str = "auto", harness: str = "generic",
+                 protocol: str = "native") -> dict:
     command = (command or "auto").strip().lower()
+    ev, command = normalize(ev, harness, command, protocol)
+    if ev.get("_identity_mismatch"):
+        return {"status": "warning", "reason": "harness_mismatch",
+                "message": f"事件来自 {ev['_identity_mismatch']}，不使用 {harness} 的配置或绑定"}
+    if ev.get("_unsupported"):
+        return {"status": "warning", "reason": "unsupported_hook",
+                "message": f"{harness} 尚无已确认的原生 Hook 入口，请使用 docgov 手工命令"}
     event = _event_name(ev)
+    if command == "response" and harness == "cursor":
+        session = _session_id(ev)
+        if session and ev.get("turn_id") and isinstance(ev.get("last_assistant_message"), str):
+            update_binding_receipt(docs_root, session,
+                                   {"response": {"turn_id": ev["turn_id"], "text": ev["last_assistant_message"]}}, harness)
+        return {"status": "noop", "reason": "response_recorded"}
     # An explicit CLI command is authoritative; ``auto`` follows the event
     # name supplied by the Harness.  This keeps manual smoke/retry calls from
     # being rerouted merely because their envelope carries a different event.
@@ -586,35 +621,19 @@ def handle_event(ev: dict, docs_root: Path, command: str = "auto", harness: str 
     return {"status": "noop", "reason": "unhandled", "message": f"未处理事件: {event}"}
 
 
-def _output(result: dict, event: str, harness: str) -> dict:
-    """Convert the internal result to the shared Codex/Claude JSON envelope."""
-    output: dict = {}
-    context = result.get("additional_context")
-    if context:
-        output["hookSpecificOutput"] = {
-            "hookEventName": "UserPromptSubmit" if event in ("userpromptsubmit", "promptsubmit") else "Stop",
-            "additionalContext": context,
-        }
-    status = result.get("status")
-    if status == "needs_work":
-        output["decision"] = "block"
-        reason = result.get("message") or "请修复文档治理门禁后再结束"
-        dispatch = result.get("dispatch")
-        if isinstance(dispatch, dict):
-            reason = reason.splitlines()[0] + "\n" + json.dumps(dispatch, ensure_ascii=False)
-        output["reason"] = reason
-    elif status in ("warning", "completed"):
-        output["systemMessage"] = result.get("message") or "documentation-governance 状态已更新"
-    return output
+def _output(result: dict, event: str, harness: str, protocol: str = "native") -> dict | str:
+    """Convert the shared business result to the selected host's wire format."""
+    return output(result, event, harness, protocol)
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="docgov Hook 统一入口（Codex / Claude Code）")
+    parser = argparse.ArgumentParser(description="docgov Hook 输入与结果适配")
     parser.add_argument("--docs-root", default=None, help="文档根（默认自 repo/cwd 向上查找 docs/）")
     parser.add_argument("--repo", default=None, help="项目根（用于从不相关 cwd 解析 docs/）")
-    parser.add_argument("--harness", default="generic", choices=("codex", "claude-code", "generic"))
+    parser.add_argument("--harness", default="generic", choices=(*HARNESS_DIRS, "generic"))
+    parser.add_argument("--protocol", choices=("native", "portable"), default="native")
     parser.add_argument("--owner", default=None, help=argparse.SUPPRESS)
-    parser.add_argument("--command", choices=("auto", "bind", "stop", "telemetry"), default="auto")
+    parser.add_argument("--command", choices=("auto", "bind", "stop", "response", "telemetry"), default="auto")
     return parser.parse_args()
 
 
@@ -628,29 +647,41 @@ def main() -> int:
             reconfigure = getattr(stream, "reconfigure", None)
             if callable(reconfigure):
                 reconfigure(encoding="utf-8")
-        start = Path(args.repo).resolve() if args.repo else None
-        docs_root = resolve_docs_root(args.docs_root, start=start)
         ev = json.load(sys.stdin)
         if not isinstance(ev, dict):
             raise ValueError("Hook stdin 必须是 JSON 对象")
-        result = handle_event(ev, docs_root, command=args.command, harness=args.harness)
+        # Extension hosts can load from a profile unrelated to the session cwd.
+        start = Path(ev.get("cwd") or args.repo or Path.cwd()).resolve()
+        docs_root = resolve_docs_root(args.docs_root, start=start)
+        result = handle_event(ev, docs_root, command=args.command, harness=args.harness, protocol=args.protocol)
         event = _event_name(ev)
         if args.command == "bind":
             event = "userpromptsubmit"
         elif args.command == "stop":
             event = "stop"
-        print(json.dumps(_output(result, event, args.harness), ensure_ascii=False))
-        # A structured decision:block tells both supported Harnesses to
-        # continue; exit 0 keeps ordinary hook/runtime errors fail-open.
+        if result.get("status") == "warning":
+            print(result.get("message", "Hook 未执行"), file=sys.stderr)
+        encoded = _output(result, event, args.harness, args.protocol)
+        if isinstance(encoded, str):
+            if encoded:
+                print(encoded)
+        elif encoded or args.protocol != "portable":
+            print(json.dumps(encoded, ensure_ascii=False))
+        # The selected wire format requests continuation; exit 0 keeps
+        # ordinary hook/runtime errors from blocking the user's conversation.
         return 0
     except (json.JSONDecodeError, ValueError, TaskError, OSError) as exc:
-        print(json.dumps({"systemMessage": f"documentation-governance Hook 未执行: {exc}"}, ensure_ascii=False))
+        print(f"documentation-governance Hook 未执行: {exc}", file=sys.stderr)
+        if args.protocol != "portable" and args.harness != "kiro":
+            print("{}")
         return 0
     except Exception as exc:  # pragma: no cover - defensive fail-open boundary
         # A platform hook must never turn an adapter/runtime bug into a
         # blocked assistant turn.  Keep the task active and surface a warning
         # that the host can display while returning a successful hook exit.
-        print(json.dumps({"systemMessage": f"documentation-governance Hook 未执行: {exc}"}, ensure_ascii=False))
+        print(f"documentation-governance Hook 未执行: {exc}", file=sys.stderr)
+        if args.protocol != "portable" and args.harness != "kiro":
+            print("{}")
         return 0
 
 

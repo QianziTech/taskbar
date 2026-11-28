@@ -1,0 +1,8 @@
+{
+  "kind": "command",
+  "config_path": ".cursor/hooks.json",
+  "layout": "flat",
+  "launch": "shell",
+  "events": { "beforeSubmitPrompt": "bind", "afterAgentResponse": "response", "stop": "stop" },
+  "output": "cursor"
+}

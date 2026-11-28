@@ -98,7 +98,7 @@ report-complete
 默认高级复检可选；明确选择后必须等待结果。复杂 Bug/跨模块功能等可建议复检，不因任务标签自动消耗高级模型。
 
 reviewer 已配置 model 时必须使用当前 Harness 实际暴露的指定模型；指定模型不可用时读取当前会话可用型号，通过异步问题让用户选择替代模型；等待期间继续独立工作，不阻断对话、不静默替换。仅未配置 model 时继承当前会话模型。收到 `review_requested` 后按 [适配说明](references/harness-adapters.md) 派发原生 reviewer、等待并回填；请求生成不等于审查完成。调用失败、无效输出或运行中材料变化都不放行。
-reviewer 配置位于工作区根的 `.codex/reviewers.json` 或 `.claude/reviewers.json`，只读写当前端配置。手工审查命令传 `--harness codex` / `--harness claude-code`，Hook 自动传入；迁移旧共享配置与双端请求隔离见适配说明。
+reviewer 配置位于工作区根的当前端目录（保留 `.codex/reviewers.json`、`.claude/reviewers.json`；其他身份见适配说明），只读写当前端配置。手工审查命令传 `--harness <当前端>`，Hook 传真实身份；旧配置迁移、请求和绑定隔离见适配说明。登记身份或生成 Hook 物料不代表该端已验证原生 reviewer。
 旧 v1 确定性记录只保留历史读取，不可给尚未归档的任务冒充 v2 低成本实现审查。
 
 整包目标仅为设计、调研等文档交付时，按原目标核对交付内容；用户确认整体验收后，可走 `record-acceptance → finalize`。验收结论可以直接写在 README 中，固定标题和 `verification.md` / `decisions.md` 文件名不作为归档前置条件。

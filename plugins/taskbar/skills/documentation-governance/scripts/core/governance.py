@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .evidence import capture
+from .harnesses import HARNESS_DIRS
 
 
 def _now() -> str:
@@ -24,9 +25,28 @@ def binding_store(docs_root: Path) -> Path:
     return docs_root / ".governance" / "bindings"
 
 
-def _binding_key(session_id: str) -> str:
+def _binding_key(session_id: str, harness: str | None = None) -> str:
     """Stable, bounded and non-reversible filename for a Harness session."""
-    return hashlib.sha256(session_id.encode("utf-8", "replace")).hexdigest()[:32]
+    value = json.dumps([harness, session_id]) if harness in HARNESS_DIRS else session_id
+    return hashlib.sha256(value.encode("utf-8", "replace")).hexdigest()[:32]
+
+
+def _binding_records(docs_root: Path, session_id: str, harness: str | None):
+    store = binding_store(docs_root)
+    legacy = re.sub(r"[^A-Za-z0-9_.-]", "_", session_id)
+    paths = dict.fromkeys((store / f"{_binding_key(session_id, harness)}.json",
+                           store / f"{_binding_key(session_id)}.json",
+                           store / f"{legacy}.json"))
+    for path in paths:
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(data, dict) or data.get("session_id") not in (None, session_id):
+            continue
+        if harness in HARNESS_DIRS and data.get("harness") != harness:
+            continue
+        yield path, data
 
 
 def write_binding_receipt(
@@ -45,7 +65,7 @@ def write_binding_receipt(
     """
     store = binding_store(docs_root)
     store.mkdir(parents=True, exist_ok=True)
-    path = store / f"{_binding_key(session_id)}.json"
+    path = store / f"{_binding_key(session_id, harness)}.json"
     payload = {
         "protocol_version": "1",
         "session_id": session_id,
@@ -61,27 +81,14 @@ def write_binding_receipt(
     return path
 
 
-def update_binding_receipt(docs_root: Path, session_id: str, updates: dict) -> Path | None:
+def update_binding_receipt(docs_root: Path, session_id: str, updates: dict,
+                           harness: str | None = None) -> Path | None:
     """Atomically update fields on an existing session binding receipt.
 
     Hook de-duplication metadata lives in the same receipt; this helper does
     not create a second receipt type or a cwd-derived identifier.
     """
-    store = binding_store(docs_root)
-    import re
-
-    paths = [store / f"{_binding_key(session_id)}.json"]
-    legacy = re.sub(r"[^A-Za-z0-9_.-]", "_", session_id)
-    paths.append(store / f"{legacy}.json")
-    for path in paths:
-        if not path.is_file():
-            continue
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
-            continue
-        if not isinstance(data, dict) or data.get("session_id") not in (None, session_id):
-            continue
+    for path, data in _binding_records(docs_root, session_id, harness):
         data.update(updates)
         tmp = path.with_name(f".{path.name}.tmp")
         try:
@@ -96,35 +103,14 @@ def update_binding_receipt(docs_root: Path, session_id: str, updates: dict) -> P
     return None
 
 
-def read_binding(docs_root: Path, session_id: str) -> dict | None:
-    store = binding_store(docs_root)
-    paths = [store / f"{_binding_key(session_id)}.json"]
-    # Read legacy receipts written before hashed keys so an upgrade does not
-    # silently lose an active session binding.
-    import re
-
-    legacy = re.sub(r"[^A-Za-z0-9_.-]", "_", session_id)
-    paths.append(store / f"{legacy}.json")
-    for path in paths:
-        if not path.is_file():
-            continue
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-            if isinstance(data, dict) and data.get("session_id") in (None, session_id):
-                return data
-        except (json.JSONDecodeError, OSError):
-            continue
+def read_binding(docs_root: Path, session_id: str, harness: str | None = None) -> dict | None:
+    for _, data in _binding_records(docs_root, session_id, harness):
+        return data
     return None
 
 
-def clear_binding(docs_root: Path, session_id: str) -> None:
-    import re
-
-    safe = re.sub(r"[^A-Za-z0-9_.-]", "_", session_id)
-    for path in (
-        binding_store(docs_root) / f"{_binding_key(session_id)}.json",
-        binding_store(docs_root) / f"{safe}.json",
-    ):
+def clear_binding(docs_root: Path, session_id: str, harness: str | None = None) -> None:
+    for path, _ in _binding_records(docs_root, session_id, harness):
         try:
             path.unlink()
         except OSError:

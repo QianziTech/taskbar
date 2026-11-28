@@ -1,0 +1,8 @@
+{
+  "kind": "command",
+  "config_path": ".github/hooks/documentation-governance.json",
+  "layout": "flat",
+  "launch": "exec",
+  "events": { "userPromptSubmitted": "bind", "agentStop": "stop" },
+  "output": "copilot"
+}

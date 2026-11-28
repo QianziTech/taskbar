@@ -1,0 +1,8 @@
+{
+  "kind": "extension",
+  "config_path": ".opencode/plugins/documentation-governance/index.ts",
+  "entry_template": "entry.template",
+  "runtime": "extension.mjs",
+  "events": { "UserPromptSubmit": "bind" },
+  "output": "internal"
+}
