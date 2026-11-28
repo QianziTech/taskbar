@@ -9,6 +9,7 @@
 - [模板](references/task-document-templates.md)：仅生成当前阶段需要的材料。
 - [TaskBar 联动](references/taskbar-integration.md)：可选的项目/分类登记、建包索引与路径调整配套；任务文档维护不依赖 TaskBar 安装。
 - [检索入口与读取顺序](references/retrieval-routing.md)：按路径、ID、关键词选入口，按问题读文档，明确 skill 版本来源与何时才补语义检索。
+- [各端适配目录](hooks/README.md#统一目录职责)：从 `hooks/<harness>/adapter.json` 找安装定义，原生扩展及入口模板位于同目录；安装、协议转换与 Python 生命周期核心分别共享。
 
 ## 运行链
 
@@ -16,14 +17,14 @@
 docgov report-complete
   → formal-review
       → core.evidence.capture（任务范围快照）
-      → core.provider.assess（Codex / Claude Code 原生 Agent 工具）
+      → core.provider.assess（当前 Harness 实际可用的原生 Agent 工具）
       → core.review.validate_result（唯一结果校验器）
   → [用户选择 substantive-review --approved / 人工 record-review]
   → 归档依据成立后 finalize（已审查实现 diff / 用户明确归档要求 → 锁内核验 → 移动 → 同步索引）
 ```
 
 用户明确确认现场整体验收通过时，可直接 `record-acceptance --task <任务> --user-confirmation "<用户原话>" --evidence "<现场依据>" → finalize`，无需先通过低成本实现审查、复检或提供历史 diff；记录始终为 manual，保留既有模型结果。
-默认模型材料上限为 512 项 / 6 MB；任务可用 `review_limits` 调整。任务定位遵循[检索入口](references/retrieval-routing.md)：已知路径直接读取，只有 ID 或关键词时优先使用已接入的 `taskbar search`；未安装、未登记或旧版不支持时才限域检索文档。
+默认模型材料上限为 512 项 / 6 MB；任务可用 `review_limits` 调整。任务定位遵循[检索入口](references/retrieval-routing.md)：已知路径直接读取；ID/关键词按 TaskBar 加速、`docgov search`、rg 的顺序回退。`docgov detect-workspace` 和本地搜索只读任务材料，不依赖 TaskBar。
 模型路径未配置模型、缺材料、调用失败或结果过期都不会降级成纯结构 pass。
 文档校验、局部修订和阶段审查不触发整包归档。模型路径正常完成须有已审查的实现 diff；用户明确要求归档时可用 `finalize --user-request "<原话>"`，该参数仍保留模型路径的验收要求。用户现场整体验收使用上面的独立入口。
 不再要求全仓库 HEAD/脏文件一致、全仓库空白检查或“无提炼”独立收据。
@@ -37,7 +38,9 @@ python -m pytest skills/documentation-governance/tests -q
 ```
 
 核心运行使用 Python 标准库；测试依赖 pytest，模型审查依赖当前 Harness 暴露的原生 Agent 工具。
-两端分别使用工作区 `.codex/reviewers.json` / `.claude/reviewers.json`；手工审查指定 `--harness`，Hook 自动选择当前端。待处理请求按 Harness 隔离，最终验收记录与任务状态共用。旧共享配置的只读兼容见配置与适配。
+Hook 明示当前标识，手工审查按实际主 Agent 会话传 `--harness`。派发前核对请求身份，使用本端原生 reviewer。声明入口和标识见 [Harness 身份表](hooks/README.md#harness-身份从哪里来)。
+
+各端各用自己的 reviewer 配置目录，保留 `.codex/reviewers.json` / `.claude/reviewers.json`。待处理请求和绑定按 Harness 隔离，最终验收记录与任务状态共用。物料和真实验收进度见 [多端 Hook](hooks/README.md)，旧共享配置兼容见 [配置与适配](references/harness-adapters.md)。
 自动测试使用测试 reviewer 与原生调用结果夹具，覆盖范围隔离、过期结果、实际输入传输、无 Provider 不放行及归档安全；不等于真实模型验收能力已验证。
 严格目录规范检查仍可单独运行 `scripts/validate_docs_structure.py`，不作为默认成果验收门禁。
 

@@ -5,6 +5,7 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from conftest import write_task
 
 SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
 if str(SCRIPTS) not in sys.path:
@@ -146,6 +147,7 @@ def test_install_only_current_harness(tmp_path: Path) -> None:
 
 def test_installed_command_reads_event_from_stdin(tmp_path: Path) -> None:
     repo = _demo_repo(tmp_path)
+    write_task(repo / "docs", "inventory", "ST-stdin")
     code, _out = run_install(repo, "--harness", "codex", "--apply")
     assert code == 0
     data = json.loads((repo / ".codex" / "hooks.json").read_text(encoding="utf-8"))
@@ -153,6 +155,7 @@ def test_installed_command_reads_event_from_stdin(tmp_path: Path) -> None:
     event = json.dumps({
         "event": "UserPromptSubmit",
         "session_id": "stdin-smoke",
+        "cwd": str(repo),
         "prompt": "请处理 docs/inventory/active/ST-stdin",
     }, ensure_ascii=False)
     proc = subprocess.run(
@@ -246,9 +249,7 @@ def test_claude_hook_uses_exec_form(tmp_path: Path, monkeypatch) -> None:
 
 def test_claude_exec_form_preserves_windows_paths_and_json(tmp_path: Path) -> None:
     repo = _demo_repo(tmp_path)
-    task = repo / "docs" / "inventory" / "active" / "ST-backslash"
-    task.mkdir()
-    (task / "README.md").write_text("# task\n", encoding="utf-8")
+    task = write_task(repo / "docs", "inventory", "ST-backslash")
     code, _out = run_install(repo, "--harness", "claude-code", "--apply")
     assert code == 0
     data = json.loads((repo / ".claude" / "settings.local.json").read_text(encoding="utf-8"))
@@ -256,6 +257,7 @@ def test_claude_exec_form_preserves_windows_paths_and_json(tmp_path: Path) -> No
     event = json.dumps({
         "hook_event_name": "UserPromptSubmit",
         "session_id": "stdin-backslash",
+        "cwd": str(repo),
         "prompt": '执行任务 docs\\inventory\\active\\ST-backslash，并保留“引号”与\n换行',
     }, ensure_ascii=False)
     proc = subprocess.run(
@@ -271,3 +273,24 @@ def test_claude_exec_form_preserves_windows_paths_and_json(tmp_path: Path) -> No
     output = json.loads(proc.stdout)
     assert output["hookSpecificOutput"]["hookEventName"] == "UserPromptSubmit"
     assert "inventory/active/ST-backslash" in output["hookSpecificOutput"]["additionalContext"]
+
+
+def test_install_migrates_only_current_host_old_bindings(tmp_path):
+    from core import governance
+    repo = _demo_repo(tmp_path)
+    task = write_task(repo / "docs", "inventory", "migrate")
+    store = governance.binding_store(repo / "docs")
+    store.mkdir(parents=True)
+    old = store / f"{governance._binding_key('old-session')}.json"
+    old.write_text(json.dumps({"session_id": "old-session", "harness": "codex", "task_path": "inventory/active/migrate"}), encoding="utf-8")
+    unknown = store / "unknown.json"
+    unknown.write_text('{"task_path":"inventory/active/migrate"}', encoding="utf-8")
+    code, _ = run_install(repo, "--harness", "claude-code", "--apply")
+    assert code == 0 and old.exists()
+    code, _ = run_install(repo, "--harness", "codex")
+    assert code == 0 and old.exists()
+    code, output = run_install(repo, "--harness", "codex", "--apply")
+    assert code == 0 and "迁移" in output
+    assert not old.exists() and unknown.exists()
+    assert governance.read_binding(repo / "docs", "old-session", "codex")
+    assert (task / "README.md").is_file()

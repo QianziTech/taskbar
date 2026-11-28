@@ -300,7 +300,7 @@ def test_hook_prompt_binds_from_stdin_prompt(docs: Path) -> None:
     }
     result = handle_event(ev, docs, harness="codex")
     assert result["status"] == "bound"
-    receipt = gov.read_binding(docs, "prompt-session")
+    receipt = gov.read_binding(docs, "prompt-session", "codex")
     assert receipt and receipt["task_path"] == f"inventory/active/{task.name}"
     assert "DOCGOV_COMPLETE" in result["additional_context"]
     assert "原始需求" in result["additional_context"]
@@ -374,7 +374,7 @@ def test_hook_prompt_ambiguous_does_not_guess(docs: Path) -> None:
 
     first = write_task(docs, "inventory", "2026-09-04-绑定一")
     second = write_task(docs, "wf", "2026-09-04-绑定二")
-    gov.write_binding_receipt(docs, "ambiguous-session", f"inventory/active/{first.name}", "test")
+    gov.write_binding_receipt(docs, "ambiguous-session", f"inventory/active/{first.name}", "claude-code")
     ev = {
         "event": "UserPromptSubmit",
         "session_id": "ambiguous-session",
@@ -382,7 +382,7 @@ def test_hook_prompt_ambiguous_does_not_guess(docs: Path) -> None:
     }
     result = handle_event(ev, docs, harness="claude-code")
     assert result["reason"] == "ambiguous_task"
-    assert gov.read_binding(docs, "ambiguous-session") is None
+    assert gov.read_binding(docs, "ambiguous-session", "claude-code") is None
     stopped = handle_event({
         "event": "Stop", "session_id": "ambiguous-session",
         "last_assistant_message": "完成\nDOCGOV_COMPLETE",

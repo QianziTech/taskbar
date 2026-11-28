@@ -20,7 +20,7 @@ description: 创建、维护并执行项目 docs 任务包，管理模块分类�
 
 - 已知 README、计划或材料路径：直接读取，不再搜索确认。
 - 只有任务 ID 或关键词：项目已接入且 CLI 支持 `search` 时，优先使用 `taskbar search`；已知项目时明确传 `--project`，沿用本轮选定的 `--config`。
-- TaskBar 未安装、项目未登记或旧版 CLI 不支持 `search` 时，才按细则在文档根内限域检索；不自动安装、升级或初始化。
+- 检索顺序为 **TaskBar 加速 > skill 自带能力 > rg 等原生工具**。TaskBar 不可用、报错或未定位时，在同一已确认范围内使用 `docgov search`，仍不足时再限域检索；保留必要诊断，不自动安装、升级或初始化。
 
 找到任务后按需直接读取源文档；当前 `search` 负责定位，不提供材料正文读取。任务定位不从多仓库工作区根递归搜索，也不搜索 `.agents` 等技能目录。检索约 15 秒仍无结果时取消自己发起的命令并收窄路径，不把运行中的检索留到会话结束。
 
@@ -63,6 +63,8 @@ description: 创建、维护并执行项目 docs 任务包，管理模块分类�
 重要图片、真实页面或人工批准材料缺失时应补证或人工验收；二进制哈希只证明版本，不证明内容正确。
 大型项目先用大小诊断定位过宽范围和大文件，再按 [审查协议](references/review-protocol.md#大型任务的范围诊断与拆包)处理。默认采集上限为 512 项、6 MB，可按任务通过 `review_limits` 调整；采集上限不是模型上下文容量保证。用户已明确确认原任务现场整体验收通过时，走下面的人工验收入口，无需为满足模型材料上限而倒拆已完成的任务。仅可独立验收的工作拆包；紧耦合任务保持整体验收。当前工具不支持同一任务自动分批汇总，不以局部 pass 代替整体结论，不截断后判通过。
 
+`prepare-review` 是按需诊断或保存审查材料的辅助工具，手工调用可以省略，不是进入审查或收尾的前置步骤。
+
 ```text
 docgov prepare-review --task <任务> --check-size --json  # 只读大小诊断，不生成输入包或改变状态
 docgov prepare-review --task <任务>  # 查看/落盘真实审查快照
@@ -98,7 +100,8 @@ report-complete
 默认高级复检可选；明确选择后必须等待结果。复杂 Bug/跨模块功能等可建议复检，不因任务标签自动消耗高级模型。
 
 reviewer 已配置 model 时必须使用当前 Harness 实际暴露的指定模型；指定模型不可用时读取当前会话可用型号，通过异步问题让用户选择替代模型；等待期间继续独立工作，不阻断对话、不静默替换。仅未配置 model 时继承当前会话模型。收到 `review_requested` 后按 [适配说明](references/harness-adapters.md) 派发原生 reviewer、等待并回填；请求生成不等于审查完成。调用失败、无效输出或运行中材料变化都不放行。
-reviewer 配置位于工作区根的 `.codex/reviewers.json` 或 `.claude/reviewers.json`，只读写当前端配置。手工审查命令传 `--harness codex` / `--harness claude-code`，Hook 自动传入；迁移旧共享配置与双端请求隔离见适配说明。
+手工审查和回填的 `--harness` 必须使用实际运行主 Agent 的宿主标识。已绑定时核对 Hook 明示的标识，无 Hook 时按当前会话和[身份表](hooks/README.md#harness-身份从哪里来)确认。WorkBuddy 会话使用 `--harness workbuddy`，共享 skill 路径和其他端的 reviewer 配置不能用来判断身份。
+只读写当前端的 reviewer 配置。派发前对照 `preference.harness` 与实际会话。身份不符、无法确认或本端没有原生 reviewer 时，说明原因并保留待审，禁止切换宿主、启动其他 CLI 或改绑请求。
 旧 v1 确定性记录只保留历史读取，不可给尚未归档的任务冒充 v2 低成本实现审查。
 
 整包目标仅为设计、调研等文档交付时，按原目标核对交付内容；用户确认整体验收后，可走 `record-acceptance → finalize`。验收结论可以直接写在 README 中，固定标题和 `verification.md` / `decisions.md` 文件名不作为归档前置条件。
@@ -120,8 +123,12 @@ reviewer 配置位于工作区根的 `.codex/reviewers.json` 或 `.claude/review
 
 ## 6. Hook 与手工入口
 
+`prepare-review`、`bind`、`classify-followup` 均为按需使用的辅助工具，手工调用可以省略，不是每次收尾的必经步骤。用户已明确确认整体验收通过时走 `record-acceptance → finalize`；模型审查从 `report-complete → formal-review` 开始，归档仍须满足对应验收依据。
+
 Hook 是可选的一次性项目设置，不是每次调用 Skill 的前置动作。
+Hook 先用本地 `detect-workspace` 核对真实任务包与工作区关系，不依赖 TaskBar。默认只处理配置的工作区；显式全局模式逐会话检测。目录未知、目标无效或项目/端禁用时跳过绑定、上下文和状态写入。旧包不要求 task_id，自定义或共享文档根按[工作区范围](hooks/README.md#工作区范围与本地检测)处理；支持任务包不等于启用 Hook 或授权执行。
 只有用户要求接入自动收尾时，按适配说明安装当前项目 Hook；不修改另一 Harness 或全局配置。
+WorkBuddy 使用原生插件的 `local` 安装范围：在目标工作区导出插件后，通过 WorkBuddy 自身 CLI 安装并启用 `--scope local`，不要在桌面插件页按用户级启用。`--plugin-dir` 只是导出位置，`--repo` 只是文档定位起点，都不是运行范围限制。既有用户级安装仅在用户要求迁移时移除，具体步骤见 [WorkBuddy 本地安装](hooks/README.md#workbuddy-工作区本地安装)。
 已接入时，当前提示中的任务路径绑定会话；普通 Stop 不推进生命周期。
 仅在原任务整体目标已兑现、实现 diff 和验证材料就绪后，最终回复独立一行输出 `DOCGOV_COMPLETE`，触发低成本实现审查及归档判定。Hook 不推导或代传用户归档授权；缺少实现 diff 时保留 active，不要求用户为一次文档修订额外确认归档。
 未配置 reviewer 时正常说明缺口；不为输出完成标记而绕过门禁。Hook 故障放行对话结束，但不归档。

@@ -22,6 +22,8 @@ from core import formal as formal_mod
 from core import review as review_mod
 from core import tasks as tasks_mod
 from core.paths import TaskError, parse_task, resolve_docs_root
+from core.harnesses import HARNESS_DIRS
+from core.workspace import detect_workspace, search_tasks
 
 
 def _parse_task(args) -> dict:
@@ -57,6 +59,23 @@ def _json_from_file_or_literal(args) -> dict | None:
 
 
 # ---- 子命令实现 ----
+def cmd_detect_workspace(args):
+    data = detect_workspace(args.cwd, workspace_root=args.workspace_root,
+                            docs_root=args.docs_root, task=args.task, harness=args.harness)
+    print(json.dumps(data, ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_search(args):
+    data = detect_workspace(args.cwd, docs_root=args.docs_root)
+    if data["status"] == "supported":
+        data.update(search_tasks(Path(data["docs_root"]), args.query, module=args.module))
+    else:
+        data["matches"] = []
+    print(json.dumps(data, ensure_ascii=False, indent=2))
+    return 0 if data["status"] == "supported" else 2
+
+
 def cmd_inspect(args):
     t = _parse_task(args)
     data = tasks_mod.inspect(t["task_dir"], t["area"], args.docs_root)
@@ -302,6 +321,16 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--json", action="store_true", help="JSON 输出")
     sub = parser.add_subparsers(dest="command", required=True)
 
+    p = sub.add_parser("detect-workspace", help="只读检测工作区及任务关系，不依赖 TaskBar")
+    p.add_argument("--cwd", required=True, help="实际会话绝对工作目录")
+    p.add_argument("--workspace-root", help="显式工作区边界")
+    p.add_argument("--task", help="优先核对的准确任务路径")
+    p.add_argument("--harness", choices=tuple(HARNESS_DIRS))
+    p = sub.add_parser("search", help="在工作区任务 README 中检索，不建索引")
+    p.add_argument("query")
+    p.add_argument("--cwd", default=str(Path.cwd()), help="实际工作目录")
+    p.add_argument("--module", help="限定单个模块")
+
     def add_task(p, help_text):
         p.add_argument("--task", required=True, help="docs/<module>/active|archive/<task>（绝对/相对路径均可）")
         p.set_defaults(help=help_text)
@@ -312,11 +341,11 @@ def build_parser() -> argparse.ArgumentParser:
     add_task(p, "report-complete")
     p = sub.add_parser("formal-review", help="运行低成本实现审查并推进状态")
     add_task(p, "formal-review")
-    p.add_argument("--harness", choices=("codex", "claude-code"), help="当前 Harness，选择其工作区 reviewer 配置")
+    p.add_argument("--harness", choices=tuple(HARNESS_DIRS), help="实际宿主会话的 Harness 标识，对应本端 reviewer 配置")
     p.add_argument("--recheck", action="store_true", help="显式重审已 accepted/review_blocked 任务的新基线")
     p = sub.add_parser("substantive-review", help="经用户选择后执行高级模型只读复检")
     add_task(p, "substantive-review")
-    p.add_argument("--harness", choices=("codex", "claude-code"), help="当前 Harness，选择其工作区 reviewer 配置")
+    p.add_argument("--harness", choices=tuple(HARNESS_DIRS), help="实际宿主会话的 Harness 标识，对应本端 reviewer 配置")
     p.add_argument("--approved", action="store_true", help="用户已明确选择高级复检；不自动设置")
     p = sub.add_parser("review-result", help="回填真实原生 Agent 的审查结果，不允许跳过请求/基线")
     add_task(p, "review-result")
@@ -388,10 +417,14 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        if callable(getattr(stream, "reconfigure", None)):
+            stream.reconfigure(encoding="utf-8")
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
-        args.docs_root = resolve_docs_root(args.docs_root)
+        if args.command not in ("detect-workspace", "search"):
+            args.docs_root = resolve_docs_root(args.docs_root)
     except TaskError as exc:
         print(str(exc), file=sys.stderr)
         return 2

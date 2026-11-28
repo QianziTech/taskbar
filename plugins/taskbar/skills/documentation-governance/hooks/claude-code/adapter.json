@@ -1,0 +1,8 @@
+{
+  "kind": "command",
+  "config_path": ".claude/settings.local.json",
+  "layout": "groups",
+  "launch": "exec",
+  "events": { "UserPromptSubmit": "bind", "Stop": "stop" },
+  "output": "block-json"
+}

@@ -1,0 +1,8 @@
+{
+  "kind": "extension",
+  "config_path": ".cline/plugins/documentation-governance.mjs",
+  "entry_template": "entry.template",
+  "runtime": "extension.mjs",
+  "events": { "UserPromptSubmit": "bind", "Stop": "stop" },
+  "output": "internal"
+}

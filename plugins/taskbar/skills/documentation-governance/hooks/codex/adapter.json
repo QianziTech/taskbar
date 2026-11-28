@@ -1,0 +1,9 @@
+{
+  "kind": "command",
+  "config_path": ".codex/hooks.json",
+  "layout": "groups",
+  "launch": "shell",
+  "command_windows": true,
+  "events": { "UserPromptSubmit": "bind", "Stop": "stop" },
+  "output": "block-json"
+}

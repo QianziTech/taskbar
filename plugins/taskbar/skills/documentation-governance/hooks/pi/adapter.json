@@ -1,0 +1,8 @@
+{
+  "kind": "extension",
+  "config_path": ".pi/extensions/documentation-governance.ts",
+  "entry_template": "entry.template",
+  "runtime": "extension.mjs",
+  "events": { "input": "bind", "agent_before_settle": "stop" },
+  "output": "internal"
+}
