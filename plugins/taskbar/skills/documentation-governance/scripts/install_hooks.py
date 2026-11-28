@@ -578,26 +578,6 @@ def _uninstall(repo: Path, harness: str, apply: bool) -> tuple[list[str], Path]:
     return [f"dry-run：将移除 {total_removed} 条 docgov 注入: {path}"], path
 
 
-# Backward-compatible call points for callers that used the pre-refactor
-# installer functions directly.  They all delegate to the single current
-# implementation and therefore keep the project-level config shape identical
-# to the CLI path.
-def install_codex(repo: Path, apply: bool, verbose: bool = False) -> tuple[list[str], Path]:
-    return _install(repo, "codex", apply)
-
-
-def uninstall_codex(repo: Path, apply: bool) -> tuple[list[str], Path]:
-    return _uninstall(repo, "codex", apply)
-
-
-def install_claude_code(repo: Path, apply: bool, verbose: bool = False) -> tuple[list[str], Path]:
-    return _install(repo, "claude-code", apply)
-
-
-def uninstall_claude_code(repo: Path, apply: bool) -> tuple[list[str], Path]:
-    return _uninstall(repo, "claude-code", apply)
-
-
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="安装/卸载 docgov 项目级 Hook")
     parser.add_argument("--harness", choices=(*HARNESS_DIRS, "copilot-cloud", "all"), default="all",
@@ -638,6 +618,14 @@ def main() -> int:
                     actions, path = _install(repo, harness, apply)
                 else:
                     actions, path = _uninstall(repo, harness, apply)
+                if action == "install" and apply:
+                    from core.workspace import detect_workspace
+                    from core.governance import migrate_bindings
+                    workspace = detect_workspace(repo, harness=harness)
+                    if workspace["status"] == "supported":
+                        count = migrate_bindings(Path(workspace["docs_root"]), harness)
+                        if count:
+                            actions.append(f"已迁移当前 Harness 的 {count} 条旧会话绑定")
             except (InstallError, OSError) as exc:
                 exit_code = 2
                 print(f"[{harness}]\n  错误: {exc}", file=sys.stderr)

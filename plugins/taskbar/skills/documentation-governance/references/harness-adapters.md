@@ -55,7 +55,7 @@ WorkBuddy 会话的手工参数是 `--harness workbuddy`，读取 `.workbuddy/re
 - 等待真实 Agent 完成，由主 Agent 保存 assessment JSON，执行 `dispatch.completion_argv` 回填真实 Agent ID、Harness 与实际派发型号；继承且工具未报告型号时省略 `--model`，记录 `inherit-current`。已在运行的同一请求继续等待，不重复派发。
 - `review-result` 核对请求、配置型号、材料与结果；失败不算验收通过。Python 生成请求不证明模型已调用成功。
 - 待处理请求和输入分别保存为 `reviews/<级别>-<Harness>-request.json`、`reviews/<级别>-<Harness>-input.json`；各端不会覆盖彼此的待处理请求。配置变更后重新生成请求会取得新 request ID，旧结果不能改绑；已经派发的请求保留原模型，除非当前端显式重新发起。旧无 Harness 后缀请求仍可回填。最终 `formal.json` / `substantive.json` 与任务状态继续共用，不为每端建立独立验收状态。
-- 会话绑定沿用原存储，键输入增加 Harness 身份；同名 session 不互相覆盖。读取旧双端绑定时核对原记录的 harness，不能认领或清除另一端记录。
+- 会话绑定沿用原存储，键输入包含 Harness 身份；同名 session 不互相覆盖。安装器 `--apply` 将身份明确的当前端旧绑定一次迁到新文件名，运行时只读新格式。当前记录已存在时优先使用当前记录，不覆盖，也不回读旧记录；无法确认身份的旧记录保留原位，需要用户重新明确任务路径。
 - `timeout_seconds` 是旧 CLI 配置兼容字段，当前原生桥接不执行该超时；等待与停止使用宿主工具能力，不能声称 Python 已终止 reviewer。
 
 ## 指定模型不可用时

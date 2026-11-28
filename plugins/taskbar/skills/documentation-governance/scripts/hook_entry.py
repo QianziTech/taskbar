@@ -178,60 +178,16 @@ def _candidate_path(raw: str, docs_root: Path, expected_area: str = "active",
     return None
 
 
-def _task_candidates(ev: dict, docs_root: Path) -> list[tuple[str, Path]]:
+def _task_paths(ev: dict, area: str = "active") -> list[str]:
     # The current UserPromptSubmit prompt is the closest representation of
     # the user's original intent.  Do not recursively inspect tool_input or
     # transcript-like payloads: they can contain historical task paths and
-    # cause an unrelated task to be rebound.  ``task_path`` remains a
-    # fallback for manual/legacy adapters that do not provide ``prompt``.
-    values = []
-    prompt = ev.get("prompt")
-    if isinstance(prompt, str):
-        values.append((prompt, False))
-    elif "prompt" not in ev:
-        explicit = ev.get("task_path")
-        if isinstance(explicit, str):
-            values.append((explicit, True))
-    found: dict[str, tuple[str, Path]] = {}
-    for value, allow_raw in values:
-        candidates = [value] if allow_raw else []
-        quoted = list(QUOTED_TASK_PATH_RE.finditer(value))
-        candidates.extend(match.group("path") for match in quoted)
-        # Mask quoted spans before applying the whitespace-delimited regexes;
-        # otherwise a quoted task name containing spaces yields both a
-        # truncated false candidate and the intended full path.
-        masked = QUOTED_TASK_PATH_RE.sub(lambda match: " " * len(match.group(0)), value)
-        full_matches = list(TASK_PATH_RE.finditer(masked))
-        candidates.extend(match.group("path") for match in full_matches)
-        # A drive-qualified/cross-project path also contains a valid-looking
-        # ``module/active/task`` suffix.  Do not let the short-path fallback
-        # reinterpret that suffix as a path in the current project; doing so
-        # would defeat the cross-project containment check.  Keep short
-        # matches only when they do not overlap an already extracted full
-        # path (a separate short path elsewhere in the prompt remains valid
-        # and will make the normal ambiguity rule apply).
-        full_spans = [match.span("path") for match in full_matches]
-        candidates.extend(
-            match.group("path")
-            for match in SHORT_TASK_PATH_RE.finditer(masked)
-            if not any(
-                match.start("path") < end and match.end("path") > start
-                for start, end in full_spans
-            )
-        )
-        for candidate in candidates:
-            normalized = _candidate_path(candidate, docs_root, cwd=ev.get("cwd"))
-            if normalized:
-                # Windows path resolution is case-insensitive; normalize the
-                # dedupe key accordingly while retaining the canonical
-                # spelling returned by the first match.
-                key = os.path.normcase(normalized[0]).replace("\\", "/")
-                found[key] = normalized
-    return sorted(found.values())
-
-
-def _archive_candidates(ev: dict, docs_root: Path) -> list[str]:
-    """Find explicit archive paths so the prompt can receive a routing hint."""
+    # cause an unrelated task to be rebound. Cline's explicit bind command
+    # supplies task_path instead of a user prompt.
+    quoted_pattern, full_pattern, short_pattern = (
+        (QUOTED_TASK_PATH_RE, TASK_PATH_RE, SHORT_TASK_PATH_RE) if area == "active" else
+        (QUOTED_ARCHIVE_PATH_RE, ARCHIVE_PATH_RE, SHORT_ARCHIVE_PATH_RE)
+    )
     values = []
     prompt = ev.get("prompt")
     if isinstance(prompt, str):
@@ -243,26 +199,49 @@ def _archive_candidates(ev: dict, docs_root: Path) -> list[str]:
     found: dict[str, str] = {}
     for value, allow_raw in values:
         candidates = [value] if allow_raw else []
-        quoted = list(QUOTED_ARCHIVE_PATH_RE.finditer(value))
+        quoted = list(quoted_pattern.finditer(value))
         candidates.extend(match.group("path") for match in quoted)
-        masked = QUOTED_ARCHIVE_PATH_RE.sub(lambda match: " " * len(match.group(0)), value)
-        full_matches = list(ARCHIVE_PATH_RE.finditer(masked))
+        # Mask quoted spans before applying the whitespace-delimited regexes;
+        # otherwise a quoted task name containing spaces yields both a
+        # truncated false candidate and the intended full path.
+        masked = quoted_pattern.sub(lambda match: " " * len(match.group(0)), value)
+        full_matches = list(full_pattern.finditer(masked))
         candidates.extend(match.group("path") for match in full_matches)
+        # A drive-qualified/cross-project path also contains a valid-looking
+        # ``module/active/task`` suffix.  Do not let the short-path fallback
+        # reinterpret that suffix as a path in the current project; doing so
+        # would defeat the cross-project containment check.  Keep short
+        # matches only when they do not overlap an already extracted full
+        # path (a separate short path elsewhere in the prompt remains valid
+        # and will make the normal ambiguity rule apply).
         full_spans = [match.span("path") for match in full_matches]
         candidates.extend(
             match.group("path")
-            for match in SHORT_ARCHIVE_PATH_RE.finditer(masked)
+            for match in short_pattern.finditer(masked)
             if not any(
                 match.start("path") < end and match.end("path") > start
                 for start, end in full_spans
             )
         )
         for candidate in candidates:
-            normalized = _candidate_path(candidate, docs_root, expected_area="archive", cwd=ev.get("cwd"))
-            if normalized:
-                key = os.path.normcase(normalized[0]).replace("\\", "/")
-                found[key] = normalized[0]
+            candidate = candidate.strip().strip("<>\"'`")
+            key = os.path.normcase(candidate).replace("\\", "/")
+            found[key] = candidate
     return sorted(found.values())
+
+
+def _task_candidates(ev: dict, docs_root: Path, area: str = "active") -> list[tuple[str, Path]]:
+    found = {}
+    for candidate in _task_paths(ev, area):
+        normalized = _candidate_path(candidate, docs_root, expected_area=area, cwd=ev.get("cwd"))
+        if normalized:
+            key = os.path.normcase(normalized[0]).replace("\\", "/")
+            found[key] = normalized
+    return sorted(found.values())
+
+
+def _archive_candidates(ev: dict, docs_root: Path) -> list[str]:
+    return [rel for rel, _ in _task_candidates(ev, docs_root, "archive")]
 
 
 def _resolve_task_rel(ev: dict, docs_root: Path) -> str | None:
@@ -415,6 +394,7 @@ def _maybe_bind(ev: dict, docs_root: Path, harness: str = "generic") -> dict:
     try:
         task_info(docs_root, candidate)
     except (TaskError, OSError) as exc:
+        clear_binding(docs_root, session_id, harness)
         return {"status": "noop", "reason": "invalid_task", "message": str(exc)}
     try:
         path = write_binding_receipt(
@@ -427,13 +407,12 @@ def _maybe_bind(ev: dict, docs_root: Path, harness: str = "generic") -> dict:
     except Exception as exc:  # fail-open: binding must not block the prompt
         # Binding must never prevent the user's prompt from being processed.
         return {"status": "noop", "reason": "binding_write_failed", "message": f"绑定收据写入失败，已继续提示: {exc}"}
-    state = "候选" if not candidate.is_dir() else "已"
     return {
         "status": "bound",
-        "reason": "pending" if not candidate.is_dir() else None,
+        "reason": None,
         "task": rel,
         "receipt": str(path),
-        "message": f"{state}绑定任务: {rel}",
+        "message": f"已绑定任务: {rel}",
         "additional_context": _binding_context(rel, harness),
     }
 
@@ -635,20 +614,8 @@ def handle_event(ev: dict, docs_root: Path, command: str = "auto", harness: str 
 
 def _prompt_target(ev: dict) -> str | None:
     """Use an exact current task path before scanning unrelated task READMEs."""
-    if "prompt" not in ev:
-        return ev["task_path"].strip().strip("\"'`<>") if isinstance(ev.get("task_path"), str) else None
-    prompt = ev.get("prompt")
-    if not isinstance(prompt, str):
-        return None
-    quoted = list(QUOTED_TASK_PATH_RE.finditer(prompt)) + list(QUOTED_ARCHIVE_PATH_RE.finditer(prompt))
-    masked = prompt
-    for match in sorted(quoted, key=lambda item: item.start(), reverse=True):
-        masked = masked[:match.start()] + " " * len(match.group(0)) + masked[match.end():]
-    paths = [match.group("path") for match in quoted]
-    paths.extend(match.group("path").rstrip(TRAILING_PATH_PUNCT)
-                 for pattern in (TASK_PATH_RE, ARCHIVE_PATH_RE) for match in pattern.finditer(masked))
-    unique = list(dict.fromkeys(paths))
-    return unique[0] if len(unique) == 1 else None
+    paths = list(dict.fromkeys(_task_paths(ev) + _task_paths(ev, "archive")))
+    return paths[0].rstrip(TRAILING_PATH_PUNCT) if len(paths) == 1 else None
 
 
 def handle_workspace_event(ev: dict, *, repo: str | None = None, docs_root: str | None = None,
@@ -665,10 +632,26 @@ def handle_workspace_event(ev: dict, *, repo: str | None = None, docs_root: str 
         return {"status": "noop", "reason": "workspace_not_configured"}
     target = _prompt_target(normalized) if normalized_command == "bind" else None
     session = _session_id(normalized)
+    replacing = (normalized_command == "bind" and session and _non_recursive(normalized)
+                 and normalized.get("source") != "extension"
+                 and not str(normalized.get("prompt", "")).startswith(CONTINUATION_PREFIX)
+                 and (_task_paths(normalized) or _task_paths(normalized, "archive")))
     detection = detect_workspace(cwd, workspace_root=Path(repo).resolve() if scope == "workspace" else None,
                                  docs_root=docs_root if scope == "workspace" else None,
                                  task=target, harness=harness, session=session)
     if detection["status"] != "supported" or not detection.get("hooks_enabled", True):
+        if replacing:
+            # A rejected new target must not leave the previous task eligible
+            # for Stop. Only invalidate the current session in its verified
+            # workspace; never use the rejected target to choose a write root.
+            previous = detect_workspace(cwd, workspace_root=Path(repo).resolve() if scope == "workspace" else None,
+                                        docs_root=docs_root if scope == "workspace" else None,
+                                        harness=harness, session=session)
+            if previous["status"] == "supported" and previous.get("hooks_enabled", True):
+                previous_root = Path(previous["docs_root"])
+                if not (scope == "global" and docs_root and
+                        (Path(previous["workspace_root"]) / docs_root).resolve() != previous_root):
+                    clear_binding(previous_root, session, harness)
         return {"status": "noop", "reason": "workspace_skipped", "workspace": detection}
     root = Path(detection["docs_root"])
     if scope == "global" and docs_root and (Path(detection["workspace_root"]) / docs_root).resolve() != root:

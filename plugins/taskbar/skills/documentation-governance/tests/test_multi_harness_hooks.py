@@ -26,7 +26,7 @@ def bind(docs, task, harness, session="shared"):
     governance.write_binding_receipt(docs, session, task.relative_to(docs).as_posix(), harness)
 
 
-def test_same_session_id_keeps_hosts_independent_and_reads_legacy(docs):
+def test_same_session_id_keeps_hosts_independent_and_migrates_legacy(docs):
     task = write_task(docs, "inventory", "host-a")
     other = write_task(docs, "wf", "host-b")
     bind(docs, task, "codex")
@@ -39,10 +39,15 @@ def test_same_session_id_keeps_hosts_independent_and_reads_legacy(docs):
     store = governance.binding_store(docs)
     old = store / f"{governance._binding_key('old')}.json"
     old.write_text(json.dumps({"session_id": "old", "task_path": "inventory/active/host-a", "harness": "claude-code"}), encoding="utf-8")
-    assert governance.read_binding(docs, "old", "claude-code")
+    assert governance.read_binding(docs, "old", "claude-code") is None
     assert governance.read_binding(docs, "old", "codex") is None
     governance.clear_binding(docs, "old", "codex")
     assert old.exists()
+    assert governance.migrate_bindings(docs, "codex") == 0
+    assert governance.migrate_bindings(docs, "claude-code") == 1
+    assert governance.read_binding(docs, "old", "claude-code")
+    assert not old.exists()
+    assert governance.migrate_bindings(docs, "claude-code") == 0
 
 
 @pytest.mark.parametrize("harness", HARNESS_DIRS)

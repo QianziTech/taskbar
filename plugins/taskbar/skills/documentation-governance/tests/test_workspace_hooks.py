@@ -222,3 +222,51 @@ def test_actual_stdin_and_search_without_taskbar(tmp_path):
                               cwd=tmp_path, capture_output=True, encoding="utf-8")
         assert proc.returncode == 0, proc.stderr
         assert json.loads(proc.stdout)["status"] == "supported"
+
+
+@pytest.mark.parametrize("invalid", ["missing", "broken", "outside"])
+def test_explicit_invalid_target_clears_previous_binding_before_stop(tmp_path, invalid):
+    root = tmp_path / "repo"
+    task = project(root)
+    assert handle_workspace_event(event(root, task), repo=str(root), harness="codex")["status"] == "bound"
+    before = (task / "README.md").read_bytes()
+    replacement = task.with_name("missing")
+    if invalid == "broken":
+        replacement = write_task(root / "docs", "work", "broken")
+        (replacement / "README.md").write_text("# Broken", encoding="utf-8")
+    elif invalid == "outside":
+        replacement = project(tmp_path / "other")
+    result = handle_workspace_event(event(root, replacement), repo=str(root), harness="codex")
+    assert result["status"] == "noop"
+    assert governance.read_binding(root / "docs", "s", "codex") is None
+    stop = {"event": "Stop", "cwd": str(root), "session_id": "s", "last_assistant_message": "DOCGOV_COMPLETE"}
+    assert handle_workspace_event(stop, repo=str(root), harness="codex")["reason"] == "no_binding"
+    assert (task / "README.md").read_bytes() == before
+    assert not (task / "reviews").exists()
+
+
+@pytest.mark.parametrize("old_state", ["deleted", "broken"])
+def test_short_new_target_replaces_invalid_old_binding(tmp_path, old_state):
+    root = tmp_path / "repo"
+    old = project(root)
+    assert handle_workspace_event(event(root, old), repo=str(root), harness="codex")["status"] == "bound"
+    if old_state == "deleted":
+        (old / "README.md").unlink()
+        old.rmdir()
+    else:
+        (old / "README.md").write_text("# Broken", encoding="utf-8")
+    new = write_task(root / "docs", "work", "new")
+    result = handle_workspace_event(event(root, "work/active/new"), repo=str(root), harness="codex")
+    assert result["status"] == "bound"
+    assert governance.read_binding(root / "docs", "s", "codex")["task_path"] == "work/active/new"
+
+
+def test_generated_invalid_target_does_not_clear_binding(tmp_path):
+    from adapters.native import CONTINUATION_PREFIX
+    root = tmp_path / "repo"
+    task = project(root)
+    handle_workspace_event(event(root, task), repo=str(root), harness="codex")
+    generated = event(root, task.with_name("missing"))
+    generated["prompt"] = CONTINUATION_PREFIX + generated["prompt"]
+    handle_workspace_event(generated, repo=str(root), harness="codex")
+    assert governance.read_binding(root / "docs", "s", "codex")

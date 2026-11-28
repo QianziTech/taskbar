@@ -273,3 +273,24 @@ def test_claude_exec_form_preserves_windows_paths_and_json(tmp_path: Path) -> No
     output = json.loads(proc.stdout)
     assert output["hookSpecificOutput"]["hookEventName"] == "UserPromptSubmit"
     assert "inventory/active/ST-backslash" in output["hookSpecificOutput"]["additionalContext"]
+
+
+def test_install_migrates_only_current_host_old_bindings(tmp_path):
+    from core import governance
+    repo = _demo_repo(tmp_path)
+    task = write_task(repo / "docs", "inventory", "migrate")
+    store = governance.binding_store(repo / "docs")
+    store.mkdir(parents=True)
+    old = store / f"{governance._binding_key('old-session')}.json"
+    old.write_text(json.dumps({"session_id": "old-session", "harness": "codex", "task_path": "inventory/active/migrate"}), encoding="utf-8")
+    unknown = store / "unknown.json"
+    unknown.write_text('{"task_path":"inventory/active/migrate"}', encoding="utf-8")
+    code, _ = run_install(repo, "--harness", "claude-code", "--apply")
+    assert code == 0 and old.exists()
+    code, _ = run_install(repo, "--harness", "codex")
+    assert code == 0 and old.exists()
+    code, output = run_install(repo, "--harness", "codex", "--apply")
+    assert code == 0 and "迁移" in output
+    assert not old.exists() and unknown.exists()
+    assert governance.read_binding(repo / "docs", "old-session", "codex")
+    assert (task / "README.md").is_file()

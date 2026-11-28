@@ -32,21 +32,37 @@ def _binding_key(session_id: str, harness: str | None = None) -> str:
 
 
 def _binding_records(docs_root: Path, session_id: str, harness: str | None):
-    store = binding_store(docs_root)
-    legacy = re.sub(r"[^A-Za-z0-9_.-]", "_", session_id)
-    paths = dict.fromkeys((store / f"{_binding_key(session_id, harness)}.json",
-                           store / f"{_binding_key(session_id)}.json",
-                           store / f"{legacy}.json"))
-    for path in paths:
+    path = binding_store(docs_root) / f"{_binding_key(session_id, harness)}.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    if not isinstance(data, dict) or data.get("session_id") != session_id:
+        return
+    if harness in HARNESS_DIRS and data.get("harness") != harness:
+        return
+    yield path, data
+
+
+def migrate_bindings(docs_root: Path, harness: str) -> int:
+    """Upgrade known old receipts once during installation, not on every event."""
+    migrated = 0
+    for source in binding_store(docs_root).glob("*.json"):
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
+            data = json.loads(source.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        if not isinstance(data, dict) or data.get("session_id") not in (None, session_id):
+        if not isinstance(data, dict) or data.get("harness") != harness:
             continue
-        if harness in HARNESS_DIRS and data.get("harness") != harness:
+        session = data.get("session_id")
+        if not isinstance(session, str) or not session or not data.get("task_path"):
             continue
-        yield path, data
+        old_names = (f"{_binding_key(session)}.json", re.sub(r"[^A-Za-z0-9_.-]", "_", session) + ".json")
+        target = source.with_name(f"{_binding_key(session, harness)}.json")
+        if source != target and source.name in old_names and not target.exists():
+            source.rename(target)
+            migrated += 1
+    return migrated
 
 
 def write_binding_receipt(
@@ -55,14 +71,9 @@ def write_binding_receipt(
     task_rel: str,
     harness: str,
     *,
-    pending: bool = False,
     turn_id: str | None = None,
 ) -> Path:
-    """Write one session binding receipt atomically.
-
-    ``pending`` is used when a prompt names a valid active path that the
-    current turn is about to create.  Stop re-validates it before proceeding.
-    """
+    """Write one session binding receipt atomically."""
     store = binding_store(docs_root)
     store.mkdir(parents=True, exist_ok=True)
     path = store / f"{_binding_key(session_id, harness)}.json"
@@ -71,7 +82,6 @@ def write_binding_receipt(
         "session_id": session_id,
         "task_path": task_rel,
         "harness": harness,
-        "pending": bool(pending),
         "turn_id": turn_id,
         "bound_at": _now(),
     }
