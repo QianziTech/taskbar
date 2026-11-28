@@ -23,7 +23,7 @@ docgov report-complete
 ```
 
 用户明确确认现场整体验收通过时，可直接 `record-acceptance --task <任务> --user-confirmation "<用户原话>" --evidence "<现场依据>" → finalize`，无需先通过低成本实现审查、复检或提供历史 diff；记录始终为 manual，保留既有模型结果。
-默认模型材料上限为 512 项 / 6 MB；任务可用 `review_limits` 调整。任务定位先查已知路径或 `docs` 内 README，不从工作区根递归搜索依赖与构建目录。
+默认模型材料上限为 512 项 / 6 MB；任务可用 `review_limits` 调整。任务定位遵循[检索入口](references/retrieval-routing.md)：已知路径直接读取，只有 ID 或关键词时优先使用已接入的 `taskbar search`；未安装、未登记或旧版不支持时才限域检索文档。
 模型路径未配置模型、缺材料、调用失败或结果过期都不会降级成纯结构 pass。
 文档校验、局部修订和阶段审查不触发整包归档。模型路径正常完成须有已审查的实现 diff；用户明确要求归档时可用 `finalize --user-request "<原话>"`，该参数仍保留模型路径的验收要求。用户现场整体验收使用上面的独立入口。
 不再要求全仓库 HEAD/脏文件一致、全仓库空白检查或“无提炼”独立收据。
