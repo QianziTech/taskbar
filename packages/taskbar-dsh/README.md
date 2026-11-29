@@ -1,6 +1,6 @@
 # TaskBar for DeepSeek Harness
 
-独立安装的 DSH Bundle。侧栏 `TaskBar` 提供任务只读查询与当前 profile 的 Hook 工作区管理。当前兼容目标为 DSH `0.2.2-rc.5`；未将上游 `0.2.3` 的 API 变更视为已验证兼容。
+独立安装的 DSH Bundle。侧栏 `TaskBar` 提供任务只读查询与当前 profile 的 Hook 工作区管理。支持已实测的 DSH `0.2.2-rc.5` 和 `0.2.3-alpha.3`；`engines.dsh` 使用这两个精确版本，不自动声明后续 alpha 兼容。alpha.3 需满足宿主的 Node 要求，本次使用独立 Node `24.22.3` 验证。
 
 ## 功能与边界
 
@@ -16,6 +16,10 @@
 ## 构建与安装
 
 Client 源码按职责组织：`src/client.tsx` 只注册 DSH Slot，`client/Panel.tsx` 负责页面切换，`client/tasks/` 维护任务列表与材料阅读，`client/workspaces/` 维护工作区列表及编辑表单，`client/shared/` 复用请求、取消和诊断显示。构建后仍交付 DSH 要求的单个 `dist/client.js` 入口。
+
+`src/dsh-compat.ts` 集中适配两个宿主差异：alpha.3 使用 `parseEntryYaml` 和 `ctx[Context.root]`，rc.5 使用宿主导出的 `entryListSchema` 和 `ctx.root`。配置业务仍只有一条写入路径；新版 `configEditor.insert` 不接受初始 disabled 状态，不能直接覆盖当前“配置与启停一起保存”的契约，因此本轮继续复用两版均提供的锁、合成和 Loader 重载。未遇到受支持接口时明确报错，不启用版本豁免。
+
+React 与 JSX runtime 保持 external，由宿主提供 React 18/19；类型分别在 rc.5 依赖与 alpha.3 + `@types/react` 19.3.2 下验证。同一 tarball 已在两版隔离 Web/profile 完成任务阅读、工作区编辑/检测/启停/移除及无 CLI 场景验证。用户实际 Desktop profile 和模型驱动 Hook 整体验收仍待完成。
 
 从 TaskBar 仓库根执行：
 

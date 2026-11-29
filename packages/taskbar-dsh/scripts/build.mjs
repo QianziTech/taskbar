@@ -1,6 +1,11 @@
 import { build } from 'esbuild';
 await build({
-  entryPoints: ['src/host.ts', 'src/profile.ts', 'src/query.ts'],
+  entryPoints: [
+    'src/host.ts',
+    'src/profile.ts',
+    'src/query.ts',
+    'src/dsh-compat.ts',
+  ],
   outdir: 'dist',
   platform: 'node',
   format: 'esm',

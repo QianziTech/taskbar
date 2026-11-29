@@ -20,7 +20,7 @@ export function WorkspaceEditor({
   const [result, setResult] = useState<Detection>();
   const [error, setError] = useState('');
   const [detecting, setDetecting] = useState(false);
-  const controller = useRef<AbortController>();
+  const controller = useRef<AbortController | undefined>(undefined);
   useEffect(() => () => controller.current?.abort(), []);
   const update = (change: Partial<WorkspaceInput>) => {
     controller.current?.abort();

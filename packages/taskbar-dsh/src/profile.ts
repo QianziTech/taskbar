@@ -11,11 +11,7 @@ import {
   reconcileProfilePatches,
 } from '@deepseek-ai/dsh-app-boot';
 import type { EntryOptions } from '@deepseek-ai/cordis-plugin-loader';
-import {
-  entryListSchema,
-  type PatchOptions,
-} from '@deepseek-ai/cordis-plugin-include';
-import yaml from 'js-yaml';
+import type { PatchOptions } from '@deepseek-ai/cordis-plugin-include';
 import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write';
 import { isMap, isSeq, parseDocument, Scalar, visit } from 'yaml';
 import { z } from 'zod';
@@ -25,6 +21,7 @@ import {
   type WorkspaceInput,
 } from './contracts.js';
 import { runJson } from './query.js';
+import { parseProfileYaml, rootContext } from './dsh-compat.js';
 
 export const HOOK = 'taskbar-docgov-dsh';
 const hookConfig = z
@@ -343,9 +340,7 @@ async function editProfile(
         );
         const patches = readProfilePatches('dsh', profile, {
           ...loaded,
-          patches: yaml.load(String(document), {
-            schema: entryListSchema,
-          }) as PatchOptions[],
+          patches: parseProfileYaml(String(document)) as PatchOptions[],
         });
         const effective = composeEntries([patches]).find(
           (row) => row.id === result.id,
@@ -369,7 +364,7 @@ async function editProfile(
         });
         try {
           await reconcileProfilePatches(
-            ctx.root,
+            rootContext(ctx),
             patches,
             'dsh',
             result.remove || result.disabled ? [] : [result.id],
