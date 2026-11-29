@@ -20,6 +20,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from core import finalize as finalize_mod  # noqa: E402
+from core import git_docs  # noqa: E402
 from core import formal as formal_mod  # noqa: E402
 from core import tasks as tasks_mod  # noqa: E402
 from core.governance import (  # noqa: E402
@@ -155,7 +156,11 @@ def _candidate_path(raw: str, docs_root: Path, expected_area: str = "active",
     missing: tuple[str, Path] | None = None
     for variant in variants:
         value = Path(variant)
+        if value.name.lower() == "readme.md":
+            value = value.parent
         trials = [value] if value.is_absolute() else [base / value for base in bases]
+        if not value.is_absolute() and value.parts and value.parts[0] == "docs":
+            trials.insert(0, docs_root / Path(*value.parts[1:]))
         for trial in trials:
             try:
                 candidate = trial.resolve()
@@ -595,6 +600,34 @@ def _stop_result(ev: dict, docs_root: Path, harness: str = "generic") -> dict:
     return {"status": "warning", "reason": result.get("status"), "message": result.get("message"), "task": rel}
 
 
+def _git_closeout(ev: dict, docs_root: Path, harness: str) -> dict | None:
+    text = ev.get("last_assistant_message", "")
+    matches = re.findall(r"(?m)^DOCGOV_GIT_CLOSEOUT (\{[^\n]+\})[ \t]*$", text) if isinstance(text, str) else []
+    if not matches:
+        return None
+    if not _non_recursive(ev) or _has_background_tasks(ev) or ev.get("_completion_problem"):
+        return {"status": "warning", "message": "Git 收尾未执行：当前轮或后台工作尚未确认结束，请用手工入口"}
+    binding = read_binding(docs_root, _session_id(ev), harness) if _session_id(ev) else None
+    if not binding or not binding.get("task_path"):
+        return {"status": "warning", "message": "Git 收尾未执行：会话没有本端任务绑定"}
+    try:
+        data = json.loads(matches[0]) if len(matches) == 1 else None
+        if not isinstance(data, dict) or set(data) - {"action", "summary", "include"}:
+            raise TaskError("Git 收尾标记必须只有 action、summary 和可选 include")
+        related = data.get("include", [])
+        if not isinstance(related, list) or any(not isinstance(path, str) for path in related):
+            raise TaskError("include 必须为字符串数组")
+        if not isinstance(data.get("summary"), str):
+            raise TaskError("summary 必须为单行文本")
+        automatic = git_docs.option(docs_root, "autoCommit") == "true"
+        result = git_docs.closeout(docs_root, binding["task_path"], data.get("action"), data["summary"], related, automatic)
+        return {"status": "completed" if automatic else "warning", "git": result,
+                "message": ("本地 Git 收尾：" if automatic else "项目未启用自动提交，请使用 docgov git-closeout --commit：")
+                + json.dumps(result, ensure_ascii=False)}
+    except (TaskError, ValueError, TypeError) as exc:
+        return {"status": "warning", "message": f"Git 收尾失败，改动保留：{exc}"}
+
+
 def handle_event(ev: dict, docs_root: Path, command: str = "auto", harness: str = "generic",
                  protocol: str = "native") -> dict:
     command = (command or "auto").strip().lower()
@@ -606,6 +639,10 @@ def handle_event(ev: dict, docs_root: Path, command: str = "auto", harness: str 
         return {"status": "warning", "reason": "unsupported_hook",
                 "message": f"{harness} 尚无已确认的原生 Hook 入口，请使用 docgov 手工命令"}
     event = _event_name(ev)
+    if command == "stop" or (command == "auto" and event in ("stop", "executionstopped", "stopped")):
+        git_result = _git_closeout(ev, docs_root, harness)
+        if git_result is not None:
+            return git_result
     if command == "response" and harness == "cursor":
         session = _session_id(ev)
         if session and ev.get("turn_id") and isinstance(ev.get("last_assistant_message"), str):

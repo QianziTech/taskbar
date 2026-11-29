@@ -12,7 +12,7 @@ description: 创建、维护并执行项目 docs 任务包，管理模块分类�
 - 需要验收时读取 [审查协议](references/review-protocol.md)；配置原生 reviewer 或 Hook 时读取 [适配说明](references/harness-adapters.md)。
 - 本 Skill 自包含；本地 `.trellis` / `.workflow` 约定仅按需参考，不因缺失阻断。
 - 仅解释或检查 Skill 本身时，不安装 Hook、不绑定任务、不推进真实任务。
-- 不提交 Git、不改全局模型/并发、不自动创建后继、不替用户作高级模型授权。
+- 未经明确授权不提交 Git；自动本地提交须项目显式启用。不改全局模型/并发、不自动创建后继、不替用户作高级模型授权。
 
 ## 1. 定位原范围
 
@@ -137,6 +137,8 @@ reviewer 已配置 model 时必须使用当前 Harness 实际暴露的指定模�
 - 不改写历史归档来伪装新版审查；后继关系与索引按实际请求维护。
 
 ## 6. Hook 与手工入口
+
+任务要求 Git 阶段收尾、独立文档分支或多设备文档更新时，读取 [Git 治理](references/git-governance.md)。`git-closeout` 默认预览当前任务范围，明确授权后 `--commit`；任务状态仍由既有生命周期决定。自动本地提交须项目显式启用，普通 Stop 不提交。
 
 `prepare-review`、`bind`、`classify-followup` 均为按需使用的辅助工具，手工调用可以省略，不是每次收尾的必经步骤。用户已明确确认整体验收通过时走 `record-acceptance → finalize`；模型审查从 `report-complete → formal-review` 开始，归档仍须满足对应验收依据。
 

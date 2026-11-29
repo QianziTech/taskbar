@@ -2,7 +2,13 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fromMarkdown } from 'mdast-util-from-markdown';
-import { projectPath, referencePath, sourcePath } from '../../paths.js';
+import {
+  projectPath,
+  referencePath,
+  sourcePath,
+  sourceLocation,
+  type SourceRoot,
+} from '../../paths.js';
 import type { RemoteMaterial } from '../../sync-state.js';
 import {
   FeishuClient,
@@ -237,7 +243,7 @@ export class Documents {
     return relations;
   }
   async publish(options: {
-    root: string;
+    root: SourceRoot;
     file: string;
     identity: string;
     material: RemoteMaterial;
@@ -395,7 +401,7 @@ export class Documents {
             // 项目内绝对路径也折成相对项目根目录的写法，才能命中 selected。
             const referenced = referencePath(file, asset.source);
             const relative = referenced
-              ? projectPath(root, path.resolve(root, referenced))
+              ? projectPath(root, sourceLocation(root, referenced))
               : undefined;
             if (!relative) throw new FeishuError('图片地址不是项目内文件');
             if (!selected.has(relative))

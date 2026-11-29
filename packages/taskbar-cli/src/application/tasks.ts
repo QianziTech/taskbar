@@ -265,7 +265,7 @@ export class TaskApplication {
       if (!task) throw new ApplicationError(`未找到可编辑任务: ${taskId}`, 404);
       if (task.conflicts.length)
         throw new ApplicationError(`任务身份冲突: ${taskId}`, 409);
-      const file = sourcePath(project.root, task.readme);
+      const file = sourcePath(project, task.readme);
       const original = readFileSync(file, 'utf8');
       const content = writePriorityMetadata(original, value.data);
       const parsed = parseTaskMarkdown(content);
@@ -333,7 +333,7 @@ export class TaskApplication {
       (p) => p.id === projectId,
     );
     if (!project) throw new ApplicationError('未找到项目', 404);
-    return sourcePath(project.root, relative);
+    return sourcePath(project, relative);
   }
 
   async material(projectId: string, taskId: string, relative: string) {
