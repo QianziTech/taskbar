@@ -52,7 +52,7 @@ taskbar search <关键词或 ID> [--project <id>] [--state <状态>] [--area act
 taskbar tasks list [--project <id>] [--task <id>] [--config <file>] [--json]
 taskbar projects [--config <file>] [--json]
 taskbar show <任务 ID> --project <id> [--config <file>] [--json]
-taskbar read <材料相对路径> --project <id> --task <任务 ID> [--open] [--config <file>] [--json]
+taskbar read <材料相对路径> --project <id> --task <任务 ID> [--open | --image --json] [--config <file>] [--json]
 taskbar web [--config <file>] [--port <0..65535>] [--open] [--no-static]
 taskbar tui [--project <id>] [--module <目录>] [--state <状态>] [--task <id>] [--config <file>]
 taskbar sync [--dry-run] [--destination git|feishu|all] [--project <id>] [--task <id>] [--config <file>] [--json]

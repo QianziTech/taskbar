@@ -1,11 +1,22 @@
 import { useState } from 'react';
-import type { Call } from '../contracts.js';
+import type { Call, Task } from '../contracts.js';
+import type { SnapshotSelectorHook } from '@deepseek-ai/dsh-client-ui-slots';
+import type { WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client';
 import { Tasks } from './tasks/Tasks.js';
 import { Workspaces } from './workspaces/Workspaces.js';
 import styles from '../style.css';
 
-export function Panel({ call }: { call: Call }) {
+export function Panel({
+  call,
+  startTask,
+  useWorkspaces,
+}: {
+  call: Call;
+  startTask: (task: Task, root: string) => Promise<void>;
+  useWorkspaces: SnapshotSelectorHook<WorkspaceSnapshot>;
+}) {
   const [tab, setTab] = useState('tasks');
+  const workspaces = useWorkspaces((value) => value.items);
   return (
     <section className="tb-panel">
       <style>{styles}</style>
@@ -27,7 +38,15 @@ export function Panel({ call }: { call: Call }) {
           Hook 工作区
         </button>
       </nav>
-      {tab === 'tasks' ? <Tasks call={call} /> : <Workspaces call={call} />}
+      {tab === 'tasks' ? (
+        <Tasks
+          call={call}
+          startTask={startTask}
+          workspaceRoots={workspaces.map((item) => item.path)}
+        />
+      ) : (
+        <Workspaces call={call} />
+      )}
     </section>
   );
 }

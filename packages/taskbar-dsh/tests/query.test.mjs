@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { runJson, query } from '../dist/query.js';
+import { fileURLToPath } from 'node:url';
 
 function script(t, text) {
   const dir = mkdtempSync(path.join(tmpdir(), 'taskbar-query-'));
@@ -80,4 +81,60 @@ test('fixed operations pass paths as individual argv values', async (t) => {
     '--config',
     'C:/目录/config file.json',
   ]);
+});
+
+test('module selections work through the real CLI, including unclassified tasks', async (t) => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'taskbar-module-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  for (const module of ['甲', '乙']) {
+    const dir = path.join(directory, 'docs', module, 'active', 'task');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      path.join(dir, 'README.md'),
+      `---\ntask_id: ${module}\nstate: active\n---\n# ${module}\n`,
+    );
+  }
+  const configPath = path.join(directory, 'taskbar.json');
+  writeFileSync(
+    configPath,
+    JSON.stringify({
+      statePath: path.join(directory, 'state.sqlite'),
+      projects: [
+        {
+          id: 'demo',
+          root: directory,
+          docsRoot: 'docs',
+          moduleDefinitions: { 甲: { name: '模块甲' } },
+        },
+      ],
+    }),
+  );
+  const config = {
+    configPath,
+    cliEntry: fileURLToPath(
+      new URL('../../taskbar-cli/dist/cli.js', import.meta.url),
+    ),
+  };
+  const signal = new AbortController().signal;
+  assert.deepEqual(
+    (
+      await query(config, 'tasks', { project: 'demo', module: '甲' }, signal)
+    ).tasks.map((t) => t.taskId),
+    ['甲'],
+  );
+  assert.deepEqual(
+    (
+      await query(
+        config,
+        'tasks',
+        { project: 'demo', module: '__unclassified' },
+        signal,
+      )
+    ).tasks.map((t) => t.taskId),
+    ['乙'],
+  );
+  assert.equal(
+    (await query(config, 'tasks', { project: 'demo' }, signal)).tasks.length,
+    2,
+  );
 });

@@ -17,6 +17,7 @@ export async function queryCommand(args: string[]): Promise<boolean> {
       task: { type: 'string' },
       json: { type: 'boolean' },
       open: { type: 'boolean' },
+      image: { type: 'boolean' },
     },
   });
   const [command, target] = positionals;
@@ -27,7 +28,8 @@ export async function queryCommand(args: string[]): Promise<boolean> {
       positionals.length !== 1 ||
       values.project ||
       values.task ||
-      values.open
+      values.open ||
+      values.image
     )
       throw new Error('用法：taskbar projects [--config <file>] [--json]');
     const projects = app.projects();
@@ -40,8 +42,8 @@ export async function queryCommand(args: string[]): Promise<boolean> {
   if (!values.project || !target || positionals.length !== 2)
     throw new Error('show/read 需要 --project、任务 ID 或材料相对路径');
   if (command === 'show') {
-    if (values.task || values.open)
-      throw new Error('show 不支持 --task 或 --open');
+    if (values.task || values.open || values.image)
+      throw new Error('show 不支持 --task、--open 或 --image');
     const detail = await app.detail(values.project, target);
     const ok = detail.errors.length === 0 && detail.materials.completeSelection;
     if (values.json) print({ ok, mode: 'show', ...detail });
@@ -57,6 +59,8 @@ export async function queryCommand(args: string[]): Promise<boolean> {
     return true;
   }
   if (!values.task) throw new Error('read 需要 --task 指定材料所属任务');
+  if (values.image && (values.open || !values.json))
+    throw new Error('--image 需要 --json，且不能与 --open 同用');
   if (values.open) {
     await openTarget(
       await app.materialPath(values.project, values.task, target),
@@ -72,6 +76,29 @@ export async function queryCommand(args: string[]): Promise<boolean> {
     return true;
   }
   const bytes = await app.material(values.project, values.task, target);
+  if (values.image) {
+    const types: Record<string, string> = {
+      '.png': 'image/png',
+      '.jpg': 'image/jpeg',
+      '.jpeg': 'image/jpeg',
+      '.gif': 'image/gif',
+      '.webp': 'image/webp',
+      '.avif': 'image/avif',
+      '.svg': 'image/svg+xml',
+      '.bmp': 'image/bmp',
+    };
+    const mediaType = types[path.extname(target).toLowerCase()];
+    if (!mediaType) throw new Error('此材料不是支持的图片类型');
+    print({
+      ok: true,
+      mode: 'image',
+      projectId: values.project,
+      taskId: values.task,
+      path: target,
+      dataUrl: `data:${mediaType};base64,${bytes.toString('base64')}`,
+    });
+    return true;
+  }
   if (
     !/\.(md|markdown|txt|json|ya?ml|csv|tsv|xml|html|css|[cm]?js|tsx?|py|ini|toml|sql|sh|ps1)$/i.test(
       path.extname(target),

@@ -1,17 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
-import {
-  MarkdownText,
-  MarkdownDelegateProvider,
-} from '@deepseek-ai/dsh-client-ui-primitives';
 import type { Call, Task, Detail } from '../../contracts.js';
 import { useQuery } from '../shared/useQuery.js';
 import { Notice, Issues } from '../shared/Feedback.js';
 import { errorText } from '../shared/request.js';
-
-const labels = {
-  code: { copyLabel: '复制', copiedLabel: '已复制' },
-  footnotes: '注释',
-};
+import { MaterialContent } from './MaterialContent.js';
+import {
+  materialLabel,
+  resolveMaterial,
+  taskPrompt,
+  stateNames,
+  taskState,
+} from './presentation.js';
 
 const syncNames: Record<string, string> = {
   not_configured: '未配置',
@@ -27,11 +26,13 @@ export function TaskDetail({
   task,
   refresh,
   close,
+  startTask,
 }: {
   call: Call;
   task: Task;
   refresh: number;
   close: () => void;
+  startTask?: ((task: Task) => Promise<void>) | undefined;
 }) {
   const detail = useQuery<Detail>(
     call,
@@ -44,28 +45,13 @@ export function TaskDetail({
   const controller = useRef(new AbortController());
   const reader = useRef<HTMLDivElement>(null);
   useEffect(() => () => controller.current.abort(), []);
-  const material = useQuery<{ text: string }>(
-    call,
-    'read',
-    { project: task.projectId, task: task.taskId, path: file },
-    refresh,
-    !!detail.data?.materials.files.includes(file),
-  );
+  const [starting, setStarting] = useState(false);
   useEffect(() => {
     reader.current?.scrollTo(0, 0);
   }, [file]);
   const selectFile = (target: string) => {
-    const parts = file.replaceAll('\\', '/').split('/');
-    parts.pop();
-    for (const part of target
-      .replaceAll('\\', '/')
-      .split(/[?#]/)[0]
-      .split('/')) {
-      if (part === '..') parts.pop();
-      else if (part && part !== '.') parts.push(part);
-    }
-    const resolved = parts.join('/');
-    if (detail.data?.materials.files.includes(resolved)) {
+    const resolved = resolveMaterial(file, target);
+    if (resolved && detail.data?.materials.files.includes(resolved)) {
       setFile(resolved);
       setOpenError('');
     } else setOpenError(`材料不在当前任务允许清单内：${target}`);
@@ -73,11 +59,39 @@ export function TaskDetail({
   return (
     <aside className="tb-detail">
       <div className="tb-section-title">
-        <h2>{task.title}</h2>
+        <div>
+          <code>{task.taskId}</code>
+          <h2>{task.title}</h2>
+          <p>
+            {task.priority ?? '未定级'} ·{' '}
+            {stateNames[taskState(task)] ?? '待确认'} ·{' '}
+            {task.updatedAt.slice(0, 10)}
+          </p>
+        </div>
         <button onClick={close} aria-label="关闭详情">
           关闭
         </button>
       </div>
+      {startTask && detail.data && taskPrompt(detail.data.task) && (
+        <button
+          className="tb-primary"
+          disabled={starting}
+          onClick={() => {
+            setStarting(true);
+            setOpenError('');
+            void startTask(detail.data!.task)
+              .catch((error) => {
+                if (!controller.current.signal.aborted)
+                  setOpenError(errorText(error));
+              })
+              .finally(() => {
+                if (!controller.current.signal.aborted) setStarting(false);
+              });
+          }}
+        >
+          {starting ? '正在前往对话…' : '在本工作区开启任务'}
+        </button>
+      )}
       <Notice error={detail.error} />
       {detail.loading && <p role="status">正在读取详情…</p>}
       {detail.data && (
@@ -90,13 +104,11 @@ export function TaskDetail({
               </span>
             ))}
           </div>
-          <Issues
-            items={[
-              ...detail.data.errors,
-              ...detail.data.materials.unresolved,
-              ...detail.data.materials.references,
-            ]}
-          />
+          <div className="tb-diagnostics">
+            <Issues items={detail.data.errors} label="读取诊断" />
+            <Issues items={detail.data.materials.unresolved} label="材料缺口" />
+            <Issues items={detail.data.materials.references} label="引用提示" />
+          </div>
           <div className="tb-material-tools">
             <label>
               材料
@@ -110,7 +122,7 @@ export function TaskDetail({
               >
                 {detail.data.materials.files.map((path) => (
                   <option key={path} value={path}>
-                    {path}
+                    {materialLabel(path, task.readme)}
                   </option>
                 ))}
               </select>
@@ -131,20 +143,18 @@ export function TaskDetail({
               本机打开
             </button>
           </div>
-          <Notice error={material.error || openError} />
-          {material.loading && <p role="status">正在读取材料…</p>}
+          <Notice error={openError} />
           <div className="tb-reader" ref={reader}>
-            {material.data && (
-              <MarkdownDelegateProvider openFile={selectFile}>
-                <MarkdownText
-                  text={material.data.text.replace(
-                    /^\uFEFF?---\r?\n[\s\S]*?\r?\n---\r?\n/,
-                    '',
-                  )}
-                  labels={labels}
-                />
-              </MarkdownDelegateProvider>
-            )}
+            <MaterialContent
+              key={file}
+              call={call}
+              project={task.projectId}
+              task={task.taskId}
+              file={file}
+              files={detail.data.materials.files}
+              refresh={refresh}
+              onSelect={selectFile}
+            />
           </div>
         </>
       )}

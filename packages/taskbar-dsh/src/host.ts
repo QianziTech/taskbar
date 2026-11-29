@@ -40,6 +40,7 @@ export function apply(ctx: Context, config: QueryConfig & Installation) {
     'tasks',
     'detail',
     'read',
+    'image',
     'open',
     'workspaces',
     'workspace-save',

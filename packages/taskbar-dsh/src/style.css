@@ -8,6 +8,8 @@
   background: var(--dsw-alias-bg-base, #fff);
   padding: 28px clamp(20px, 3vw, 44px);
   box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
   font:
     14px/1.6 system-ui,
     sans-serif;
@@ -138,6 +140,8 @@
   display: grid;
   gap: 24px;
   grid-template-columns: 1fr;
+  flex: 1;
+  min-height: 360px;
 }
 .tb-has-detail {
   grid-template-columns: minmax(240px, 340px) minmax(0, 1fr);
@@ -177,6 +181,8 @@
   border-radius: 12px;
   padding: 20px;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
 }
 .tb-detail h2 {
   overflow-wrap: anywhere;
@@ -204,6 +210,8 @@
   overflow: auto;
   padding: 8px 4px;
   overflow-wrap: anywhere;
+  flex: 1;
+  min-height: 0;
 }
 .tb-error {
   background: color-mix(in srgb, #c64d43 10%, transparent);
@@ -232,6 +240,7 @@
 }
 .tb-workspaces {
   max-width: 1060px;
+  overflow: auto;
 }
 .tb-profile {
   overflow-wrap: anywhere;
@@ -260,9 +269,120 @@
   margin: 20px 0;
 }
 .tb-primary {
-  background: var(--tb-accent) !important;
-  color: white !important;
+  background: var(--dsw-alias-button-primary-fill, var(--tb-accent)) !important;
+  color: var(--dsw-alias-bg-base, #fff) !important;
   border-color: var(--tb-accent) !important;
+}
+.tb-primary:hover {
+  background: var(
+    --dsw-alias-button-primary-hover,
+    var(--tb-accent)
+  ) !important;
+}
+.tb-diagnostics {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.tb-issues {
+  padding: 0;
+  background: transparent;
+  margin: 6px 0;
+}
+.tb-issues > button {
+  font-size: 12px;
+  color: var(--tb-muted);
+}
+.tb-dialog {
+  color: inherit;
+  background: var(--dsw-alias-bg-base, #fff);
+  border: 1px solid var(--tb-line);
+  border-radius: 12px;
+  padding: 20px;
+  width: min(800px, 90vw);
+  max-height: 80vh;
+}
+.tb-dialog::backdrop {
+  background: rgb(0 0 0 / 45%);
+}
+.tb-dialog-content {
+  max-height: 60vh;
+  overflow: auto;
+  margin-top: 16px;
+}
+.tb-issue {
+  border-top: 1px solid var(--tb-line);
+  padding: 12px 0;
+  overflow-wrap: anywhere;
+}
+.tb-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+.tb-task-items {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: auto;
+  max-height: 65vh;
+}
+.tb-image {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 12px auto;
+}
+.tb-source {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.tb-diagram {
+  overflow: auto;
+  background: #fff;
+  color: #253149;
+  border-radius: 8px;
+  margin: 16px 0;
+  padding: 12px;
+}
+.tb-diagram svg {
+  max-width: 100%;
+  height: auto;
+}
+.tb-diagram p {
+  color: #253149;
+}
+.tb-list-order {
+  font-size: 12px;
+}
+@media (min-width: 901px) {
+  .tb-panel {
+    overflow: hidden;
+  }
+  .tb-panel > :not(.tb-columns):not(.tb-workspaces) {
+    flex-shrink: 0;
+  }
+  .tb-columns {
+    min-height: 0;
+  }
+  .tb-task-list,
+  .tb-detail {
+    height: 100%;
+    min-height: 0;
+  }
+  .tb-task-items {
+    flex: 1;
+    min-height: 0;
+    max-height: none;
+  }
+  .tb-reader {
+    max-height: none;
+  }
+  .tb-detail > :not(.tb-reader) {
+    flex-shrink: 0;
+  }
 }
 .tb-detection {
   font-size: 13px;

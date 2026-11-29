@@ -5,6 +5,7 @@ await build({
     'src/profile.ts',
     'src/query.ts',
     'src/dsh-compat.ts',
+    'src/client/tasks/presentation.ts',
   ],
   outdir: 'dist',
   platform: 'node',

@@ -1,4 +1,6 @@
 - insert:
+    - id: taskbar-docgov-reader
+      name: taskbar-docgov-dsh/reader
     - id: taskbar-documentation-governance
       name: taskbar-docgov-dsh
       disabled: true

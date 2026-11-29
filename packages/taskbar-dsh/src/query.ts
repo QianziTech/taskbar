@@ -102,19 +102,25 @@ export async function query(
   if (operation === 'projects') args = ['projects'];
   else {
     if (!request.project) throw new Error('请选择项目');
-    if (operation === 'tasks') args = ['tasks', 'list'];
+    if (operation === 'tasks') args = ['list'];
     else if (operation === 'modules') args = ['list', '--modules'];
     else if (operation === 'detail') {
       if (!request.task) throw new Error('请选择任务');
       args = ['show', request.task];
-    } else if (operation === 'read' || operation === 'open') {
+    } else if (
+      operation === 'read' ||
+      operation === 'image' ||
+      operation === 'open'
+    ) {
       if (!request.task || !request.path) throw new Error('请选择任务材料');
       args = ['read', request.path, '--task', request.task];
       if (operation === 'open') args.push('--open');
+      if (operation === 'image') args.push('--image');
     } else throw new Error('未知查询操作');
     args.push('--project', request.project);
     if (operation === 'tasks') {
-      if (request.module) args.push('--module', request.module);
+      if (request.module === '__unclassified') args.push('--unclassified');
+      else if (request.module) args.push('--module', request.module);
       if (request.state) args.push('--state', request.state);
     }
   }

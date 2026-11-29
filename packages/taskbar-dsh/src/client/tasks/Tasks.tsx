@@ -9,24 +9,17 @@ import type {
 import { useQuery } from '../shared/useQuery.js';
 import { Notice, Issues } from '../shared/Feedback.js';
 import { TaskDetail } from './TaskDetail.js';
+import { sortTasks, stateNames, taskState } from './presentation.js';
 
-const stateNames: Record<string, string> = {
-  active: '进行中',
-  implementation_reported: '待审查',
-  needs_work: '待返工',
-  formal_review: '审查中',
-  substantive_review_pending: '待复检',
-  review_blocked: '审查阻塞',
-  accepted: '已验收',
-  canceled: '已取消',
-  superseded: '已替代',
-  archived: '已归档',
-};
-
-const taskState = (task: Task) =>
-  task.area === 'archive' ? 'archived' : (task.state ?? 'unknown');
-
-export function Tasks({ call }: { call: Call }) {
+export function Tasks({
+  call,
+  startTask,
+  workspaceRoots = [],
+}: {
+  call: Call;
+  startTask?: (task: Task, root: string) => Promise<void>;
+  workspaceRoots?: string[];
+}) {
   const [refresh, setRefresh] = useState(0);
   const projects = useQuery<{ projects: Project[] }>(
     call,
@@ -39,6 +32,9 @@ export function Tasks({ call }: { call: Call }) {
   const [state, setState] = useState('');
   const [archive, setArchive] = useState(false);
   const [selected, setSelected] = useState<Task>();
+  const [page, setPage] = useState(1);
+  const [search, setSearch] = useState('');
+  const pageSize = 10;
   const currentProject = project || projects.data?.projects[0]?.id || '';
   const modules = useQuery<{
     modules: { directory: string | null; name: string }[];
@@ -54,10 +50,24 @@ export function Tasks({ call }: { call: Call }) {
     refresh,
     !!currentProject,
   );
-  const visible = tasks.data?.tasks.filter(
-    (task) =>
-      (archive || taskState(task) !== 'archived') &&
-      (!state || taskState(task) === state),
+  const visible = sortTasks(
+    (tasks.data?.tasks ?? []).filter(
+      (task) =>
+        (archive || taskState(task) !== 'archived') &&
+        (!state || taskState(task) === state) &&
+        `${task.title} ${task.taskId}`
+          .toLocaleLowerCase()
+          .includes(search.toLocaleLowerCase()),
+    ),
+  );
+  const pages = Math.max(1, Math.ceil(visible.length / pageSize));
+  const currentPage = Math.min(page, pages);
+  const projectRoot =
+    projects.data?.projects.find((p) => p.id === currentProject)?.root ?? '';
+  const normalize = (path: string) =>
+    path.replaceAll('\\', '/').replace(/\/$/, '').toLocaleLowerCase();
+  const canStart = workspaceRoots.some(
+    (root) => normalize(root) === normalize(projectRoot),
   );
   return (
     <>
@@ -71,6 +81,7 @@ export function Tasks({ call }: { call: Call }) {
               setProject(event.target.value);
               setModule('');
               setSelected(undefined);
+              setPage(1);
             }}
           >
             <option value="" disabled>
@@ -91,9 +102,11 @@ export function Tasks({ call }: { call: Call }) {
             onChange={(event) => {
               setModule(event.target.value);
               setSelected(undefined);
+              setPage(1);
             }}
           >
             <option value="">全部模块</option>
+            <option value="__unclassified">未分类</option>
             {modules.data?.modules
               .filter((m) => m.directory)
               .map((m) => (
@@ -112,6 +125,7 @@ export function Tasks({ call }: { call: Call }) {
               setState(event.target.value);
               if (event.target.value === 'archived') setArchive(true);
               setSelected(undefined);
+              setPage(1);
             }}
           >
             <option value="">全部状态</option>
@@ -131,9 +145,23 @@ export function Tasks({ call }: { call: Call }) {
               setArchive(event.target.checked);
               if (!event.target.checked && state === 'archived') setState('');
               setSelected(undefined);
+              setPage(1);
             }}
           />
           显示归档
+        </label>
+        <label>
+          搜索
+          <input
+            aria-label="搜索任务"
+            value={search}
+            placeholder="任务名称或 ID"
+            onChange={(event) => {
+              setSearch(event.target.value);
+              setPage(1);
+              setSelected(undefined);
+            }}
+          />
         </label>
         <button onClick={() => setRefresh((x) => x + 1)}>刷新任务</button>
       </div>
@@ -144,39 +172,72 @@ export function Tasks({ call }: { call: Call }) {
           尚未登记项目。请在项目目录运行 taskbar init，再刷新。
         </p>
       )}
-      <Issues items={tasks.data?.errors ?? []} />
+      <Issues
+        items={[...(tasks.data?.errors ?? []), ...(modules.data?.errors ?? [])]}
+        label="读取诊断"
+      />
       <div className={`tb-columns ${selected ? 'tb-has-detail' : ''}`}>
         <div className="tb-task-list" aria-label="任务列表">
-          {tasks.loading ? (
-            <p role="status">正在读取任务…</p>
-          ) : visible?.length === 0 ? (
-            <p className="tb-empty">当前筛选下没有任务。</p>
-          ) : (
-            visible?.map((task) => (
-              <button
-                className="tb-task"
-                aria-pressed={selected?.taskId === task.taskId}
-                key={task.taskId + task.readme}
-                onClick={() => setSelected(task)}
-              >
-                <span className="tb-task-meta">
-                  <code>{task.taskId}</code>
-                  <span>{task.priority ?? '未标注'}</span>
-                </span>
-                <strong>{task.title}</strong>
-                <span className="tb-task-meta">
-                  <span>
-                    {task.classification ?? task.module} ·{' '}
-                    {stateNames[taskState(task)] ?? '待确认'}
-                  </span>
-                  <time>{task.updatedAt.slice(0, 10)}</time>
-                </span>
-                {task.conflicts.length > 0 && (
-                  <span className="tb-error">身份冲突</span>
-                )}
-              </button>
-            ))
-          )}
+          <p className="tb-list-order">
+            优先级 P0 → 未定级 · 同级按更新日期倒序
+          </p>
+          <div className="tb-task-items">
+            {tasks.loading ? (
+              <p role="status">正在读取任务…</p>
+            ) : visible?.length === 0 ? (
+              <p className="tb-empty">当前筛选下没有任务。</p>
+            ) : (
+              visible
+                .slice((currentPage - 1) * pageSize, currentPage * pageSize)
+                .map((task) => (
+                  <button
+                    className="tb-task"
+                    aria-pressed={selected?.taskId === task.taskId}
+                    key={task.taskId + task.readme}
+                    onClick={() => setSelected(task)}
+                  >
+                    <span className="tb-task-meta">
+                      <code>{task.taskId}</code>
+                      <span>{task.priority ?? '未定级'}</span>
+                    </span>
+                    <strong>{task.title}</strong>
+                    <span className="tb-task-meta">
+                      <span>
+                        {task.classification ?? task.module} ·{' '}
+                        {stateNames[taskState(task)] ?? '待确认'}
+                      </span>
+                      <time>{task.updatedAt.slice(0, 10)}</time>
+                    </span>
+                    {task.conflicts.length > 0 && (
+                      <span className="tb-error">身份冲突</span>
+                    )}
+                  </button>
+                ))
+            )}
+          </div>
+          <nav className="tb-pagination" aria-label="任务分页">
+            <button
+              disabled={currentPage === 1 || tasks.loading}
+              onClick={() => {
+                setPage(currentPage - 1);
+                setSelected(undefined);
+              }}
+            >
+              上一页
+            </button>
+            <span>
+              第 {currentPage} / {pages} 页 · {visible.length} 项
+            </span>
+            <button
+              disabled={currentPage === pages || tasks.loading}
+              onClick={() => {
+                setPage(currentPage + 1);
+                setSelected(undefined);
+              }}
+            >
+              下一页
+            </button>
+          </nav>
         </div>
         {selected && (
           <TaskDetail
@@ -185,6 +246,11 @@ export function Tasks({ call }: { call: Call }) {
             task={selected}
             refresh={refresh}
             close={() => setSelected(undefined)}
+            startTask={
+              startTask && canStart
+                ? (task) => startTask(task, projectRoot)
+                : undefined
+            }
           />
         )}
       </div>

@@ -149,6 +149,30 @@ test('projects enumerates consistently inside and outside a project; show/read s
   assert.equal(f.run(['projects', '--unknown']).code, 2);
 });
 
+test('image reads return selected bytes and reject unselected paths or incompatible options', (t) => {
+  const f = fixture(t);
+  f.task('images', '---\ntask_id: IMAGES\nstate: active\n---\n# 图片\n');
+  const relative = 'docs/module/active/images/图片.png';
+  const bytes = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aZ1cAAAAASUVORK5CYII=',
+    'base64',
+  );
+  f.file(relative, bytes);
+  f.file('outside.png', bytes);
+  const read = (file, flags = ['--image']) =>
+    f.run(['read', file, '--project', 'demo', '--task', 'IMAGES', ...flags]);
+  const image = read(relative);
+  assert.equal(image.code, 0);
+  assert.equal(
+    image.data.dataUrl,
+    `data:image/png;base64,${bytes.toString('base64')}`,
+  );
+  assert.equal(read('outside.png').code, 2);
+  assert.equal(read('docs/module/active/images/README.md').code, 2);
+  assert.equal(read(relative, ['--image', '--open']).code, 2);
+  assert.equal(read(relative, []).code, 2);
+});
+
 test('show returns partial materials; read rejects binary and identity conflicts', (t) => {
   const f = fixture(t);
   f.task(
