@@ -4,7 +4,7 @@ import { readFile, readdir } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import path from "node:path";
 
-const [packageRoot, workspace, extension, task] = process.argv.slice(2);
+const [packageRoot, workspace, extension, task, taskId] = process.argv.slice(2);
 const fromHost = async (file) => import(pathToFileURL(path.join(packageRoot, "dist", file)).href);
 const { loadExtensions } = await fromHost("core/extensions/loader.js");
 const { ExtensionRunner } = await fromHost("core/extensions/runner.js");
@@ -19,13 +19,14 @@ runner.onError((error) => errors.push(error));
 const notices = [];
 runner.setUIContext({ ...runner.getUIContext(), notify: (message) => notices.push(message) });
 
-await runner.emitInput(`执行 "${task}"`, undefined, "interactive");
+await runner.emitInput(`执行任务 ${taskId}`, undefined, "interactive");
 const bindings = path.join(workspace, "docs/.governance/bindings");
 let files = await readdir(bindings);
 assert.equal(files.length, 1);
 const bound = JSON.parse(await readFile(path.join(bindings, files[0]), "utf8"));
 assert.equal(bound.harness, "pi");
 assert.equal(bound.session_id, session.getSessionId());
+assert.equal(bound.task_path, path.relative(path.join(workspace, "docs"), task).split(path.sep).join("/"));
 await runner.emitInput("docs/other/active/not-authorized", undefined, "extension");
 assert.equal(JSON.parse(await readFile(path.join(bindings, files[0]), "utf8")).task_path, bound.task_path);
 

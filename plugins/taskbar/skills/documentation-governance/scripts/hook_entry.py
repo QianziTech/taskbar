@@ -66,6 +66,21 @@ QUOTED_ARCHIVE_PATH_RE = re.compile(
 )
 
 TRAILING_PATH_PUNCT = ".,;:)]}，。；：！？、）》】」』…"
+TASK_ID_TOKEN = r"\w(?:[\w.-]*\w)?"
+TASK_ID_END = r"(?=$|[ \t\r\n`\"'”」,，。；;:：!?！？、)）]|\.(?:\s|$))"
+TASK_ID_RE = re.compile(
+    r"(?:(?P<label>任务[ \t]*(?:ID|编号)|(?<!\w)task[ _-]?id)[ \t]*[:：=][ \t]*"
+    r"|(?<!\w)(?:请(?:你)?[ \t]*)?(?:继续[ \t]*)?(?:执行|处理|实施|绑定|续接)[ \t]*任务(?:包)?"
+    r"(?![ \t]*(?:ID|编号)[ \t]*[:：=])(?:[ \t]*[:：][ \t]*|[ \t]+|(?=`))"
+    r"|(?<!\w)(?:continue|resume|execute|bind|work[ \t]+on)[ \t]+(?:the[ \t]+)?task[ \t]+)"
+    rf"(?P<quote>[`\"'“「])?(?P<id>{TASK_ID_TOKEN}){TASK_ID_END}",
+    re.IGNORECASE,
+)
+NEXT_TASK_ID_RE = re.compile(
+    rf"[`\"'”」]?[ \t]*(?:[,，、]|和|与|或|(?:and|or)\b)[ \t]*"
+    rf"[`\"'“「]?(?P<id>{TASK_ID_TOKEN}){TASK_ID_END}",
+    re.IGNORECASE,
+)
 
 
 def _event_name(ev: dict) -> str:
@@ -246,6 +261,36 @@ def _task_candidates(ev: dict, docs_root: Path, area: str = "active") -> list[tu
     return sorted(found.values())
 
 
+def _prompt_task_ids(ev: dict) -> list[str]:
+    if "prompt" not in ev:
+        # Cline supplies an explicit argument to docgov-bind.
+        value = ev.get("task_path")
+        if isinstance(value, str):
+            value = value.strip().strip("`\"'“”「」")
+            if re.fullmatch(TASK_ID_TOKEN, value):
+                return [value]
+        return []
+    prompt = ev["prompt"]
+    if not isinstance(prompt, str):
+        return []
+    value = prompt.strip().strip("`\"'“”「」")
+    # A bare ID such as TB-HOOK-001 is actionable; a plain word or number is
+    # ordinary conversation. Other IDs can be supplied with an explicit label.
+    if (re.fullmatch(TASK_ID_TOKEN, value) and re.search(r"[-_.]", value)
+            and any(char.isdigit() for char in value) and any(char.isalpha() for char in value)):
+        return [value]
+    ids = []
+    for match in TASK_ID_RE.finditer(prompt):
+        if not (match["label"] or match["quote"] == "`" or re.search(r"[-_]", match["id"])):
+            continue
+        ids.append(match["id"])
+        following = NEXT_TASK_ID_RE.match(prompt, match.end())
+        while following and re.search(r"[-_]", following["id"]):
+            ids.append(following["id"])
+            following = NEXT_TASK_ID_RE.match(prompt, following.end())
+    return list(dict.fromkeys(ids))
+
+
 def _archive_candidates(ev: dict, docs_root: Path) -> list[str]:
     return [rel for rel, _ in _task_candidates(ev, docs_root, "archive")]
 
@@ -367,13 +412,19 @@ def _stop_fingerprint(ev: dict, task_dir: Path | None = None) -> str:
     return hashlib.sha256(material.encode("utf-8", "replace")).hexdigest()[:32]
 
 
-def _maybe_bind(ev: dict, docs_root: Path, harness: str = "generic") -> dict:
+def _maybe_bind(ev: dict, docs_root: Path, harness: str = "generic", *, resolved_task: Path | None = None) -> dict:
     session_id = _session_id(ev)
     if not session_id:
         return {"status": "noop", "reason": "missing_session", "message": "事件缺少 session_id，跳过绑定"}
     if ev.get("source") == "extension" or str(ev.get("prompt", "")).startswith(CONTINUATION_PREFIX):
         return {"status": "noop", "reason": "extension_input", "message": "接续上下文不是新的用户授权"}
-    candidates = _task_candidates(ev, docs_root)
+    if resolved_task is not None:
+        rel = resolved_task.relative_to(docs_root).as_posix()
+        candidates = [(rel, resolved_task)] if resolved_task.parent.name == "active" else []
+        archives = [rel] if not candidates else []
+    else:
+        candidates = _task_candidates(ev, docs_root)
+        archives = _archive_candidates(ev, docs_root) if not candidates else []
     if len(candidates) > 1:
         # The new prompt supersedes any previous target.  Leaving its receipt
         # alive would let a later Stop finalize an unrelated, formerly bound task.
@@ -386,7 +437,6 @@ def _maybe_bind(ev: dict, docs_root: Path, harness: str = "generic") -> dict:
             "additional_context": f"发现多个 documentation-governance 任务路径：{paths}。请明确指定唯一 active 任务路径。",
         }
     if not candidates:
-        archives = _archive_candidates(ev, docs_root)
         if archives:
             clear_binding(docs_root, session_id, harness)
             paths = ", ".join(archives)
@@ -629,7 +679,7 @@ def _git_closeout(ev: dict, docs_root: Path, harness: str) -> dict | None:
 
 
 def handle_event(ev: dict, docs_root: Path, command: str = "auto", harness: str = "generic",
-                 protocol: str = "native") -> dict:
+                 protocol: str = "native", *, resolved_task: Path | None = None) -> dict:
     command = (command or "auto").strip().lower()
     ev, command = normalize(ev, harness, command, protocol)
     if ev.get("_identity_mismatch"):
@@ -653,7 +703,7 @@ def handle_event(ev: dict, docs_root: Path, command: str = "auto", harness: str 
     # name supplied by the Harness.  This keeps manual smoke/retry calls from
     # being rerouted merely because their envelope carries a different event.
     if command == "bind":
-        return _maybe_bind(ev, docs_root, harness)
+        return _maybe_bind(ev, docs_root, harness, resolved_task=resolved_task)
     if command == "telemetry":
         return {"status": "noop", "reason": "telemetry_only", "message": "TaskCompleted 仅遥测，不推进任务状态"}
     if command == "stop":
@@ -665,12 +715,6 @@ def handle_event(ev: dict, docs_root: Path, command: str = "auto", harness: str 
     if event in ("stop", "executionstopped", "stopped"):
         return _stop_result(ev, docs_root, harness)
     return {"status": "noop", "reason": "unhandled", "message": f"未处理事件: {event}"}
-
-
-def _prompt_target(ev: dict) -> str | None:
-    """Use an exact current task path before scanning unrelated task READMEs."""
-    paths = list(dict.fromkeys(_task_paths(ev) + _task_paths(ev, "archive")))
-    return paths[0].rstrip(TRAILING_PATH_PUNCT) if len(paths) == 1 else None
 
 
 def handle_workspace_event(ev: dict, *, repo: str | None = None, docs_root: str | None = None,
@@ -685,23 +729,44 @@ def handle_workspace_event(ev: dict, *, repo: str | None = None, docs_root: str 
         return {"status": "noop", "reason": "workspace_unknown"}
     if scope == "workspace" and not repo:
         return {"status": "noop", "reason": "workspace_not_configured"}
-    target = _prompt_target(normalized) if normalized_command == "bind" else None
     session = _session_id(normalized)
-    replacing = (normalized_command == "bind" and session and _non_recursive(normalized)
-                 and normalized.get("source") != "extension"
-                 and not str(normalized.get("prompt", "")).startswith(CONTINUATION_PREFIX)
-                 and (_task_paths(normalized) or _task_paths(normalized, "archive")))
-    detection = detect_workspace(cwd, workspace_root=Path(repo).resolve() if scope == "workspace" else None,
-                                 docs_root=docs_root if scope == "workspace" else None,
-                                 task=target, harness=harness, session=session)
+    user_input = (normalized_command == "bind" and _non_recursive(normalized)
+                  and normalized.get("source") != "extension"
+                  and not str(normalized.get("prompt", "")).startswith(CONTINUATION_PREFIX))
+    task_ids = _prompt_task_ids(normalized) if user_input else []
+    explicit_id = task_ids and "prompt" not in normalized
+    check_paths = normalized_command == "bind" and not explicit_id
+    active_paths = _task_paths(normalized) if check_paths else []
+    archive_paths = _task_paths(normalized, "archive") if check_paths else []
+    paths = list(dict.fromkeys(active_paths + archive_paths))
+    target = paths[0].rstrip(TRAILING_PATH_PUNCT) if len(paths) == 1 else None
+    replacing = session and user_input and (paths or task_ids)
+    workspace_options = {
+        "workspace_root": Path(repo).resolve() if scope == "workspace" else None,
+        "docs_root": docs_root if scope == "workspace" else None,
+        "harness": harness,
+        "session": session,
+    }
+    resolved_task = None
+    if not task_ids:
+        detection = detect_workspace(cwd, task=target, **workspace_options)
+    elif len(task_ids) == 1:
+        detection = detect_workspace(cwd, task_id=task_ids[0], **workspace_options)
+        if detection["status"] == "supported":
+            resolved_task = Path(detection["task"]["path"])
+            root = Path(detection["docs_root"])
+            path_targets = [_candidate_path(raw, root, area, cwd) for area, references in
+                            (("active", active_paths), ("archive", archive_paths)) for raw in references]
+            if any(candidate is None or candidate[1] != resolved_task for candidate in path_targets):
+                detection = {"status": "uncertain", "reason": "任务 ID 与任务包路径不一致"}
+    else:
+        detection = {"status": "uncertain", "reason": "提示中存在多个任务 ID"}
     if detection["status"] != "supported" or not detection.get("hooks_enabled", True):
         if replacing:
             # A rejected new target must not leave the previous task eligible
             # for Stop. Only invalidate the current session in its verified
             # workspace; never use the rejected target to choose a write root.
-            previous = detect_workspace(cwd, workspace_root=Path(repo).resolve() if scope == "workspace" else None,
-                                        docs_root=docs_root if scope == "workspace" else None,
-                                        harness=harness, session=session)
+            previous = detect_workspace(cwd, bound_only=True, **workspace_options)
             if previous["status"] == "supported" and previous.get("hooks_enabled", True):
                 previous_root = Path(previous["docs_root"])
                 if not (scope == "global" and docs_root and
@@ -712,14 +777,14 @@ def handle_workspace_event(ev: dict, *, repo: str | None = None, docs_root: str 
     if scope == "global" and docs_root and (Path(detection["workspace_root"]) / docs_root).resolve() != root:
         return {"status": "noop", "reason": "docs_root_conflict"}
     binding = read_binding(root, session, harness) if session else None
-    if target is None and binding and binding.get("task_path"):
+    if target is None and resolved_task is None and binding and binding.get("task_path"):
         # Revalidate recovered sessions; stale bindings cannot keep an unrelated
         # project active or attach context after the task was removed/archived.
         area = detection.get("task", {}).get("area")
         if area != "active" and not (area == "archive" and normalized_command == "stop"):
             return {"status": "noop", "reason": "invalid_binding"}
     # Pass the original envelope to the lifecycle adapter, not normalized data.
-    return handle_event(ev, root, command=command, harness=harness, protocol=protocol)
+    return handle_event(ev, root, command=command, harness=harness, protocol=protocol, resolved_task=resolved_task)
 
 
 def _output(result: dict, event: str, harness: str, protocol: str = "native") -> dict | str:
