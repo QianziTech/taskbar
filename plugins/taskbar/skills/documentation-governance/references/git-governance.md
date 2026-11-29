@@ -59,4 +59,4 @@ python <skill>/scripts/docgov.py --docs-root <正式根> git-update --remote ori
 
 只允许正式 checkout 的正式分支，要求工作区干净。publish 普通推送该正式分支，update fetch 后 `merge --ff-only`；不传播分支删除、不 force、不 rebase。失败或分叉保留本地提交与改动，并报告具体仓库/路径。各设备需分别配置本机正式路径；任务草稿不能用发布命令混入正式分支。
 
-发布实际远端和首次推送仍需要对应授权。验收用临时 bare remote 与两个 checkout 演练，不代表真实托管或现场部署已完成。
+发布实际远端和首次推送仍需要对应授权。
