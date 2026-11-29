@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import sys
+import subprocess
 from pathlib import Path
 
 DEFAULT_DOCS_NAME = "docs"
@@ -31,6 +32,9 @@ def resolve_docs_root(explicit: str | None, start: Path | None = None) -> Path:
         if not root.is_dir():
             raise TaskError(f"文档根不存在: {root}")
         return root
+    configured = configured_docs_root(start)
+    if configured:
+        return configured
     anchor = _upwards(start, DEFAULT_DOCS_NAME)
     if anchor is None:
         raise TaskError(
@@ -38,6 +42,31 @@ def resolve_docs_root(explicit: str | None, start: Path | None = None) -> Path:
             "请在仓库根运行或显式传入 --docs-root <路径>"
         )
     return anchor / DEFAULT_DOCS_NAME
+
+
+def configured_docs_root(start: Path) -> Path | None:
+    """Source worktrees share the explicitly registered local Git mapping."""
+    def config(key):
+        result = subprocess.run(["git", "-C", str(start), "config", "--local", "--get", key],
+                                capture_output=True, encoding="utf-8", timeout=5)
+        return result.stdout.strip() if result.returncode == 0 else ""
+    try:
+        value = config("docgov.docsRoot")
+        if not value:
+            return None
+        root = Path(value)
+        if not root.is_absolute() or not root.is_dir():
+            raise TaskError(f"已配置文档根不存在或不是绝对路径: {value}")
+        branch = config("docgov.docsBranch") or "master"
+        actual = subprocess.run(["git", "-C", str(root), "branch", "--show-current"],
+                                capture_output=True, encoding="utf-8", timeout=5)
+        if actual.returncode or actual.stdout.strip() != branch:
+            raise TaskError(f"正式文档根不在 {branch} 分支: {root}")
+        return root.resolve()
+    except FileNotFoundError:
+        return None
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise TaskError(f"无法读取文档 Git 映射: {exc}") from exc
 
 
 def contains(docs_root: Path, path: Path) -> bool:
@@ -60,8 +89,11 @@ def parse_task(docs_root: Path, raw: str, *, allow_missing: bool = False) -> dic
     if not contains(root, candidate):
         # 尝试以文档根或其父目录为基准的简写；仅接受恰好 3 段且第二段为 active|archive 的候选
         found = None
-        for base in (root, root.parent):
-            trial = (base / Path(raw)).resolve()
+        relative = Path(raw)
+        trials = [(base / relative).resolve() for base in (root, root.parent)]
+        if not relative.is_absolute() and relative.parts and relative.parts[0] == DEFAULT_DOCS_NAME:
+            trials.insert(0, (root / Path(*relative.parts[1:])).resolve())
+        for trial in trials:
             if not contains(root, trial):
                 continue
             rel_try = trial.relative_to(root)

@@ -2,7 +2,7 @@ import { loadConfig, selectProjects } from '../config.js';
 import { discover } from '../packages.js';
 import { collectMaterials } from '../materials.js';
 import { Store } from '../store.js';
-import { sourcePath } from '../paths.js';
+import { sourcePath, type SourceRoot } from '../paths.js';
 import { statSync } from 'node:fs';
 import { FeishuClient } from '../adapters/feishu/client.js';
 import { FeishuPublisher } from '../adapters/feishu/publish.js';
@@ -22,7 +22,7 @@ import type { Selection, DestinationResult } from '../contracts.js';
 import type { SyncResult } from '../sync-state.js';
 import type { Materials } from '../types.js';
 
-function sizeOf(root: string, file: string): number {
+function sizeOf(root: SourceRoot, file: string): number {
   try {
     return statSync(sourcePath(root, file)).size;
   } catch {
@@ -258,7 +258,7 @@ export class SyncService {
             title: task.title,
             files: materialsFor(project, task).files.map((file) => ({
               path: file,
-              bytes: sizeOf(project.root, file),
+              bytes: sizeOf(project, file),
             })),
           };
         }),

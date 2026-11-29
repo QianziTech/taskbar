@@ -18,6 +18,8 @@ export interface ProjectConfig {
   id: string;
   root: string;
   docsRoot: string;
+  /** Resolved shared formal checkout; docsRoot remains the stable logical prefix. */
+  docsPath?: string;
   modules?: string[];
   moduleDefinitions?: Record<string, ModuleDefinition>;
   tasks?: string[];

@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from core import finalize as finalize_mod
 from core import execution as execution_mod
+from core import git_docs
 from core import followup as followup_mod
 from core import formal as formal_mod
 from core import review as review_mod
@@ -64,6 +65,43 @@ def cmd_detect_workspace(args):
     data = detect_workspace(args.cwd, workspace_root=args.workspace_root,
                             docs_root=args.docs_root, task=args.task, harness=args.harness)
     print(json.dumps(data, ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_git_configure(args):
+    _emit(git_docs.configure(args.docs_root, args.source, args.branch, args.auto_commit, args.install_hook), args.json)
+    return 0
+
+
+def cmd_git_closeout(args):
+    data = git_docs.closeout(args.docs_root, args.task, args.action, args.summary, args.include, args.commit)
+    _emit(data, True)
+    return 1 if data["status"] == "remaining_changes" else 0
+
+
+def cmd_git_check(args):
+    _emit(git_docs.check_commit(args.docs_root, args.message_file), True)
+    return 0
+
+
+def cmd_git_start(args):
+    _emit(git_docs.start(args.docs_root, args.task, args.worktree, args.task_id), True)
+    return 0
+
+
+def cmd_git_integrate(args):
+    data = git_docs.integrate(args.docs_root, args.task, args.branch, args.include, args.confirm_sensitive)
+    _emit(data, True)
+    return 1 if data["status"] == "confirmation_required" else 0
+
+
+def cmd_git_publish(args):
+    _emit(git_docs.transfer(args.docs_root, args.remote, True), True)
+    return 0
+
+
+def cmd_git_update(args):
+    _emit(git_docs.transfer(args.docs_root, args.remote, False), True)
     return 0
 
 
@@ -347,6 +385,32 @@ def build_parser() -> argparse.ArgumentParser:
     def add_task(p, help_text):
         p.add_argument("--task", required=True, help="docs/<module>/active|archive/<task>（绝对/相对路径均可）")
         p.set_defaults(help=help_text)
+
+    p = sub.add_parser("git-configure", help="登记正式 docs checkout、源码仓映射及可选 Git Hook")
+    p.add_argument("--source", type=Path, help="写入该源码仓的本地 Git 配置，所有 worktree 共用")
+    p.add_argument("--branch", default="master")
+    p.add_argument("--auto-commit", action=argparse.BooleanOptionalAction, default=None)
+    p.add_argument("--install-hook", action="store_true")
+    p = sub.add_parser("git-closeout", help="预览本任务 Git 范围；--commit 明确提交，不推进生命周期")
+    add_task(p, "git-closeout")
+    p.add_argument("--action", choices=git_docs.ACTIONS, required=True)
+    p.add_argument("--summary", required=True)
+    p.add_argument("--include", action="append", default=[], help="本任务相关索引或 SOP/reference 文件")
+    p.add_argument("--commit", action="store_true")
+    p = sub.add_parser("git-check", help="供 commit-msg Hook 校验消息与实际暂存范围")
+    p.add_argument("--message-file", type=Path, required=True)
+    p = sub.add_parser("git-start", help="从正式分支建立 task/<ID> 文档 worktree")
+    add_task(p, "git-start")
+    p.add_argument("--task-id", help="仅新任务还没有 README 时需要")
+    p.add_argument("--worktree", type=Path, required=True)
+    p = sub.add_parser("git-integrate", help="按任务范围合入正式 docs 分支，保留普通合并冲突")
+    add_task(p, "git-integrate")
+    p.add_argument("--branch", required=True)
+    p.add_argument("--include", action="append", default=[])
+    p.add_argument("--confirm-sensitive", action="store_true", help="任务负责人已确认状态、验收或路径变更")
+    for name in ("git-publish", "git-update"):
+        p = sub.add_parser(name, help="发布正式分支" if name == "git-publish" else "仅快进更新正式 checkout")
+        p.add_argument("--remote", default="origin")
 
     p = sub.add_parser("inspect", help="读取任务状态并检查必要材料")
     add_task(p, "inspect")

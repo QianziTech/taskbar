@@ -20,7 +20,7 @@ export function discover(
     // Registration may precede the first task created by an Agent.
     if (
       allowMissingDocs &&
-      !existsSync(path.join(project.root, project.docsRoot))
+      !existsSync(project.docsPath ?? path.join(project.root, project.docsRoot))
     ) {
       if (project.modules?.length || project.tasks?.length)
         throw new Error(
@@ -28,7 +28,7 @@ export function discover(
         );
       return { tasks, errors };
     }
-    const docs = sourcePath(project.root, project.docsRoot);
+    const docs = sourcePath(project, project.docsRoot);
     const modules =
       project.modules ??
       readdirSync(docs, { withFileTypes: true })
@@ -37,13 +37,13 @@ export function discover(
     for (const module of modules.sort()) {
       try {
         const modulePath = sourcePath(
-          project.root,
+          project,
           path.join(project.docsRoot, module),
         );
         for (const area of ['active', 'archive'] as const) {
           if (!existsSync(path.join(modulePath, area))) continue;
           const areaPath = sourcePath(
-            project.root,
+            project,
             path.join(project.docsRoot, module, area),
           );
           for (const entry of readdirSync(areaPath, {
@@ -54,9 +54,9 @@ export function discover(
               path.join(project.docsRoot, module, area, entry.name),
             );
             try {
-              const taskPath = sourcePath(project.root, relativeDirectory);
+              const taskPath = sourcePath(project, relativeDirectory);
               const readme = posix(path.join(relativeDirectory, 'README.md'));
-              const readmePath = sourcePath(project.root, readme);
+              const readmePath = sourcePath(project, readme);
               const parsed = parseTaskMarkdown(
                 readFileSync(readmePath, 'utf8'),
               );

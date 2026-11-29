@@ -1,5 +1,7 @@
 # TaskBar
 
+任务文档可通过 docgov 的 `git-configure` 登记独立正式 checkout；同一源码仓的 worktree 共享读取该根，任务草稿使用 `task/<ID>` 文档 worktree。`git-closeout` 仅提交本次任务范围，`git-integrate` 按范围合入，`git-publish` / `git-update` 发布及快进更新；自动提交与 Git Hook 默认关闭。配置与操作见 [任务包 Git 治理](plugins/taskbar/skills/documentation-governance/references/git-governance.md)，不会自动创建远端或执行飞书同步。
+
 跨项目任务包同步、原始资料备份与可见看板；后续逐步扩展为任务中枢。
 
 当前处于首期实施。任务包与设计材料位于独立的 `docs` 仓库（本工作区挂载于 `docs/`），任务中心为其中的 `docs/README.md`，汇总各阶段任务包、依赖与下一步。项目初始化与 P1 本地只读接入已有实现和验证，开发源码支持本地 Web/TUI 查看；2026-11-23 起第一阶段聚焦 **本地任务看板 + 飞书阅读副本 + 手动同步**；Git 原件备份/取回与定时同步拆到下一阶段。

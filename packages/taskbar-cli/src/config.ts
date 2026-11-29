@@ -7,6 +7,7 @@ import {
 } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import { registeredDocsRoot, sameSourceRepository } from './docs-root.js';
 import type {
   Config,
   FeishuIntegrationConfig,
@@ -169,6 +170,7 @@ function parseConfig(raw: Record<string, unknown>, configPath: string): Config {
       `projects[${index}]`,
     );
     const root = realpathSync(path.resolve(base, string(item.root, 'root')));
+    const docsPath = registeredDocsRoot(root);
     if (!statSync(root).isDirectory())
       throw new Error(`项目根不是目录: ${root}`);
     const modules = strings(item.modules, 'modules')?.map(moduleDirectory);
@@ -212,6 +214,7 @@ function parseConfig(raw: Record<string, unknown>, configPath: string): Config {
       id: string(item.id, 'id').trim(),
       root,
       docsRoot: relative(item.docsRoot ?? 'docs', 'docsRoot'),
+      ...(docsPath ? { docsPath } : {}),
       ...(modules === undefined ? {} : { modules }),
       ...(item.moduleDefinitions === undefined ? {} : { moduleDefinitions }),
       ...(tasks === undefined ? {} : { tasks }),
@@ -236,7 +239,12 @@ function parseConfig(raw: Record<string, unknown>, configPath: string): Config {
       ? path.join(homedir(), '.taskbar', 'state.sqlite')
       : path.resolve(base, string(raw.statePath, 'statePath'));
   for (const project of projects) {
-    if (within(path.resolve(project.root, project.docsRoot), statePath))
+    if (
+      within(
+        project.docsPath ?? path.resolve(project.root, project.docsRoot),
+        statePath,
+      )
+    )
       throw new Error('statePath 不得位于源文档根内');
   }
   const integrations =
@@ -366,9 +374,17 @@ export function selectProjects(
   }
   if (useCwd) {
     const cwd = realpathSync(process.cwd());
-    const matches = config.projects
-      .filter((p) => within(p.root, cwd))
-      .sort((a, b) => b.root.length - a.root.length);
+    const direct = config.projects.filter((p) => within(p.root, cwd));
+    const candidates = direct.length
+      ? direct
+      : config.projects.filter(
+          (p) => !!p.docsPath && sameSourceRepository(p.root, cwd),
+        );
+    if (!direct.length && candidates.length > 1)
+      throw new Error(
+        '当前源码 worktree 对应多个已登记项目；请用 --project 指定',
+      );
+    const matches = candidates.sort((a, b) => b.root.length - a.root.length);
     const closest = matches[0];
     if (closest) {
       if (matches[1] && path.relative(closest.root, matches[1].root) === '')
