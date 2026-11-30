@@ -16,11 +16,11 @@ export default function create(config) {
       controller = new AbortController();
       ctx.onDispose?.(() => controller.abort());
       api.registerCommand({
-        name: "docgov-bind", description: "Bind an explicit active task path to this session",
-        async handler(taskPath) {
+        name: "docgov-bind", description: "Bind an active task by ID or path to this session",
+        async handler(taskReference) {
           if (!envelope().session_id || !envelope().cwd) return "当前客户端未提供 session/cwd；请用 docgov bind 手工绑定";
           const result = await invoke(config, "cline", { ...envelope(), event: "UserPromptSubmit",
-            task_path: taskPath }, controller.signal);
+            task_path: taskReference }, controller.signal);
           context = result.additional_context;
           return result.message || "未绑定任务";
         },

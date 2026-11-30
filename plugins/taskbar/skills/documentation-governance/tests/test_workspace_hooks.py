@@ -48,6 +48,96 @@ def test_project_hook_rejects_other_workspace_and_explicit_global_detects_it(tmp
     assert not (a / "docs/.governance").exists()
 
 
+@pytest.mark.parametrize("harness", [key for key in HARNESS_DIRS if hook_adapter(key)])
+def test_id_binds_through_each_registered_hook(tmp_path, harness, monkeypatch):
+    root = tmp_path / "repo"
+    task = project(root)
+    prompt = "继续执行任务 TASK-1，执行新增/修复部分"
+    payload = event(root, prompt, harness)
+    payload["event"] = next(name for name, command in hook_adapter(harness)["events"].items() if command == "bind")
+    if harness == "cline":
+        payload["task_path"] = "TASK-1"
+        payload.pop("prompt")
+    elif harness == "pi":
+        payload["text"] = payload.pop("prompt")
+    elif harness == "kiro":
+        monkeypatch.setenv("USER_PROMPT", payload.pop("prompt"))
+    elif harness == "claude-code":
+        payload.update(prompt_id="turn", transcript_path="session.jsonl", permission_mode="default")
+    elif harness == "devin":
+        payload["prompt_id"] = "turn"
+    result = handle_workspace_event(payload, repo=str(root), harness=harness)
+    assert result["status"] == "bound", result
+    assert "work/active/current" in result["additional_context"]
+    assert governance.read_binding(root / "docs", "s", harness)["task_path"] == "work/active/current"
+    assert (task / "README.md").is_file()
+
+
+@pytest.mark.parametrize("prompt", [
+    "base-20261107-inventory-platform-status",
+    "请继续执行任务 `base-20261107-inventory-platform-status`，执行新增/修复部分",
+    "Resume task base-20261107-inventory-platform-status.",
+    "任务 ID：base-20261107-inventory-platform-status\n任务路径：docs/work/active/current/README.md",
+    "继续执行任务 ID: base-20261107-inventory-platform-status",
+    "请使用 documentation-governance 处理任务包「盘点页展示料台状态」（base-20261107-inventory-platform-status）。\n"
+    "任务路径：docs/work/active/current/README.md",
+])
+def test_dsh_id_and_path_reach_the_same_task(tmp_path, prompt):
+    root = tmp_path / "repo"
+    task = write_task(root / "docs", "work", "current",
+                      frontmatter={"task_id": "base-20261107-inventory-platform-status", "state": "active"})
+    result = handle_workspace_event(event(root, prompt, "dsh"), repo=str(root), harness="dsh")
+    assert result["status"] == "bound", result
+    assert result["task"] == task.relative_to(root / "docs").as_posix()
+
+
+@pytest.mark.parametrize("invalid", ["unknown", "duplicate", "other_root", "archive", "conflict", "multiple_ids", "id_list"])
+def test_bad_id_does_not_leave_an_old_task_bound(tmp_path, invalid):
+    root = tmp_path / "repo"
+    old = project(root)
+    docs = root / "docs"
+    assert handle_workspace_event(event(root, old), repo=str(root), harness="codex")["status"] == "bound"
+
+    if invalid != "unknown":
+        target = write_task(docs, "other", "new", frontmatter={"task_id": "TASK-2", "state": "active"})
+        if invalid in ("duplicate", "other_root"):
+            other_docs = root / "notes" if invalid == "other_root" else docs
+            write_task(other_docs, "second", "duplicate", frontmatter={"task_id": "TASK-2", "state": "active"})
+            if invalid == "other_root":
+                (root / "README.md").write_text("# Repo\n[任务中心](notes/README.md)\n", encoding="utf-8")
+        elif invalid == "archive":
+            archive = target.parent.parent / "archive" / target.name
+            archive.parent.mkdir()
+            target.rename(archive)
+    prompt = "执行任务 TASK-2"
+    if invalid == "conflict":
+        prompt += "\n任务路径：work/active/current"
+    if invalid == "multiple_ids":
+        prompt += "\nTask ID: TASK-1"
+    if invalid == "id_list":
+        prompt += "、TASK-1"
+    assert handle_workspace_event(event(root, prompt), repo=str(root), harness="codex")["status"] == "noop"
+    assert governance.read_binding(docs, "s", "codex") is None
+
+
+def test_id_only_resolves_in_verified_workspace_and_preserves_an_ordinary_followup(tmp_path):
+    a, b = tmp_path / "A", tmp_path / "B"
+    project(a)
+    task_b = project(b)
+    payload = event(b, "TASK-1", "dsh")
+    assert handle_workspace_event(payload, repo=str(a), harness="dsh")["status"] == "noop"
+    before = task_b.relative_to(b / "docs").as_posix()
+    result = handle_workspace_event(payload, repo=str(a), scope="global", harness="dsh")
+    assert result["task"] == before
+    assert not governance.read_binding(a / "docs", "s", "dsh")
+    for prompt in ("继续", "为什么 TASK-2 还在进行中？", "处理任务包「未完成的事项」"):
+        result = handle_workspace_event(event(b, prompt, "dsh"), repo=str(b), harness="dsh")
+        assert result["reason"] == "retained"
+    (b / "AGENTS.md").write_text("---\ndocgov:\n  hooks:\n    dsh: false\n---\n", encoding="utf-8")
+    assert handle_workspace_event(payload, repo=str(b), harness="dsh")["status"] == "noop"
+    assert governance.read_binding(b / "docs", "s", "dsh")["task_path"] == before
+
+
 @pytest.mark.parametrize("cwd", [None, "", ".", "relative"])
 def test_missing_real_directory_never_falls_back_to_repo(tmp_path, cwd):
     task = project(tmp_path / "A")

@@ -3,7 +3,7 @@
 只有用户要求自动收尾时安装；不是每次 Skill 调用的前置动作。
 先按 [适配说明](../references/harness-adapters.md) 配置实际可用 reviewer。
 
-UserPromptSubmit 只绑定当前提示里的任务路径；Stop 只在已绑定、无后台任务、非递归且最后回复有独立行 `DOCGOV_COMPLETE` 时执行候选验收。
+UserPromptSubmit 可按当前提示里的任务包路径或任务 ID 绑定会话；Stop 只在已绑定、无后台任务、非递归且最后回复有独立行 `DOCGOV_COMPLETE` 时执行候选验收。
 候选验收必须经过实际低成本实现审查；普通结束不推进。高级复检不由 Hook 自动授权。
 无提炼无需额外收据；异常允许对话结束但不归档。有限返工和重复事件保护由共享核心维护。
 
@@ -25,7 +25,8 @@ UserPromptSubmit 只绑定当前提示里的任务路径；Stop 只在已绑定�
 - 支持明确的文档根参数、工作区 AGENTS/README 中的文档入口链接，以及挂载/独立 docs。跨仓库使用明确的文档根声明或已配置父工作区与任务 `review_repositories` 的关系；不按相邻目录或相同 remote 猜测。
 - 默认模式在当前仓库边界停止。共享父工作区内的嵌套 Git 仓库只有声明了任务实现仓库关系才可使用父工作区 Hook；独立 worktree 需要自身的明确文档关联。
 - 当前提示的准确任务优先于扫描，已有绑定恢复时重新核对。缺失/损坏目标、冲突根和未知目录安静跳过；不存在的任务不写候选绑定。只有归档包可支持阅读，不能自动绑定归档任务。
-- 预检测和绑定共用完整路径/短路径识别。用户明确切换到无效任务时，清除本工作区当前会话的旧绑定，后续 Stop 不会推进上一个任务；插件生成的接续输入不构成切换授权。
+- 预检测和绑定共用完整路径/短路径识别。可在当前工作区发送 `继续执行任务 TB-HOOK-001`、`任务 ID：TB-HOOK-001` 或单独发送 `TB-HOOK-001`。ID 精确匹配文档根内的 README `task_id`，只绑定唯一的 active 任务包。ID 与同时提供的路径须指向同一任务。
+- 用户明确切换到无效任务时，清除本工作区当前会话的旧绑定，后续 Stop 不会推进上一个任务。插件生成的接续输入不构成切换授权。Cline SDK 使用显式 `docgov-bind <任务 ID 或路径>`。
 
 普通已有项目无需新增配置。自定义根、尚无包但明确接入的项目，或覆盖显式全局模式时，可在现有 `AGENTS.md` 或根 `README.md` frontmatter 中声明；两文件同字段冲突时跳过：
 
@@ -98,7 +99,7 @@ Copilot Cloud 读取 `copilot/adapter.json`，仅选择 Linux 启动方式，实
 | `copilot` Cloud | 安装器 `--harness copilot-cloud` 生成同位置 Linux 配置 | 是分发目标而非另一 Harness 身份；使用 python3 和仓库相对路径，skill 必须在 checkout 内；真实云端作业未运行 |
 | `qwen` | `.qwen/settings.json` | UserPromptSubmit/Stop、最终回复、background_tasks/crons；真实信任加载、交互/非交互与 reviewer 待验 |
 | `opencode` | `.opencode/plugins/documentation-governance/index.ts` → [extension.mjs](opencode/extension.mjs) | 当前 `@opencode/plugin` API 的 prompt 和 session instructions；卸载清理；未找到可安全接续的前置停止边界，自动验收未实现 |
-| `cline` | `.cline/plugins/documentation-governance.mjs` → [extension.mjs](cline/extension.mjs) | SDK/Core 插件的 `/docgov-bind <路径>`、beforeRun 注入与 afterRun 正常结束观察；不从历史 snapshot 猜本轮输入，不自动接续；VS Code/桌面加载待验 |
+| `cline` | `.cline/plugins/documentation-governance.mjs` → [extension.mjs](cline/extension.mjs) | SDK/Core 插件的 `/docgov-bind <任务 ID 或路径>`、beforeRun 注入与 afterRun 正常结束观察；不从历史 snapshot 猜本轮输入，不自动接续；VS Code/桌面加载待验 |
 | `kiro` IDE 1.x / CLI V3 | `.kiro/hooks/documentation-governance.json` | version:v1 / hooks 数组，命令 stdout 注入；主 Stop 数据与继续契约不足，手工验收。本机 2.2.2 不适用此物料 |
 | `windsurf` / Cascade 旧版 | docgov 手工命令 | 未定位目标版本，未生成未经确认的旧版配置；不能用 Devin 文档重定向宣称兼容 |
 | `devin` Local / CLI | `.devin/hooks.v1.json` | 顶层事件数组、prompt_id、block；主 Stop 没有最终文本，手工验收；两运行面待验 |
