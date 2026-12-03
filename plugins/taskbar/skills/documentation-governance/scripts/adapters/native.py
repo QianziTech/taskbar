@@ -38,7 +38,10 @@ def normalize(ev: dict, harness: str, command: str, protocol: str = "native") ->
     if ev.get("cursor_version"):
         observed = "cursor"
     elif ev.get("prompt_id") and harness in LEGACY_HARNESSES:
-        observed = "devin"
+        # Claude Code also publishes prompt_id with its shared hook fields.
+        observed = observed or (
+            "claude-code" if "transcript_path" in ev and "permission_mode" in ev else "devin"
+        )
     elif ev.get("generation_id") and harness in LEGACY_HARNESSES:
         observed = "codebuddy/workbuddy"
     elif ev.get("sessionId") and harness != "copilot":
@@ -88,8 +91,8 @@ def normalize(ev: dict, harness: str, command: str, protocol: str = "native") ->
         data["last_assistant_message"] = ev.get("prompt_response")
     elif harness == "pi":
         data["prompt"] = ev.get("prompt", ev.get("text"))
-    elif harness == "devin":
-        data["turn_id"] = ev.get("prompt_id")
+    elif harness in ("claude-code", "devin"):
+        data["turn_id"] = ev.get("turn_id") or ev.get("prompt_id")
     elif harness == "kiro":
         if command == "bind" and "prompt" not in ev and "USER_PROMPT" in os.environ:
             data["prompt"] = os.environ["USER_PROMPT"]

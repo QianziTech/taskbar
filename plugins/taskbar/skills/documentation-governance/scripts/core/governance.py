@@ -72,6 +72,7 @@ def write_binding_receipt(
     harness: str,
     *,
     turn_id: str | None = None,
+    execution_source: dict | None = None,
 ) -> Path:
     """Write one session binding receipt atomically."""
     store = binding_store(docs_root)
@@ -85,6 +86,8 @@ def write_binding_receipt(
         "turn_id": turn_id,
         "bound_at": _now(),
     }
+    if execution_source is not None:
+        payload["execution_source"] = execution_source
     tmp = path.with_name(f".{path.name}.tmp")
     tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     tmp.replace(path)
