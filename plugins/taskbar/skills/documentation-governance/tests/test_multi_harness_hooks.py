@@ -242,10 +242,12 @@ def test_installed_pi_loader_and_boundary_dispatch(docs):
     package = Path(executable).parent / "node_modules/@earendil-works/pi-coding-agent"
     if not (package / "dist/core/extensions/loader.js").exists():
         pytest.skip("当前 Pi 安装未暴露此版本扩展加载器")
-    task = write_task(docs, "inventory", "pi 中文 task", extra_files={"verification.md": VERIFICATION_OK})
+    task_id = "PI-LOADER-001"
+    task = write_task(docs, "inventory", "pi 中文 task", frontmatter={"task_id": task_id, "state": "active"},
+                      extra_files={"verification.md": VERIFICATION_OK})
     _, extension = install_hooks._install(docs.parent, "pi", True)
     proc = subprocess.run(["node", str(Path(__file__).with_name("pi_hook_flow.mjs")), str(package),
-                           str(docs.parent), str(extension), str(task)],
+                           str(docs.parent), str(extension), str(task), task_id],
                           capture_output=True, encoding="utf-8", timeout=45)
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert "no model invoked" in proc.stdout
@@ -271,9 +273,10 @@ def test_workbuddy_unknown_stop_reason_cannot_report_complete(docs):
 
 
 def test_cline_opencode_callbacks_and_python_transport(docs):
-    task = write_task(docs, "inventory", "plugins 中文")
+    task_id = "PLUGIN-FIXTURE-001"
+    task = write_task(docs, "inventory", "plugins 中文", frontmatter={"task_id": task_id, "state": "active"})
     proc = subprocess.run(["node", str(Path(__file__).with_name("plugin_hook_flow.mjs")), str(SCRIPT.parents[1]),
-                           str(docs.parent), sys.executable, str(task)],
+                           str(docs.parent), sys.executable, str(task), task_id],
                           capture_output=True, encoding="utf-8", timeout=30)
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert "no client or model invoked" in proc.stdout

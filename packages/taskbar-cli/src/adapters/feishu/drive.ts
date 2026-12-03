@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { readFileSync } from 'node:fs';
-import { sourcePath } from '../../paths.js';
+import { sourcePath, type SourceRoot } from '../../paths.js';
 import type { FeishuTaskState } from '../../sync-state.js';
 import {
   FeishuClient,
@@ -180,7 +180,7 @@ export class Drive {
     return this.state.folder;
   }
   async upload(
-    root: string,
+    root: SourceRoot,
     relative: string,
     parent: string,
     previous?: string,

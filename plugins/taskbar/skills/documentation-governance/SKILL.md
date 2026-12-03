@@ -12,7 +12,7 @@ description: 创建、维护并执行项目 docs 任务包，管理模块分类�
 - 需要验收时读取 [审查协议](references/review-protocol.md)；配置原生 reviewer 或 Hook 时读取 [适配说明](references/harness-adapters.md)。
 - 本 Skill 自包含；本地 `.trellis` / `.workflow` 约定仅按需参考，不因缺失阻断。
 - 仅解释或检查 Skill 本身时，不安装 Hook、不绑定任务、不推进真实任务。
-- 不提交 Git、不改全局模型/并发、不自动创建后继、不替用户作高级模型授权。
+- 未经明确授权不提交 Git；自动本地提交须项目显式启用。不改全局模型/并发、不自动创建后继、不替用户作高级模型授权。
 
 ## 1. 定位原范围
 
@@ -138,13 +138,15 @@ reviewer 已配置 model 时必须使用当前 Harness 实际暴露的指定模�
 
 ## 6. Hook 与手工入口
 
+任务要求 Git 阶段收尾、独立文档分支或多设备文档更新时，读取 [Git 治理](references/git-governance.md)。`git-closeout` 默认预览当前任务范围，明确授权后 `--commit`；任务状态仍由既有生命周期决定。自动本地提交须项目显式启用，普通 Stop 不提交。
+
 `prepare-review`、`bind`、`classify-followup` 均为按需使用的辅助工具，手工调用可以省略，不是每次收尾的必经步骤。用户已明确确认整体验收通过时走 `record-acceptance → finalize`；模型审查从 `report-complete → formal-review` 开始，归档仍须满足对应验收依据。
 
 Hook 是可选的一次性项目设置，不是每次调用 Skill 的前置动作。
 Hook 先用本地 `detect-workspace` 核对真实任务包与工作区关系，不依赖 TaskBar。默认只处理配置的工作区；显式全局模式逐会话检测。目录未知、目标无效或项目/端禁用时跳过绑定、上下文和状态写入。旧包不要求 task_id，自定义或共享文档根按[工作区范围](hooks/README.md#工作区范围与本地检测)处理；支持任务包不等于启用 Hook 或授权执行。
 只有用户要求接入自动收尾时，按适配说明安装当前项目 Hook；不修改另一 Harness 或全局配置。
 WorkBuddy 使用原生插件的 `local` 安装范围：在目标工作区导出插件后，通过 WorkBuddy 自身 CLI 安装并启用 `--scope local`，不要在桌面插件页按用户级启用。`--plugin-dir` 只是导出位置，`--repo` 只是文档定位起点，都不是运行范围限制。既有用户级安装仅在用户要求迁移时移除，具体步骤见 [WorkBuddy 本地安装](hooks/README.md#workbuddy-工作区本地安装)。
-已接入时，当前提示中的任务路径绑定会话；普通 Stop 不推进生命周期。
+已接入时，可用任务路径或当前文档根内唯一的任务 ID 绑定会话，例如 `继续执行任务 TB-HOOK-001`。普通 Stop 不推进生命周期。
 仅在原任务整体目标已兑现、实现 diff 和验证材料就绪后，最终回复独立一行输出 `DOCGOV_COMPLETE`，触发低成本实现审查及归档判定。Hook 不推导或代传用户归档授权；缺少实现 diff 时保留 active，不要求用户为一次文档修订额外确认归档。
 未配置 reviewer 时正常说明缺口；不为输出完成标记而绕过门禁。Hook 故障放行对话结束，但不归档。
 

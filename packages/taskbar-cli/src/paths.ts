@@ -1,5 +1,20 @@
 import { lstatSync, realpathSync } from 'node:fs';
 import path from 'node:path';
+import type { ProjectConfig } from './types.js';
+export type SourceRoot =
+  | string
+  | Pick<ProjectConfig, 'root' | 'docsRoot' | 'docsPath'>;
+
+export function sourceLocation(source: SourceRoot, relative: string): string {
+  const root = typeof source === 'string' ? source : source.root;
+  const absolute = path.resolve(root, relative);
+  if (typeof source !== 'string' && source.docsPath) {
+    const docs = path.resolve(root, source.docsRoot);
+    if (within(docs, absolute))
+      return path.resolve(source.docsPath, path.relative(docs, absolute));
+  }
+  return absolute;
+}
 
 export function posix(value: string): string {
   return value.split(path.sep).join('/');
@@ -14,8 +29,14 @@ export function within(root: string, target: string): boolean {
 }
 
 // An explicit project root is trusted; paths below it must not follow links out.
-export function sourcePath(root: string, relative: string): string {
-  const target = path.resolve(root, relative);
+export function sourcePath(source: SourceRoot, relative: string): string {
+  const target = sourceLocation(source, relative);
+  const root =
+    typeof source === 'string'
+      ? source
+      : source.docsPath && within(source.docsPath, target)
+        ? source.docsPath
+        : source.root;
   if (!within(root, target)) throw new Error(`路径超出项目范围: ${relative}`);
   let current = root;
   for (const part of path
@@ -38,9 +59,18 @@ export function message(error: unknown): string {
 // 项目内绝对路径折成相对项目根目录的 posix 路径。材料收集与正文发布共用，
 // 使同一文件在选定范围与发布匹配里只有一种写法；项目外路径返回 undefined。
 export function projectPath(
-  root: string,
+  source: SourceRoot,
   absolute: string,
 ): string | undefined {
+  const root = typeof source === 'string' ? source : source.root;
+  if (
+    typeof source !== 'string' &&
+    source.docsPath &&
+    within(source.docsPath, absolute)
+  )
+    return posix(
+      path.join(source.docsRoot, path.relative(source.docsPath, absolute)),
+    );
   return within(root, absolute)
     ? posix(path.relative(root, absolute))
     : undefined;

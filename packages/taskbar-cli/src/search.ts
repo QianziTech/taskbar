@@ -129,7 +129,7 @@ export function searchTasks(
   // 精确 ID 不依赖分词：task_id 允许任意非空字符串（如 A、ЗАДАЧА），
   // 这类 ID 取不出关键词也必须能直达。
   if (!phrase) return [];
-  const roots = new Map(projects.map((project) => [project.id, project.root]));
+  const roots = new Map(projects.map((project) => [project.id, project]));
   const matches: SearchMatch[] = [];
   for (const task of tasks) {
     const root = roots.get(task.projectId);

@@ -7,6 +7,7 @@ import {
   projectPath,
   referencePath,
   sourcePath,
+  sourceLocation,
 } from './paths.js';
 import type { MaterialIssue, Materials, ProjectConfig, Task } from './types.js';
 
@@ -52,7 +53,7 @@ export function collectMaterials(
       return;
     }
     try {
-      const absolute = sourcePath(project.root, relative);
+      const absolute = sourcePath(project, relative);
       const stat = lstatSync(absolute);
       if (stat.isDirectory()) {
         for (const entry of readdirSync(absolute).sort())
@@ -72,7 +73,7 @@ export function collectMaterials(
   for (const relative of files) {
     if (!/\.md$/i.test(relative)) continue;
     for (const link of localReferences(
-      readFileSync(path.join(project.root, relative), 'utf8'),
+      readFileSync(sourcePath(project, relative), 'utf8'),
     )) {
       let target = link.url;
       // Only files the reader cannot do without are required: embedded images and
@@ -83,9 +84,9 @@ export function collectMaterials(
         // 与正文发布共用同一套归一化：查询串和片段不参与本地文件路径。
         const referenced = referencePath(relative, link.url);
         if (!referenced) continue;
-        const absolute = path.resolve(project.root, referenced);
+        const absolute = sourceLocation(project, referenced);
         // 项目内路径统一折成相对项目根目录的写法，绝对引用与相对引用落到同一目标。
-        const selectedPath = projectPath(project.root, absolute);
+        const selectedPath = projectPath(project, absolute);
         target = selectedPath ?? posix(absolute);
         if (!selectedPath) {
           result.references.push({
@@ -101,7 +102,7 @@ export function collectMaterials(
           /\.(png|jpe?g|gif|bmp|webp|svg|pdf|docx?|xlsx?|pptx?|zip|7z|rar|tar|gz|tgz|csv|mp[34]|wav|mov)$/i.test(
             target,
           );
-        const resolved = sourcePath(project.root, target);
+        const resolved = sourcePath(project, target);
         const stat = lstatSync(resolved);
         if (stat.isDirectory()) required = link.image;
         const selected = stat.isDirectory()

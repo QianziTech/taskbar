@@ -3,7 +3,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { readFile, readdir } from "node:fs/promises";
 
-const [skill, workspace, python, task] = process.argv.slice(2);
+const [skill, workspace, python, task, taskId] = process.argv.slice(2);
 const config = { python, script: path.join(skill, "scripts/hook_entry.py"), repo: workspace };
 const readme = path.join(task, "README.md");
 const before = await readFile(readme, "utf8");
@@ -17,7 +17,7 @@ cline.setup({ registerCommand: (value) => { command = value; } }, {
   cwd: workspace, session: { sessionId: "cline-fixture" }, onDispose: (fn) => { dispose = fn; },
 });
 assert.equal(command.name, "docgov-bind");
-assert.match(await command.handler(`"${task}"`), /绑定/);
+assert.match(await command.handler(taskId), /已绑定任务/);
 assert.match((await cline.hooks.beforeRun()).appendContext, /documentation-governance/);
 for (const status of ["failed", "aborted", "completed"]) {
   await cline.hooks.afterRun({ result: { status, outputText: "DOCGOV_COMPLETE", runId: "current" } });
@@ -42,9 +42,9 @@ const stop = await setupOpenCode({ location: { directory: path.dirname(workspace
     remove: async (entry) => { contexts.delete(entry.sessionID); },
   } },
 } }, config);
-const event = { sessionID: "opencode-fixture", prompt: { text: `执行 "${task}"` } };
+const event = { sessionID: "opencode-fixture", prompt: { text: `执行任务 ${taskId}` } };
 await prompt(event);
-assert.equal(event.prompt.text, `执行 "${task}"`);
+assert.equal(event.prompt.text, `执行任务 ${taskId}`);
 assert.match(contexts.get(event.sessionID), /documentation-governance/);
 directory = undefined;
 await prompt(event);
@@ -60,4 +60,6 @@ assert.equal(await readFile(readme, "utf8"), before);
 const records = await Promise.all((await readdir(path.join(workspace, "docs/.governance/bindings")))
   .map(async (name) => JSON.parse(await readFile(path.join(workspace, "docs/.governance/bindings", name), "utf8"))));
 assert.deepEqual(new Set(records.map((record) => record.harness)), new Set(["cline", "opencode"]));
+assert.deepEqual(new Set(records.map((record) => record.task_path)),
+  new Set([path.relative(path.join(workspace, "docs"), task).split(path.sep).join("/")]));
 console.log("Cline/OpenCode callback and Python transport contracts passed; no client or model invoked");

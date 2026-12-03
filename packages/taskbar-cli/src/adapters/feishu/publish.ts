@@ -94,7 +94,7 @@ export class FeishuPublisher {
     const report = (event: FileProgressEvent) => options.onFiles?.(event);
     const sizeOf = (file: string): number => {
       try {
-        return statSync(sourcePath(project.root, file)).size;
+        return statSync(sourcePath(project, file)).size;
       } catch {
         return 0;
       }
@@ -261,7 +261,7 @@ export class FeishuPublisher {
                 `file:${key}`,
                 async () =>
                   await drive.upload(
-                    project.root,
+                    project,
                     file,
                     parent,
                     existing ? String(existing.token) : undefined,
@@ -283,7 +283,7 @@ export class FeishuPublisher {
             }
           } else if (!markdown) {
             const uploaded = await drive.upload(
-              project.root,
+              project,
               file,
               parent,
               material.token,
@@ -352,7 +352,7 @@ export class FeishuPublisher {
                 message: '',
               });
               const published = await this.documents.publish({
-                root: project.root,
+                root: project,
                 file: item.file,
                 identity: item.identity,
                 material: item.material,

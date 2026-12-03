@@ -5,8 +5,8 @@ import re
 from pathlib import Path
 from urllib.parse import unquote
 
-from .lifecycle import BODY_TO_STATE, STATES, body_status, current_state, split_frontmatter
-from .paths import TaskError, contains, parse_task
+from .lifecycle import BODY_TO_STATE, STATES, body_status, current_state, read_readme, split_frontmatter
+from .paths import TaskError, contains, parse_task, configured_docs_root
 from .governance import read_binding
 
 SKIP_NAMES = {".git", ".agents", ".claude", ".codex", ".governance", "node_modules",
@@ -109,6 +109,17 @@ def iter_tasks(docs_root: Path, module: str | None = None):
                     yield task
 
 
+def _task_id_matches(docs_root: Path, task_id: str):
+    for candidate in iter_tasks(docs_root):
+        try:
+            meta, _ = read_readme(candidate)
+        except (TaskError, ValueError):
+            continue
+        value = meta.get("task_id")
+        if isinstance(value, str) and value.strip() == task_id:
+            yield candidate
+
+
 def _repository_relation(task: dict, docs_root: Path, repository: Path) -> bool:
     entries = task["meta"].get("review_repositories", [])
     return isinstance(entries, list) and any(
@@ -120,7 +131,8 @@ def _repository_relation(task: dict, docs_root: Path, repository: Path) -> bool:
 
 def detect_workspace(cwd: str | Path | None, *, workspace_root: str | Path | None = None,
                      docs_root: str | Path | None = None, task: str | Path | None = None,
-                     harness: str | None = None, session: str | None = None) -> dict:
+                     task_id: str | None = None, harness: str | None = None, session: str | None = None,
+                     bound_only: bool = False) -> dict:
     """Return supported/unsupported/uncertain and independently report Hook opt-out.
 
     Explicit roots are caller-supplied configuration, not roots inferred from a
@@ -138,6 +150,13 @@ def detect_workspace(cwd: str | Path | None, *, workspace_root: str | Path | Non
                             (not isinstance(value, dict) or value.get(harness) is not False)
                             for value in (config.get("hooks", {}), local.get("hooks", {})))
         declared = config.get("docs_root")
+        mapped = configured_docs_root(current) if not docs_root else None
+        if mapped:
+            if declared and Path(declared).is_absolute() and Path(declared).resolve() != mapped:
+                raise TaskError("已配置正式文档根与项目声明冲突")
+            # A source-worktree-relative docs convention names the logical root;
+            # the explicitly registered Git mapping relocates that root for all worktrees.
+            declared = str(mapped)
         if docs_root and declared and (root / docs_root).resolve() != (root / declared).resolve():
             raise TaskError("传入文档根与项目声明冲突")
         if docs_root or declared:
@@ -152,18 +171,28 @@ def detect_workspace(cwd: str | Path | None, *, workspace_root: str | Path | Non
         candidates = list(dict.fromkeys(path.resolve() for path in candidates if path.is_dir()))
         if not candidates:
             return {"status": "unsupported", "reason": "没有明确的文档根", "workspace_root": str(root)}
+        if task_id is not None:
+            targets = [(docs, path) for docs in candidates for path in _task_id_matches(docs, task_id)]
+            if len(targets) != 1:
+                return {"status": "uncertain" if targets else "unsupported",
+                        "reason": f"任务 ID 重复: {task_id}" if targets else f"未找到任务 ID: {task_id}",
+                        "workspace_root": str(root)}
+            docs, task = targets[0]
+            candidates = [docs]
         matches = []
         problems = []
         for docs in candidates:
             found = None
             try:
                 binding = read_binding(docs, session, harness) if session and task is None else None
+                if bound_only and not binding:
+                    continue
                 selected_task = task or (binding or {}).get("task_path")
                 if selected_task:
                     target = Path(selected_task)
                     if target.name.lower() == "readme.md":
                         target = target.parent
-                    if not target.is_absolute() and (current / target).exists():
+                    if not mapped and not target.is_absolute() and (current / target).exists():
                         target = current / target
                     # Preserve the existing Stop retry after the finalizer has
                     # moved a bound task; never reinterpret a new user target.
