@@ -74,9 +74,15 @@ def cmd_git_configure(args):
 
 
 def cmd_git_closeout(args):
-    data = git_docs.closeout(args.docs_root, args.task, args.action, args.summary, args.include, args.commit)
+    data = git_docs.closeout(args.docs_root, args.task, args.action, args.summary, args.include, args.commit,
+                            automatic=args.automatic, paths=args.path)
     _emit(data, True)
     return 1 if data["status"] == "remaining_changes" else 0
+
+
+def cmd_git_milestone(args):
+    _emit(git_docs.milestone(args.docs_root, args.task, args.commit, args.name, args.summary), True)
+    return 0
 
 
 def cmd_git_check(args):
@@ -396,7 +402,15 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--action", choices=git_docs.ACTIONS, required=True)
     p.add_argument("--summary", required=True)
     p.add_argument("--include", action="append", default=[], help="本任务相关索引或 SOP/reference 文件")
-    p.add_argument("--commit", action="store_true")
+    p.add_argument("--path", action="append", help="本节点归属明确的包内文件，路径相对于文档根")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--commit", action="store_true", help="当前明确授权手工提交")
+    mode.add_argument("--automatic", action="store_true", help="仅项目启用 autoCommit 时主动提交正式 docs 节点")
+    p = sub.add_parser("git-milestone", help="为已确认的正式 docs 收尾提交创建本地附注标签")
+    add_task(p, "git-milestone")
+    p.add_argument("--commit", required=True, help="包含重大结束点材料的正式提交号")
+    p.add_argument("--name", required=True, help="如 site-acceptance 或 customer-release-v1")
+    p.add_argument("--summary", required=True)
     p = sub.add_parser("git-check", help="供 commit-msg Hook 校验消息与实际暂存范围")
     p.add_argument("--message-file", type=Path, required=True)
     p = sub.add_parser("git-start", help="从正式分支建立 task/<ID> 文档 worktree")
