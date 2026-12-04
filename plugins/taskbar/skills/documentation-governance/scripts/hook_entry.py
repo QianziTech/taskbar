@@ -650,32 +650,61 @@ def _stop_result(ev: dict, docs_root: Path, harness: str = "generic") -> dict:
     return {"status": "warning", "reason": result.get("status"), "message": result.get("message"), "task": rel}
 
 
-def _git_closeout(ev: dict, docs_root: Path, harness: str) -> dict | None:
+def _git_closeout(ev: dict, docs_root: Path, binding: dict | None, *, archived: bool = False) -> dict | None:
     text = ev.get("last_assistant_message", "")
-    matches = re.findall(r"(?m)^DOCGOV_GIT_CLOSEOUT (\{[^\n]+\})[ \t]*$", text) if isinstance(text, str) else []
+    matches = re.findall(r"(?m)^DOCGOV_GIT_CLOSEOUT (\{[^\n]+\})[ \t]*\r?$", text) if isinstance(text, str) else []
     if not matches:
         return None
-    if not _non_recursive(ev) or _has_background_tasks(ev) or ev.get("_completion_problem"):
+    if (not _non_recursive(ev) or _has_background_tasks(ev) or ev.get("_completion_problem")
+            or ev.get("stop_reason") not in (None, "end_turn", "completed", "stop") or ev.get("aborted") is True):
         return {"status": "warning", "message": "Git 收尾未执行：当前轮或后台工作尚未确认结束，请用手工入口"}
-    binding = read_binding(docs_root, _session_id(ev), harness) if _session_id(ev) else None
     if not binding or not binding.get("task_path"):
         return {"status": "warning", "message": "Git 收尾未执行：会话没有本端任务绑定"}
     try:
         data = json.loads(matches[0]) if len(matches) == 1 else None
-        if not isinstance(data, dict) or set(data) - {"action", "summary", "include"}:
-            raise TaskError("Git 收尾标记必须只有 action、summary 和可选 include")
+        if not isinstance(data, dict) or set(data) - {"action", "summary", "paths", "include"}:
+            raise TaskError("Git 收尾标记必须只有 action、summary、paths 和可选 include")
         related = data.get("include", [])
-        if not isinstance(related, list) or any(not isinstance(path, str) for path in related):
-            raise TaskError("include 必须为字符串数组")
+        paths = data.get("paths")
+        for key, value in (("include", related), ("paths", paths)):
+            if key in data and (not isinstance(value, list) or any(not isinstance(path, str) for path in value)):
+                raise TaskError(f"{key} 必须为字符串数组")
         if not isinstance(data.get("summary"), str):
             raise TaskError("summary 必须为单行文本")
-        automatic = git_docs.option(docs_root, "autoCommit") == "true"
-        result = git_docs.closeout(docs_root, binding["task_path"], data.get("action"), data["summary"], related, automatic)
-        return {"status": "completed" if automatic else "warning", "git": result,
-                "message": ("本地 Git 收尾：" if automatic else "项目未启用自动提交，请使用 docgov git-closeout --commit：")
+        action = data.get("action")
+        if action not in git_docs.ACTIONS:
+            raise TaskError("提交需要有效动作")
+        result = git_docs.closeout(docs_root, binding["task_path"], "archive" if archived else action,
+                                   data["summary"], related, automatic=True, paths=paths)
+        preview = result["status"] == "preview"
+        return {"status": "completed" if result["status"] in ("committed", "noop") else "warning", "git": result,
+                "message": ("项目未启用自动提交，请使用 docgov git-closeout --commit：" if preview else "本地 Git 收尾：")
                 + json.dumps(result, ensure_ascii=False)}
     except (TaskError, ValueError, TypeError) as exc:
         return {"status": "warning", "message": f"Git 收尾失败，改动保留：{exc}"}
+
+
+def _stop_event(ev: dict, docs_root: Path, harness: str) -> dict:
+    session = _session_id(ev)
+    binding = read_binding(docs_root, session, harness) if session else None
+    marker_event = ev
+    if harness == "cursor":
+        response = (binding or {}).get("response") or {}
+        text = response.get("text") if ev.get("turn_id") and response.get("turn_id") == ev["turn_id"] else None
+        marker_event = dict(ev, last_assistant_message=text)
+    # Stop may finish a review or move the task and clear its binding.
+    lifecycle = _stop_result(ev, docs_root, harness)
+    closeout = _git_closeout(marker_event, docs_root, binding, archived=lifecycle.get("reason") == "archived")
+    if closeout is None:
+        return lifecycle
+    if not _completion_signal(marker_event):
+        return closeout
+    if "git" in closeout:
+        lifecycle["git"] = closeout["git"]
+    if closeout["status"] == "warning" and lifecycle["status"] == "completed":
+        lifecycle["status"] = "warning"
+    lifecycle["message"] = "\n".join(filter(None, (lifecycle.get("message"), closeout["message"])))
+    return lifecycle
 
 
 def handle_event(ev: dict, docs_root: Path, command: str = "auto", harness: str = "generic",
@@ -690,9 +719,7 @@ def handle_event(ev: dict, docs_root: Path, command: str = "auto", harness: str 
                 "message": f"{harness} 尚无已确认的原生 Hook 入口，请使用 docgov 手工命令"}
     event = _event_name(ev)
     if command == "stop" or (command == "auto" and event in ("stop", "executionstopped", "stopped")):
-        git_result = _git_closeout(ev, docs_root, harness)
-        if git_result is not None:
-            return git_result
+        return _stop_event(ev, docs_root, harness)
     if command == "response" and harness == "cursor":
         session = _session_id(ev)
         if session and ev.get("turn_id") and isinstance(ev.get("last_assistant_message"), str):
@@ -706,14 +733,12 @@ def handle_event(ev: dict, docs_root: Path, command: str = "auto", harness: str 
         return _maybe_bind(ev, docs_root, harness, resolved_task=resolved_task)
     if command == "telemetry":
         return {"status": "noop", "reason": "telemetry_only", "message": "TaskCompleted 仅遥测，不推进任务状态"}
-    if command == "stop":
-        return _stop_result(ev, docs_root, harness)
     if event in ("userpromptsubmit", "promptsubmit"):
         return _maybe_bind(ev, docs_root, harness)
     if event == "taskcompleted":
         return {"status": "noop", "reason": "telemetry_only", "message": "TaskCompleted 仅遥测，不推进任务状态"}
     if event in ("stop", "executionstopped", "stopped"):
-        return _stop_result(ev, docs_root, harness)
+        return _stop_event(ev, docs_root, harness)
     return {"status": "noop", "reason": "unhandled", "message": f"未处理事件: {event}"}
 
 

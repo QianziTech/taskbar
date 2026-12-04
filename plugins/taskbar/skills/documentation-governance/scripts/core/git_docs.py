@@ -11,6 +11,7 @@ from .paths import TaskError, parse_task
 from .lifecycle import effective_task_id, read_readme
 
 ACTIONS = ("create", "scope", "handoff", "review", "accept", "archive", "reopen")
+MILESTONE_ACTIONS = ("handoff", "accept", "archive")
 
 
 def git(root: Path, *args: str, check: bool = True, env: dict | None = None) -> str:
@@ -120,13 +121,30 @@ def changed(root: Path, scopes: list[str]) -> list[str]:
     return sorted(set(filter(None, files.split("\0"))))
 
 
-def closeout(root: Path, raw: str, action: str, summary: str, related: list[str], commit: bool = False) -> dict:
+def closeout(root: Path, raw: str, action: str, summary: str, related: list[str], commit: bool = False,
+             *, automatic: bool = False, paths: list[str] | None = None) -> dict:
     root = repository(root)
     if action not in ACTIONS or not summary.strip() or "\n" in summary or "\r" in summary:
         raise TaskError("提交需要有效动作和单行说明")
+    if automatic:
+        commit = option(root, "autoCommit") == "true"
+        if commit:
+            assert_formal(root)
     task_id, rel, scopes = task_scope(root, raw, related)
     files = changed(root, scopes)
-    message = f"docs({task_id}): {action} {summary.strip()}\n\nDocgov-Task: {rel}"
+    if paths is not None or (automatic and commit):
+        selected = set(scopes[2:])
+        for raw_path in paths or []:
+            path = Path(raw_path)
+            relative = path.as_posix()
+            if ".." in path.parts or not any(relative.startswith(scope + "/") for scope in scopes[:2]):
+                raise TaskError(f"--path 必须指定当前任务包内的具体文件: {raw_path}")
+            selected.add(relative)
+        if automatic and commit and (unlisted := sorted(set(files) - selected)):
+            raise TaskError("任务包有未明确归属本节点的改动，请手工用 git-closeout --path 选文件：" + ", ".join(unlisted))
+        files = [file for file in files if file in selected]
+    subject = f"docs({task_id}): {action} {summary.strip()}"
+    message = f"{subject}\n\nDocgov-Task: {rel}"
     for file in related:
         message += f"\nDocgov-Include: {Path(file).as_posix()}"
     result = {"status": "preview", "task_id": task_id, "task": rel, "files": files, "message": message}
@@ -145,9 +163,32 @@ def closeout(root: Path, raw: str, action: str, summary: str, related: list[str]
     if pending := [file for file in files if file in new]:
         git(root, "add", "--", *pending)
     git(root, "commit", "--only", "-m", message, "--", *files)
-    remaining = changed(root, scopes)
+    remaining = [file for file in changed(root, scopes) if file in files or paths is None]
+    # Another task can commit between our commit and this lookup on the shared branch.
+    revision = git(root, "log", "-1", "--format=%H", "--fixed-strings", "--all-match",
+                   f"--grep={subject}", f"--grep=Docgov-Task: {rel}").strip()
     return {**result, "status": "committed" if not remaining else "remaining_changes",
-            "commit": git(root, "rev-parse", "HEAD").strip(), "remaining": remaining}
+            "commit": revision, "remaining": remaining}
+
+
+def milestone(root: Path, raw: str, revision: str, name: str, summary: str) -> dict:
+    root = repository(root)
+    branch = assert_formal(root)
+    task_id, _, scopes = task_scope(root, raw, [])
+    if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", name) or not summary.strip():
+        raise TaskError("里程碑需要小写字母、数字或连字符组成的名称，以及说明")
+    commit = git(root, "rev-parse", "--verify", "--end-of-options", f"{revision}^{{commit}}").strip()
+    if git(root, "merge-base", commit, branch).strip() != commit:
+        raise TaskError(f"里程碑提交须已进入正式 docs 分支 {branch}")
+    message = git(root, "show", "-s", "--format=%B", commit)
+    subject = message.splitlines()[0] if message else ""
+    trailers = [line for line in message.splitlines() if line.startswith("Docgov-Task: ")]
+    if (not any(subject.startswith(f"docs({task_id}): {action} ") for action in MILESTONE_ACTIONS)
+            or trailers not in [[f"Docgov-Task: {scope}"] for scope in scopes]):
+        raise TaskError(f"请选择 {task_id} 的 handoff、accept 或 archive 收尾提交")
+    tag = f"milestone/{task_id}/{name}"
+    git(root, "tag", "--annotate", "-m", summary.strip(), "--", tag, commit)
+    return {"status": "tagged", "task_id": task_id, "commit": commit, "tag": tag}
 
 
 def check_commit(root: Path, message_file: Path) -> dict:
