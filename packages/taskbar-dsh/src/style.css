@@ -1,0 +1,419 @@
+.tb-panel {
+  --tb-line: var(--dsw-alias-border-main, #dde2ec);
+  --tb-muted: var(--dsw-alias-label-secondary, #65718b);
+  --tb-accent: var(--dsw-alias-brand-primary, #4d6bfe);
+  height: 100%;
+  overflow: auto;
+  color: var(--dsw-alias-label-primary, #253149);
+  background: var(--dsw-alias-bg-base, #fff);
+  padding: 28px clamp(20px, 3vw, 44px);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  font:
+    14px/1.6 system-ui,
+    sans-serif;
+}
+.tb-panel * {
+  box-sizing: border-box;
+}
+.tb-panel h1 {
+  font-size: 24px;
+  font-weight: 600;
+  margin: 0;
+}
+.tb-panel h2 {
+  font-size: 18px;
+  margin: 0;
+}
+.tb-panel h3 {
+  font-size: 15px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.tb-panel p {
+  margin: 6px 0;
+  color: var(--tb-muted);
+}
+.tb-panel code,
+.tb-panel time {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 12px;
+}
+.tb-panel button,
+.tb-panel input,
+.tb-panel select {
+  font: inherit;
+  color: inherit;
+}
+.tb-panel button {
+  border: 1px solid var(--tb-line);
+  border-radius: 8px;
+  background: transparent;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+.tb-panel button:hover {
+  background: color-mix(in srgb, var(--tb-accent) 7%, transparent);
+}
+.tb-panel button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.tb-panel button:focus-visible,
+.tb-panel input:focus-visible,
+.tb-panel select:focus-visible {
+  outline: 2px solid var(--tb-accent);
+  outline-offset: 2px;
+}
+.tb-panel input:not([type='checkbox']),
+.tb-panel select {
+  padding: 7px 10px;
+  border: 1px solid var(--tb-line);
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-base, #fff);
+  min-width: 0;
+  max-width: 100%;
+}
+.tb-panel label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--tb-muted);
+}
+.tb-panel .tb-check {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.tb-panel input[type='checkbox'] {
+  accent-color: var(--tb-accent);
+}
+.tb-header,
+.tb-section-title,
+.tb-task-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.tb-readonly {
+  font-size: 12px;
+  border: 1px solid var(--tb-line);
+  border-radius: 20px;
+  padding: 3px 10px;
+  color: var(--tb-muted);
+}
+.tb-tabs {
+  display: flex;
+  gap: 24px;
+  border-bottom: 1px solid var(--tb-line);
+  margin: 24px 0;
+}
+.tb-tabs button {
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  padding: 8px 0;
+}
+.tb-tabs button[aria-pressed='true'] {
+  border-color: var(--tb-accent);
+  color: var(--tb-accent);
+  font-weight: 600;
+}
+.tb-toolbar {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+.tb-toolbar label:first-child {
+  min-width: 160px;
+}
+.tb-toolbar button {
+  margin-left: auto;
+}
+.tb-columns {
+  display: grid;
+  gap: 24px;
+  grid-template-columns: 1fr;
+  flex: 1;
+  min-height: 360px;
+}
+.tb-has-detail {
+  grid-template-columns: minmax(240px, 340px) minmax(0, 1fr);
+}
+.tb-task-list {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-self: start;
+}
+.tb-panel .tb-task {
+  width: 100%;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border-left: 3px solid var(--tb-line);
+  background: var(--dsw-alias-bg-base, #fff);
+}
+.tb-task[aria-pressed='true'] {
+  border-color: var(--tb-accent);
+  background: color-mix(in srgb, var(--tb-accent) 4%, transparent);
+}
+.tb-task strong {
+  font-size: 15px;
+  font-weight: 550;
+}
+.tb-task-meta {
+  width: 100%;
+  font-size: 12px;
+  color: var(--tb-muted);
+}
+.tb-detail {
+  border: 1px solid var(--tb-line);
+  border-radius: 12px;
+  padding: 20px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.tb-detail h2 {
+  overflow-wrap: anywhere;
+}
+.tb-sync {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--tb-muted);
+  margin: 12px 0;
+}
+.tb-material-tools {
+  display: flex;
+  align-items: end;
+  gap: 12px;
+  margin: 14px 0;
+}
+.tb-material-tools label {
+  flex: 1;
+  min-width: 0;
+}
+.tb-reader {
+  max-height: 65vh;
+  overflow: auto;
+  padding: 8px 4px;
+  overflow-wrap: anywhere;
+  flex: 1;
+  min-height: 0;
+}
+.tb-error {
+  background: color-mix(in srgb, #c64d43 10%, transparent);
+  border-left: 3px solid #c64d43;
+  padding: 10px 14px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 10px 0;
+}
+.tb-issues {
+  background: color-mix(in srgb, #b77c20 10%, transparent);
+  padding: 10px 14px;
+  margin: 10px 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.tb-empty {
+  padding: 48px 16px;
+  text-align: center;
+  border: 1px dashed var(--tb-line);
+  border-radius: 12px;
+}
+.tb-success {
+  border-left: 3px solid #278875;
+  padding: 10px 14px;
+}
+.tb-workspaces {
+  max-width: 1060px;
+  overflow: auto;
+}
+.tb-profile {
+  overflow-wrap: anywhere;
+  margin: 16px 0 !important;
+}
+.tb-workspace {
+  padding: 18px 0;
+  border-bottom: 1px solid var(--tb-line);
+}
+.tb-workspace p {
+  font-size: 13px;
+}
+.tb-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+.tb-editor {
+  padding: 22px;
+  border: 1px solid var(--tb-line);
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 20px 0;
+}
+.tb-primary {
+  background: var(--dsw-alias-button-primary-fill, var(--tb-accent)) !important;
+  color: var(--dsw-alias-bg-base, #fff) !important;
+  border-color: var(--tb-accent) !important;
+}
+.tb-primary:hover {
+  background: var(
+    --dsw-alias-button-primary-hover,
+    var(--tb-accent)
+  ) !important;
+}
+.tb-diagnostics {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.tb-issues {
+  padding: 0;
+  background: transparent;
+  margin: 6px 0;
+}
+.tb-issues > button {
+  font-size: 12px;
+  color: var(--tb-muted);
+}
+.tb-dialog {
+  color: inherit;
+  background: var(--dsw-alias-bg-base, #fff);
+  border: 1px solid var(--tb-line);
+  border-radius: 12px;
+  padding: 20px;
+  width: min(800px, 90vw);
+  max-height: 80vh;
+}
+.tb-dialog::backdrop {
+  background: rgb(0 0 0 / 45%);
+}
+.tb-dialog-content {
+  max-height: 60vh;
+  overflow: auto;
+  margin-top: 16px;
+}
+.tb-issue {
+  border-top: 1px solid var(--tb-line);
+  padding: 12px 0;
+  overflow-wrap: anywhere;
+}
+.tb-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+.tb-task-items {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: auto;
+  max-height: 65vh;
+}
+.tb-image {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 12px auto;
+}
+.tb-source {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.tb-diagram {
+  overflow: auto;
+  background: #fff;
+  color: #253149;
+  border-radius: 8px;
+  margin: 16px 0;
+  padding: 12px;
+}
+.tb-diagram svg {
+  max-width: 100%;
+  height: auto;
+}
+.tb-diagram p {
+  color: #253149;
+}
+.tb-list-order {
+  font-size: 12px;
+}
+@media (min-width: 901px) {
+  .tb-panel {
+    overflow: hidden;
+  }
+  .tb-panel > :not(.tb-columns):not(.tb-workspaces) {
+    flex-shrink: 0;
+  }
+  .tb-columns {
+    min-height: 0;
+  }
+  .tb-task-list,
+  .tb-detail {
+    height: 100%;
+    min-height: 0;
+  }
+  .tb-task-items {
+    flex: 1;
+    min-height: 0;
+    max-height: none;
+  }
+  .tb-reader {
+    max-height: none;
+  }
+  .tb-detail > :not(.tb-reader) {
+    flex-shrink: 0;
+  }
+}
+.tb-detection {
+  font-size: 13px;
+}
+.tb-detection pre {
+  overflow: auto;
+  max-height: 260px;
+  background: color-mix(in srgb, var(--tb-muted) 7%, transparent);
+  padding: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.tb-confirm {
+  padding: 12px 0;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+@media (max-width: 900px) {
+  .tb-has-detail {
+    grid-template-columns: 1fr;
+  }
+  .tb-section-title {
+    flex-wrap: wrap;
+  }
+  .tb-reader {
+    max-height: 70vh;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tb-panel * {
+    scroll-behavior: auto;
+  }
+}

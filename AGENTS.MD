@@ -31,6 +31,7 @@
 | 根目录 | 仓库规范、npm workspace、统一锁文件、Git hook、共享工具和批量命令 | 已建立 |
 | `packages/taskbar-cli/` | 本地任务读取、CLI/TUI、内置回环 HTTP 服务与页面、同步适配器；作为一个 npm 包分发 | 已有本地接入、Web/TUI、飞书手动同步与结果；Git 备份/取回和定时为下一阶段 |
 | `packages/taskbar-hub/` | 任务登记、集中协调、查询 API 和渠道入口；可独立部署的中枢 | 规划，尚未创建 |
+| `packages/taskbar-dsh/` | DSH 原生任务只读看板与当前 profile 的 Hook 工作区管理；独立安装 Bundle | 已有 Host/Client 与 CLI 查询接入；真实用户 Desktop 验收按 TB-DSH-001 记录 |
 | `packages/taskbar-host/` | 设备目录映射、Runtime 适配、执行与交接；可按设备安装的接入程序 | 规划，尚未创建 |
 | `plugins/taskbar/` | 按需启用的 skill 和插件物料，遵循对应宿主的安装方式 | 已有任务包 skill；同步 skill 待实施 |
 | `scripts/` | 实际需要的仓库辅助脚本 | 已建立 |

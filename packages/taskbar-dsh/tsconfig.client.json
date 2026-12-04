@@ -1,0 +1,4 @@
+{
+  "extends": "./tsconfig.json",
+  "include": ["src/client.tsx", "src/contracts.ts", "src/assets.d.ts"]
+}

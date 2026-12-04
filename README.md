@@ -39,6 +39,7 @@ CLI 位于 [packages/taskbar-cli](packages/taskbar-cli/README.md)，采用 Node.
 | 根目录 | 共享开发工具、Git hook、workspace 登记和批量命令 | 仅用于源码开发，`private: true`，不发布产品包 |
 | `packages/taskbar-cli/` | 本地读取、CLI/TUI、内置回环 HTTP 服务/页面及同步适配 | 已有本地 CLI、Web 和 TUI，Web 可编辑优先级；已接入飞书手动同步及结果查询，真实资源验收待进行；npm 名称未定 |
 | `packages/taskbar-hub/` | 集中协调、查询 API 和渠道入口 | 规划，可独立部署；尚未创建 |
+| `packages/taskbar-dsh/` | DSH 原生任务阅读、Hook 工作区管理 | 独立 Bundle；通过 DSH Host 调用可选 CLI，Hook 管理不依赖 TaskBar 安装 |
 | `packages/taskbar-host/` | 设备接入、Runtime 适配与执行交接 | 规划，可按设备安装；尚未创建 |
 | `plugins/taskbar/` | 任务包和后续同步 skill | 独立按需启用；不作为 CLI 的运行前提 |
 
@@ -70,9 +71,11 @@ npm run build --workspace packages/taskbar-cli
 npm test --workspace packages/taskbar-cli
 ```
 
-只维护文档或插件时，可仅安装根工具：`npm ci --workspaces=false`。所有安装方式均使用根锁文件；在组件目录仍可运行其 `npm run build` 等脚本。当前根批量命令仅汇总已登记的 CLI，后续新增 Node.js 组件时显式加入根 `workspaces`。
+只维护文档或 skill 物料时，可仅安装根工具：`npm ci --workspaces=false`。所有安装方式均使用根锁文件；在组件目录仍可运行其 `npm run build` 等脚本。当前根批量命令汇总 CLI 与 DSH Bundle，后续新增 Node.js 组件时显式加入根 `workspaces`。
 
 CLI 的独立打包方式为 `npm pack --workspace packages/taskbar-cli`；包内保留其 `files` 声明的产物与必要包元数据，安装时按自身声明获取运行依赖。得到 tarball 后可用 `npm install -g <tarball 路径>` 独立安装，不要求 clone 本仓库或安装根开发工具。
+
+DSH 接入单独使用 `npm pack --workspace packages/taskbar-dsh`，安装与兼容性见 [DSH Bundle 说明](packages/taskbar-dsh/README.md)。它复用 TaskBar 的 `projects`、`show`、`read` 查询，不启动 TaskBar Web；Hook 仍由任务包 skill 处理。
 
 ### 开发命令
 

@@ -1,5 +1,7 @@
 # TaskBar CLI
 
+DSH 等非交互消费方可以使用 `taskbar projects --json` 枚举项目、`taskbar show <任务 ID> --project <项目> --json` 读取详情与材料清单，以及 `taskbar read <清单内相对路径> --project <项目> --task <任务 ID> --json` 读取 UTF-8 文本。所有命令支持 `--config`，与当前目录无关；`read` 不加 `--json` 输出原文，`--open` 经同一材料路径校验后在本机打开。图片可使用 `read ... --image --json`，返回 PNG/JPEG/GIF/WebP/AVIF/SVG/BMP 的 `dataUrl`，同样要求属于当前任务允许清单；不能与 `--open` 同用。必要材料缺口保留已有结果并退出 1，参数、身份冲突、越界与非文本读取退出 2。源正文和正式状态不变，详情仍沿用本机索引刷新规则。
+
 启用独立正式文档根时，使用 `docgov --docs-root <正式 checkout> git-configure --source <源码 checkout>`（`--docs-root` 为 docgov 全局选项，放在子命令前）。TaskBar 读取该源码仓本地 `docgov.docsRoot` / `docgov.docsBranch`，所有源码 worktree 共用；未配置时保留原 `root + docsRoot`。任务及材料仍返回原逻辑路径，正文、附件、优先级写回和同步输入统一从正式根解析。正式根缺失或分支不符时报错，不自动切回旧副本。
 
 当前本地试用版本为 0.6.0，新增更新时间倒序、可选优先级、Web 默认隐藏归档与加载遮盖；包含 Web、TUI、OpenAPI/Swagger 和材料诊断区分，支持项目初始化登记、分类登记、任务发现、SQLite 身份映射和材料预览。运行需要 Node.js >=24.9.0；使用内置 `node:sqlite`，部分 Node.js 版本会输出实验性提示。开发分支已接入飞书逐文件发布、连接配置与 check、同步执行和结果查询；2026-11-18 的历史提交记录打通字段、附件与文件入口，当时正文缺转换权限；当前账号权限与阅读效果待实测，清单见 [接入配置指南 §2.1](../../docs/飞书看板/SOP/飞书接入配置指南.md#21-权限清单)。2026-11-23 起 Git 备份、取回与定时执行转入下一阶段；覆盖上传与查看者阅读尚未验收。
