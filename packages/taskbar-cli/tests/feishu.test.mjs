@@ -106,6 +106,7 @@ function fakeFeishu() {
     insertTimeout: false,
     mermaidFail: false,
     recordsDenied: false,
+    searchFail: false,
   };
   const success = (data) => Response.json({ code: 0, data });
   const error = (code, msg = 'permission denied', status = 400) =>
@@ -151,6 +152,7 @@ function fakeFeishu() {
       });
     }
     if (p.endsWith('/records/search')) {
+      if (controls.searchFail) return error(1254302, 'record search failed');
       const matching = records.filter((record) =>
         body.filter.conditions.every(
           (c) => record.fields[c.field_name] === c.value[0],
@@ -1075,4 +1077,232 @@ test('insert response loss retries the persisted native request; invalid Mermaid
   const recovered = await f.publish();
   assert.equal(recovered.status, 'success', recovered.message);
   assert.equal(f.remote.documents.size, 2);
+});
+
+// 增量上传：批量同步按任务判断，已在飞书有正文的任务不再重复上传。
+async function batch(t) {
+  const f = await fixture(t);
+  f.file(
+    'docs/work/active/second/README.md',
+    '---\ntask_id: T-2\nstate: active\n---\n# Second\n\n[First](../task/README.md)\n',
+  );
+  const run = () =>
+    new SyncService(f.config, f.remote.fetch).start({
+      projectId: 'demo',
+    }).completion;
+  const conversions = (from) =>
+    f.remote.calls
+      .slice(from)
+      .filter((call) => call.p.endsWith('/convert'))
+      .map((call) => call.body.content);
+  const row = async (taskId) => {
+    const store = await Store.open(f.state, false);
+    try {
+      return store
+        .results('demo', taskId)
+        .find((item) => item.destination === 'feishu');
+    } finally {
+      store.close();
+    }
+  };
+  const save = async (taskId, patch) => {
+    const store = await Store.open(f.state, false);
+    try {
+      store.saveResult({ ...(await row(taskId)), ...patch });
+    } finally {
+      store.close();
+    }
+  };
+  const record = (taskId) =>
+    f.remote.records.find((item) => item.fields['列_task_id'] === taskId);
+  return { ...f, run, conversions, row, save, record };
+}
+
+test('batch sync creates missing tasks, re-publishes unfinished bodies and skips published ones', async (t) => {
+  const f = await batch(t);
+  assert.equal((await f.run()).ok, true);
+  const before = await f.row('T-1');
+  const recordId = f.record('T-1').record_id;
+  const syncedAt = f.record('T-1').fields['列_last_sync_at'];
+  const documents = f.remote.documents.size;
+  const store = await Store.open(f.state, false);
+  const readme = store.feishu('demo', 'T-1').materials['task/README.md'].url;
+  store.close();
+  await f.save('T-2', {
+    status: 'partial',
+    parts: { fields: 'success', body: 'partial', attachments: 'success' },
+  });
+  f.file(
+    'docs/work/active/third/README.md',
+    '---\ntask_id: T-3\nstate: active\n---\n# Third\n',
+  );
+  const mark = f.remote.calls.length;
+  const second = await f.run();
+  assert.equal(second.ok, true, JSON.stringify(second.errors));
+  const feishu = new Map(
+    second.results
+      .filter((result) => result.destination === 'feishu')
+      .map((result) => [result.taskId, result]),
+  );
+  // 已发布任务只留跳过说明，并沿用上次的分项结果与成功时间。
+  assert.equal(feishu.get('T-1').skipped, true);
+  assert.equal(feishu.get('T-1').status, 'success');
+  assert.match(feishu.get('T-1').message, /已有记录，已跳过/);
+  assert.deepEqual(feishu.get('T-1').parts, before.parts);
+  assert.equal(feishu.get('T-1').lastSuccessAt, before.lastSuccessAt);
+  assert.equal(feishu.get('T-2').skipped, undefined);
+  assert.equal(feishu.get('T-3').skipped, undefined);
+  // 缺失任务创建记录，已有记录保持原 ID；跳过的任务没有字段写入。
+  assert.equal(f.remote.records.length, 3);
+  assert.equal(f.record('T-1').record_id, recordId);
+  assert.equal(f.record('T-1').fields['列_last_sync_at'], syncedAt);
+  // 只有待补传和新任务的正文被转换，跳过的任务没有正文与素材请求。
+  const contents = f.conversions(mark);
+  assert.equal(contents.filter((item) => item.includes('# Title')).length, 0);
+  assert.equal(contents.filter((item) => item.includes('# Second')).length, 1);
+  assert.equal(contents.filter((item) => item.includes('# Third')).length, 1);
+  // 补传的正文仍能解析到已跳过任务的远端正文，而不是降级为路径说明。
+  assert.ok(
+    contents.find((item) => item.includes('# Second')).includes(`(${readme})`),
+  );
+  assert.equal(f.remote.documents.size, documents + 1);
+  const { run } = await syncProgress(f.config);
+  assert.match(
+    run.tasks.find((task) => task.taskId === 'T-1').message,
+    /已有记录，已跳过/,
+  );
+  assert.deepEqual(
+    run.tasks.find((task) => task.taskId === 'T-1').files,
+    [],
+  );
+});
+
+test('rerunning a settled batch writes no body and leftover running tasks are published again', async (t) => {
+  const f = await batch(t);
+  await f.run();
+  const before = await f.row('T-1');
+  const mark = f.remote.calls.length;
+  const again = await f.run();
+  assert.equal(f.conversions(mark).length, 0);
+  assert.ok(
+    again.results
+      .filter((result) => result.destination === 'feishu')
+      .every((result) => result.skipped),
+  );
+  const kept = await f.row('T-1');
+  assert.deepEqual(kept.parts, before.parts);
+  assert.equal(kept.lastSuccessAt, before.lastSuccessAt);
+  // 进程中断留下的 running 与未完成正文视为上次未完成，可以补传。
+  await f.save('T-2', {
+    status: 'running',
+    parts: { fields: 'success', body: 'pending', attachments: 'pending' },
+  });
+  const residueMark = f.remote.calls.length;
+  const residue = await f.run();
+  assert.equal(
+    f.conversions(residueMark).filter((item) => item.includes('# Second'))
+      .length,
+    1,
+  );
+  assert.equal(
+    residue.results.find(
+      (result) =>
+        result.taskId === 'T-2' && result.destination === 'feishu',
+    ).status,
+    'success',
+  );
+});
+
+test('record lookup failures report the reason and never create records', async (t) => {
+  const f = await batch(t);
+  await f.run();
+  const creates = () =>
+    f.remote.calls.filter((call) => call.p.endsWith('/batch_create')).length;
+  const created = creates();
+  f.remote.controls.duplicate = true;
+  const duplicate = await f.run();
+  const duplicateRow = duplicate.results.find(
+    (result) => result.destination === 'feishu',
+  );
+  assert.equal(duplicateRow.status, 'failed');
+  assert.match(duplicateRow.message, /重复/);
+  f.remote.controls.duplicate = false;
+  f.remote.controls.searchFail = true;
+  const broken = await f.run();
+  const brokenRow = broken.results.find(
+    (result) => result.destination === 'feishu',
+  );
+  assert.equal(brokenRow.status, 'failed');
+  assert.match(brokenRow.message, /record search failed/);
+  assert.equal(creates(), created);
+  assert.equal(f.remote.records.length, 2);
+});
+
+test('explicit task sync republishes its body in the existing document', async (t) => {
+  const f = await batch(t);
+  await f.run();
+  const recordId = f.record('T-1').record_id;
+  const documents = [...f.remote.documents.keys()];
+  f.file(
+    `${f.taskPath}/README.md`,
+    '---\ntask_id: T-1\nstate: active\n---\n# Updated\n\n[Plan](plan.md)\n',
+  );
+  const mark = f.remote.calls.length;
+  const result = await new SyncService(f.config, f.remote.fetch).start({
+    projectId: 'demo',
+    taskId: 'T-1',
+  }).completion;
+  const row = result.results.find(
+    (item) => item.destination === 'feishu' && item.taskId === 'T-1',
+  );
+  assert.equal(row.status, 'success', row.message);
+  assert.equal(row.skipped, undefined);
+  assert.ok(f.conversions(mark).some((item) => item.includes('# Updated')));
+  assert.equal(f.record('T-1').record_id, recordId);
+  assert.deepEqual([...f.remote.documents.keys()], documents);
+});
+
+test('transient record lookup failures keep stored results and stay retryable', async (t) => {
+  const f = await batch(t);
+  await f.run();
+  const published = await f.row('T-1');
+  await f.save('T-2', {
+    status: 'partial',
+    parts: { fields: 'success', body: 'partial', attachments: 'success' },
+  });
+  f.remote.controls.searchFail = true;
+  const broken = await f.run();
+  for (const taskId of ['T-1', 'T-2']) {
+    const row = broken.results.find(
+      (result) => result.destination === 'feishu' && result.taskId === taskId,
+    );
+    assert.equal(row.status, 'failed');
+    assert.match(row.message, /record search failed/);
+  }
+  // 临时查找错误只报告本轮原因，不改写已保存的分项结果与成功时间。
+  const kept = await f.row('T-1');
+  assert.equal(kept.status, 'success');
+  assert.deepEqual(kept.parts, published.parts);
+  assert.equal(kept.lastSuccessAt, published.lastSuccessAt);
+  assert.equal((await f.row('T-2')).parts.body, 'partial');
+  f.remote.controls.searchFail = false;
+  const mark = f.remote.calls.length;
+  const retried = await f.run();
+  // 查询恢复后，未完成的正文仍自动补传，已发布任务照旧跳过。
+  assert.equal(
+    f.conversions(mark).filter((item) => item.includes('# Second')).length,
+    1,
+  );
+  assert.equal(
+    retried.results.find(
+      (result) => result.taskId === 'T-2' && result.destination === 'feishu',
+    ).status,
+    'success',
+  );
+  assert.equal(
+    retried.results.find(
+      (result) => result.taskId === 'T-1' && result.destination === 'feishu',
+    ).skipped,
+    true,
+  );
 });
