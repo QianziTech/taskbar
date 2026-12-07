@@ -1261,3 +1261,48 @@ test('explicit task sync republishes its body in the existing document', async (
   assert.equal(f.record('T-1').record_id, recordId);
   assert.deepEqual([...f.remote.documents.keys()], documents);
 });
+
+test('transient record lookup failures keep stored results and stay retryable', async (t) => {
+  const f = await batch(t);
+  await f.run();
+  const published = await f.row('T-1');
+  await f.save('T-2', {
+    status: 'partial',
+    parts: { fields: 'success', body: 'partial', attachments: 'success' },
+  });
+  f.remote.controls.searchFail = true;
+  const broken = await f.run();
+  for (const taskId of ['T-1', 'T-2']) {
+    const row = broken.results.find(
+      (result) => result.destination === 'feishu' && result.taskId === taskId,
+    );
+    assert.equal(row.status, 'failed');
+    assert.match(row.message, /record search failed/);
+  }
+  // 临时查找错误只报告本轮原因，不改写已保存的分项结果与成功时间。
+  const kept = await f.row('T-1');
+  assert.equal(kept.status, 'success');
+  assert.deepEqual(kept.parts, published.parts);
+  assert.equal(kept.lastSuccessAt, published.lastSuccessAt);
+  assert.equal((await f.row('T-2')).parts.body, 'partial');
+  f.remote.controls.searchFail = false;
+  const mark = f.remote.calls.length;
+  const retried = await f.run();
+  // 查询恢复后，未完成的正文仍自动补传，已发布任务照旧跳过。
+  assert.equal(
+    f.conversions(mark).filter((item) => item.includes('# Second')).length,
+    1,
+  );
+  assert.equal(
+    retried.results.find(
+      (result) => result.taskId === 'T-2' && result.destination === 'feishu',
+    ).status,
+    'success',
+  );
+  assert.equal(
+    retried.results.find(
+      (result) => result.taskId === 'T-1' && result.destination === 'feishu',
+    ).skipped,
+    true,
+  );
+});

@@ -100,8 +100,11 @@ export class FeishuPublisher {
     result: SyncResult,
   ): boolean {
     const parts = previous?.parts.body;
-    if (parts === 'failed' || parts === 'partial' || previous?.status === 'running')
-      return true;
+    const unfinished =
+      parts === 'failed' ||
+      parts === 'partial' ||
+      previous?.status === 'running';
+    if (unfinished) return true;
     // 跳过的任务不再上传文件，但已确认的远端地址仍要供其他任务的正文解析链接。
     for (const [key, material] of Object.entries(current.materials)) {
       if (!material.url) continue;
@@ -160,14 +163,28 @@ export class FeishuPublisher {
       parts: { fields: 'pending', body: 'pending', attachments: 'pending' },
       files: [],
     };
-    this.store.saveResult(result);
+    /**
+     * 批量同步本轮没有产生正文或附件结果时保留上次保存的结果：记录查找失败、
+     * 身份核对等临时错误只报告本轮原因，不改写下轮是否补传的判断依据。
+     */
+    const commit = (value: SyncResult) =>
+      this.store.saveResult(
+        incremental &&
+          !value.skipped &&
+          previous &&
+          value.parts.body === 'pending' &&
+          value.parts.attachments === 'pending'
+          ? previous
+          : value,
+      );
+    commit(result);
     let state = this.store.feishu(project.id, task.taskId);
     const identityTarget = target(this.client);
     if (state && state.target !== identityTarget) {
       result.status = 'failed';
       result.message =
         '目的地或应用身份已改变，请明确重新接入；旧映射和入口已保留';
-      this.store.saveResult(result);
+      commit(result);
       return result;
     }
     state ??= { target: identityTarget, materials: {}, creating: [] };
@@ -200,7 +217,7 @@ export class FeishuPublisher {
         ? await this.records.find(project.id, task.taskId)
         : undefined;
       if (known && !this.reuse(task, current, previous, result)) {
-        this.store.saveResult(result);
+        commit(result);
         if (prepareOnly)
           this.prepared.set(cacheKey, () => Promise.resolve(result));
         return result;
@@ -501,7 +518,7 @@ export class FeishuPublisher {
           );
         }
         save();
-        this.store.saveResult(result);
+        commit(result);
         return result;
       };
       if (prepareOnly) {
@@ -519,7 +536,7 @@ export class FeishuPublisher {
       );
     }
     save();
-    this.store.saveResult(result);
+    commit(result);
     if (prepareOnly) this.prepared.set(cacheKey, () => Promise.resolve(result));
     return result;
   }
