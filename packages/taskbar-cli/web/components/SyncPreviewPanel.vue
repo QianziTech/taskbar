@@ -15,13 +15,29 @@ const showAll = ref(false);
 const error = ref('');
 const labels: Record<string, string> = {
   not_configured: '未启用',
-  pending: '待发布',
+  pending: '待处理',
+  pending_commit: '待提交',
+  pending_push: '待推送',
+  outdated: '远端有更新',
+  source_missing: '路径缺失',
   running: '同步中',
   success: '成功',
   partial: '部分完成',
   failed: '失败',
 };
+// pending 对 Git 是待备份、对飞书是待发布，按目的地显示。
+function label(item: { destination: string; status: string }) {
+  if (item.status === 'pending')
+    return item.destination === 'git' ? '待备份' : '待发布';
+  return labels[item.status] ?? item.status;
+}
 const status = ref<SyncStatus>();
+const gitState = computed(() =>
+  status.value?.destinations.find((item) => item.destination === 'git'),
+);
+const feishuState = computed(() =>
+  status.value?.destinations.find((item) => item.destination === 'feishu'),
+);
 const starting = ref(false);
 const note = ref('');
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -58,8 +74,7 @@ function summary(result: SyncStatus) {
   );
   const text = scope
     .map(
-      (item) =>
-        `${item.destination === 'git' ? 'Git' : '飞书'} ${labels[item.status] ?? item.status}`,
+      (item) => `${item.destination === 'git' ? 'Git' : '飞书'} ${label(item)}`,
     )
     .join(' · ');
   const detail = scope.find(
@@ -120,9 +135,18 @@ watch(destination, () => {
 const blockReason = computed(() => {
   if (starting.value) return '正在提交同步请求…';
   if (status.value?.running) return '同步进行中，完成后可再次执行';
-  if (!status.value?.available) return '飞书目的地未启用，请先在下方完成接入';
-  if (destination.value === 'git')
-    return 'Git 备份执行尚未接入，请选择「飞书阅读副本」或「Git 与飞书」';
+  if (!status.value?.available)
+    return '尚未配置目的地：请接入飞书，或在项目配置中添加 destinations.git';
+  if (
+    destination.value === 'git' &&
+    gitState.value?.status === 'not_configured'
+  )
+    return 'Git 目的地未配置：在项目配置添加 destinations.git（workdir、remote、branch）';
+  if (
+    destination.value === 'feishu' &&
+    feishuState.value?.status === 'not_configured'
+  )
+    return '飞书目的地未启用，请先在下方完成接入';
   if (!preview.value) return '请先点「生成同步预览」，确认本次范围后才可执行';
   if (!preview.value.plans.length) return '该范围内没有可同步的任务';
   return '';
@@ -159,7 +183,7 @@ async function makePreview() {
     <label class="destination-label"
       >目的地<select v-model="destination">
         <option value="all">所有已接入目的地</option>
-        <option value="git" disabled>Git 原件备份（下一阶段）</option>
+        <option value="git">Git 原件备份（存档仓）</option>
         <option value="feishu">飞书阅读副本</option>
       </select></label
     ><button class="primary" :disabled="previewing" @click="makePreview">
@@ -175,8 +199,9 @@ async function makePreview() {
         <strong>{{
           item.destination === 'git' ? 'Git 原件备份' : '飞书阅读副本'
         }}</strong
-        ><span>{{ labels[item.status] ?? item.status }}</span>
+        ><span>{{ label(item) }}</span>
         <p>{{ item.message }}</p>
+        <small v-if="item.version">版本：{{ item.version.slice(0, 7) }}</small>
         <small>{{
           item.lastSuccessAt
             ? `最近成功：${new Date(item.lastSuccessAt).toLocaleString()}`
@@ -256,7 +281,7 @@ async function makePreview() {
           !status?.available ||
           status.running ||
           starting ||
-          destination === 'git'
+          !!blockReason
         "
         @click="execute"
       >

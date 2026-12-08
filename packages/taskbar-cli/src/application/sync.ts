@@ -3,9 +3,11 @@ import { discover } from '../packages.js';
 import { collectMaterials } from '../materials.js';
 import { Store } from '../store.js';
 import { sourcePath, type SourceRoot } from '../paths.js';
-import { statSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
+import path from 'node:path';
 import { FeishuClient } from '../adapters/feishu/client.js';
 import { FeishuPublisher } from '../adapters/feishu/publish.js';
+import * as git from '../adapters/git.js';
 import { acquireSync, isSyncBusy } from './sync-lock.js';
 import { sourceFor } from './feishu-setup.js';
 import { filterTasks } from './tasks.js';
@@ -20,7 +22,10 @@ import {
 } from '../sync-progress.js';
 import type { Selection, DestinationResult } from '../contracts.js';
 import type { SyncResult } from '../sync-state.js';
-import type { Materials } from '../types.js';
+import type { Materials, ProjectConfig, Task } from '../types.js';
+
+const gitMissingMessage =
+  'Git 目的地未配置：在项目配置添加 destinations.git（workdir、remote、branch）';
 
 function sizeOf(root: SourceRoot, file: string): number {
   try {
@@ -37,9 +42,131 @@ export function unconfigured(destination: 'git' | 'feishu'): DestinationResult {
     lastSuccessAt: null,
     version: null,
     url: null,
-    message:
-      destination === 'git' ? 'Git 备份执行尚未接入' : '飞书未配置或未启用',
+    message: destination === 'git' ? gitMissingMessage : '飞书未配置或未启用',
   };
+}
+
+/**
+ * 受管路径 = 所选任务目录 + 配置的共享材料。路径从项目视角（含 docsRoot 前缀）
+ * 折算为存档仓工作目录视角；仓外路径不纳入备份。返回时区分仓中不存在的条目。
+ */
+export function managedPaths(
+  project: ProjectConfig,
+  tasks: Task[],
+  includeMaterials = true,
+): { paths: string[]; missing: string[] } {
+  const wanted = new Set(tasks.map((task) => task.relativeDirectory));
+  if (includeMaterials)
+    for (const material of project.materials) wanted.add(material);
+  const workdir = project.destinations?.git?.workdir;
+  const prefix = `${project.docsRoot.replace(/\/+$/, '')}/`;
+  const missing: string[] = [];
+  const paths: string[] = [];
+  for (const relative of wanted) {
+    const normalized = relative.replaceAll('\\', '/');
+    const inside = normalized.startsWith(prefix)
+      ? normalized.slice(prefix.length)
+      : null;
+    if (inside === null || !inside) {
+      // 任务包之外的路径（源码引用、仓外材料）不属于备份范围。
+      if (workdir) missing.push(relative);
+      continue;
+    }
+    if (workdir && !existsSync(path.resolve(workdir, inside))) {
+      missing.push(relative);
+      continue;
+    }
+    paths.push(inside);
+  }
+  return { paths, missing };
+}
+
+/** 状态只读本机已有的远端 ref，不在轮询里联网 fetch。 */
+export async function gitDestinationStatus(
+  project: ProjectConfig,
+  tasks: Task[],
+  includeMaterials = true,
+): Promise<DestinationResult> {
+  const destination = project.destinations?.git;
+  if (!destination) return unconfigured('git');
+  const missingOutside = '受管路径不在存档仓中';
+  try {
+    const { head, remoteKnown } = await git.inspect(destination);
+    const { paths, missing } = managedPaths(project, tasks, includeMaterials);
+    const suffix = missing.length
+      ? `；${missing.length} 项${missingOutside}`
+      : '';
+    if (!paths.length)
+      return {
+        destination: 'git',
+        status: 'source_missing',
+        lastSuccessAt: null,
+        version: null,
+        url: null,
+        message: `所选任务目录在存档仓中不存在${suffix}`,
+      };
+    const newest = await git.lastCommit(destination, paths);
+    const version = newest?.sha ?? head;
+    const url = await git.commitUrl(destination, version);
+    const lastSuccessAt = newest?.committedAt ?? null;
+    const dirty = await git.changed(destination, paths);
+    if (dirty.length)
+      return {
+        destination: 'git',
+        status: 'pending',
+        lastSuccessAt,
+        version,
+        url,
+        message: `待备份：${dirty.length} 项受管路径有未提交改动${suffix}`,
+      };
+    const { ahead, behind } = remoteKnown
+      ? await git.counts(destination)
+      : { ahead: 0, behind: 0 };
+    if (behind > 0)
+      return {
+        destination: 'git',
+        status: 'outdated',
+        lastSuccessAt,
+        version,
+        url,
+        message: `远端有更新：落后 ${behind} 个提交，执行同步会先 rebase${suffix}`,
+      };
+    if (ahead > 0)
+      return {
+        destination: 'git',
+        status: 'pending_push',
+        lastSuccessAt,
+        version,
+        url,
+        message: `已提交未推送：${ahead} 个提交待推送${suffix}`,
+      };
+    if (!remoteKnown)
+      return {
+        destination: 'git',
+        status: 'pending',
+        lastSuccessAt,
+        version,
+        url,
+        message: `尚未获取 ${destination.remote}/${destination.branch}，执行同步时先 fetch${suffix}`,
+      };
+    return {
+      destination: 'git',
+      status: 'success',
+      lastSuccessAt,
+      version,
+      url,
+      message: `已备份在 ${destination.remote}/${destination.branch}${suffix}`,
+    };
+  } catch (error) {
+    return {
+      destination: 'git',
+      status: 'failed',
+      lastSuccessAt: null,
+      version: null,
+      url: null,
+      message: error instanceof Error ? error.message : String(error),
+    };
+  }
 }
 export async function persistedResults(
   file: string,
@@ -90,13 +217,74 @@ export async function persistedResults(
     store.close();
   }
 }
+async function selectedTasks(
+  config: import('../types.js').Config,
+  projects: ProjectConfig[],
+  selection: Selection,
+): Promise<Task[]> {
+  const store = await Store.open(config.statePath, true);
+  try {
+    return filterTasks(
+      projects,
+      projects.flatMap((project) => discover(project, store).tasks),
+      selection,
+    );
+  } finally {
+    store.close();
+  }
+}
+
+const gitStatusOrder = [
+  'failed',
+  'source_missing',
+  'pending',
+  'outdated',
+  'pending_push',
+  'not_configured',
+  'success',
+];
+
+function combineGit(rows: DestinationResult[]): DestinationResult {
+  const first = rows[0] ?? unconfigured('git');
+  if (rows.length === 1) return first;
+  const status =
+    gitStatusOrder.find((value) => rows.some((row) => row.status === value)) ??
+    first.status;
+  const detail = rows.find((row) => row.status === status && row.message);
+  return {
+    destination: 'git',
+    status: status as DestinationResult['status'],
+    version: rows.find((row) => row.version)?.version ?? null,
+    url: rows.find((row) => row.url)?.url ?? null,
+    lastSuccessAt: rows.find((row) => row.lastSuccessAt)?.lastSuccessAt ?? null,
+    message: detail?.message ?? first.message,
+  };
+}
+
 export async function syncStatus(file: string, selection: Selection = {}) {
   const config = loadConfig(file);
   const projects = selectProjects(config, selection.projectId);
   const running = isSyncBusy(config.statePath);
   const results = await persistedResults(file, selection);
+  const gitProjects = projects.filter((project) => project.destinations?.git);
+  const tasks = gitProjects.length
+    ? await selectedTasks(config, gitProjects, selection)
+    : [];
+  const liveGit = gitProjects.length
+    ? combineGit(
+        await Promise.all(
+          gitProjects.map((project) =>
+            gitDestinationStatus(
+              project,
+              tasks.filter((task) => task.projectId === project.id),
+            ),
+          ),
+        ),
+      )
+    : undefined;
   const destinations: DestinationResult[] = ['git', 'feishu'].map((value) => {
     const destination = value as 'git' | 'feishu';
+    if (destination === 'git' && liveGit) return liveGit;
     const rows = results.filter((result) => result.destination === destination);
     if (rows.length === 1) return rows[0]!;
     if (rows.length) {
@@ -136,13 +324,14 @@ export async function syncStatus(file: string, selection: Selection = {}) {
   return {
     running,
     available: projects.some(
-      (project) => project.destinations?.feishu?.enabled,
+      (project) =>
+        project.destinations?.feishu?.enabled || project.destinations?.git,
     ),
     destinations,
     results,
     message: running
       ? '正在同步'
-      : '最近成功时间仅表示上次发布；预览和查询不联网',
+      : 'Git 状态按存档仓提交与远端分支判定；最近成功时间仅表示上次发布',
   };
 }
 
@@ -194,6 +383,169 @@ function recordFile(
     entry.message = event.message;
     progress.currentFile = null;
   }
+}
+
+function gitSyncResult(
+  project: ProjectConfig,
+  task: Task,
+  status: SyncResult['status'],
+  text: string,
+  attemptedAt: string,
+  materials: Materials,
+  extra: {
+    version?: string | null;
+    url?: string | null;
+    lastSuccessAt?: string | null;
+  } = {},
+): SyncResult {
+  const done = status === 'success';
+  return {
+    destination: 'git',
+    projectId: project.id,
+    taskId: task.taskId,
+    status,
+    lastAttemptAt: attemptedAt,
+    lastSuccessAt: extra.lastSuccessAt ?? null,
+    version: extra.version ?? null,
+    url: extra.url ?? null,
+    message: text,
+    parts: {
+      fields: done ? 'success' : 'pending',
+      body: done ? 'success' : 'pending',
+      attachments: done ? 'success' : 'pending',
+    },
+    files: materials.files.map((file) => ({
+      path: file,
+      status: done ? 'success' : 'pending',
+      url: null,
+      message: '',
+    })),
+  };
+}
+
+/**
+ * 存档仓本身即备份目的地：一次提交覆盖本项目所选任务，记录只由提交承载。
+ * 不复制文件，也不产生索引；失败只落到结果里，不在仓内留假成功。
+ */
+async function backupGit(
+  project: ProjectConfig,
+  tasks: Task[],
+  materialsFor: (task: Task) => Materials,
+): Promise<Map<string, SyncResult>> {
+  const destination = project.destinations?.git;
+  const attemptedAt = new Date().toISOString();
+  if (!destination)
+    return new Map(
+      tasks.map((task) => [
+        task.taskId,
+        gitSyncResult(
+          project,
+          task,
+          'not_configured',
+          gitMissingMessage,
+          attemptedAt,
+          materialsFor(task),
+        ),
+      ]),
+    );
+  const { paths, missing } = managedPaths(project, tasks);
+  const suffix = missing.length
+    ? `；${missing.length} 项受管路径不在存档仓中`
+    : '';
+  const results = (
+    status: SyncResult['status'],
+    text: string,
+    extra: {
+      version?: string | null;
+      url?: string | null;
+      lastSuccessAt?: string | null;
+    } = {},
+  ) =>
+    new Map(
+      tasks.map((task) => [
+        task.taskId,
+        gitSyncResult(
+          project,
+          task,
+          status,
+          `${text}${suffix}`,
+          attemptedAt,
+          materialsFor(task),
+          extra,
+        ),
+      ]),
+    );
+  if (!paths.length)
+    return results('source_missing', '所选任务目录在存档仓中不存在');
+  try {
+    await git.inspect(destination);
+  } catch (error) {
+    return results(
+      'failed',
+      error instanceof Error ? `存档仓不可用：${error.message}` : String(error),
+    );
+  }
+  // 先提交再 fetch/rebase：本机受管改动已落成提交，rebase 才不会因未暂存改动被拒；
+  // 工作区其他未提交改动仍会让 rebase 失败，这正是需要的保护。
+  let committed = false;
+  const dirty = await git.changed(destination, paths);
+  if (dirty.length) {
+    const subject = `backup(${project.id}): ${tasks
+      .map((task) => task.taskId)
+      .join(', ')}`;
+    const body = `${tasks.map((task) => `- ${task.taskId} ${task.title}`).join('\n')}\n\n同步时间：${attemptedAt}`;
+    try {
+      committed =
+        (await git.commitPaths(destination, paths, subject, body)) !== null;
+    } catch (error) {
+      return results(
+        'failed',
+        error instanceof Error ? `提交失败：${error.message}` : String(error),
+      );
+    }
+  }
+  let head: string;
+  try {
+    await git.fetch(destination);
+    const { behind } = await git.counts(destination);
+    if (behind > 0) await git.rebaseOntoRemote(destination);
+    head = await git.head(destination);
+  } catch (error) {
+    const text = error instanceof Error ? error.message : String(error);
+    return results(
+      committed ? 'pending_push' : 'failed',
+      committed ? `已提交未推送：${text}` : text,
+      { version: null },
+    );
+  }
+  const { ahead } = await git.counts(destination);
+  if (ahead > 0) {
+    try {
+      await git.push(destination);
+    } catch (error) {
+      return results(
+        'pending_push',
+        `已提交未推送：${error instanceof Error ? error.message : String(error)}`,
+        { version: head },
+      );
+    }
+  }
+  const newest = await git.lastCommit(destination, paths);
+  const version = committed || ahead > 0 ? head : (newest?.sha ?? head);
+  const onRemote = await git.contains(destination, version);
+  const short = version.slice(0, 7);
+  if (!onRemote)
+    return results('pending_push', `已提交未确认推送：${short}`, { version });
+  const url = await git.commitUrl(destination, version);
+  return results(
+    'success',
+    committed ? `已提交并推送 ${short}` : `无变化，已在 ${short}`,
+    {
+      version,
+      url,
+      lastSuccessAt: newest?.committedAt ?? attemptedAt,
+    },
+  );
 }
 
 export class SyncService {
@@ -330,6 +682,16 @@ export class SyncService {
               },
             );
           }
+        // Git 备份按项目一次完成：一次提交覆盖本项目所选任务，
+        // 避免逐任务提交把同一批文档拆成多条历史。
+        const gitResults =
+          selection.destination !== 'feishu' &&
+          project.destinations?.git &&
+          selected.length
+            ? await backupGit(project, selected, (task) =>
+                materialsFor(project, task),
+              )
+            : new Map<string, SyncResult>();
         for (const task of selected) {
           const destinations =
             selection.destination && selection.destination !== 'all'
@@ -355,6 +717,10 @@ export class SyncService {
                   },
                 ),
               );
+            } else if (destination === 'git' && gitResults.has(task.taskId)) {
+              const result = gitResults.get(task.taskId)!;
+              store.saveResult(result);
+              taskResults.push(result);
             } else {
               const previous = store
                 .results(project.id, task.taskId)

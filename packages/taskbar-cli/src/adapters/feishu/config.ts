@@ -100,6 +100,7 @@ export const statusLabels: Record<string, string> = {
   partial: '部分完成',
   failed: '失败',
   pending: '未覆盖',
+  pending_push: '部分完成',
   not_configured: '不适用',
   source_missing: '失败',
   outdated: '部分完成',
