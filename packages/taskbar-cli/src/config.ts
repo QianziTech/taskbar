@@ -19,6 +19,7 @@ import {
   parseFeishuConfig,
   type FeishuConfig,
 } from './adapters/feishu/config.js';
+import { parseGitConfig } from './adapters/git.js';
 
 function object(value: unknown, label: string): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value))
@@ -199,7 +200,8 @@ function parseConfig(raw: Record<string, unknown>, configPath: string): Config {
       item.destinations === undefined
         ? undefined
         : object(item.destinations, 'destinations');
-    if (destinations) knownKeys(destinations, ['feishu'], 'destinations');
+    if (destinations)
+      knownKeys(destinations, ['feishu', 'git'], 'destinations');
     const mappings: Record<string, string> = {};
     for (const [key, id] of Object.entries(
       object(item.taskIdMappings ?? {}, 'taskIdMappings'),
@@ -224,10 +226,14 @@ function parseConfig(raw: Record<string, unknown>, configPath: string): Config {
       taskIdMappings: mappings,
       ...(destinations
         ? {
-            destinations:
-              destinations.feishu === undefined
+            destinations: {
+              ...(destinations.feishu === undefined
                 ? {}
-                : { feishu: parseFeishuConfig(destinations.feishu) },
+                : { feishu: parseFeishuConfig(destinations.feishu) }),
+              ...(destinations.git === undefined
+                ? {}
+                : { git: parseGitConfig(destinations.git, base) }),
+            },
           }
         : {}),
     };

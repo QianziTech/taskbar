@@ -1,0 +1,279 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import test from 'node:test';
+
+const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
+
+function git(cwd, args) {
+  return execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+}
+
+function fixture(t) {
+  const directory = mkdtempSync(path.join(tmpdir(), 'taskbar-git-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const root = path.join(directory, 'project');
+  const docs = path.join(root, 'docs');
+  const remote = path.join(directory, 'remote.git');
+  mkdirSync(docs, { recursive: true });
+  const config = path.join(directory, 'settings', 'config.json');
+  mkdirSync(path.dirname(config));
+  const settings = {
+    statePath: '../state/state.sqlite',
+    projects: [
+      {
+        id: 'demo',
+        root: '../project',
+        docsRoot: 'docs',
+        destinations: {
+          git: {
+            workdir: '../project/docs',
+            remote: 'origin',
+            branch: 'main',
+          },
+        },
+      },
+    ],
+  };
+  writeFileSync(config, JSON.stringify(settings));
+  execFileSync('git', ['init', '--bare', '-b', 'main', remote]);
+  git(docs, ['init', '-b', 'main']);
+  git(docs, ['config', 'user.email', 'test@example.com']);
+  git(docs, ['config', 'user.name', 'TaskBar Test']);
+  git(docs, ['remote', 'add', 'origin', remote]);
+  writeFileSync(path.join(docs, 'README.md'), '# 存档仓\n');
+  git(docs, ['add', '--', 'README.md']);
+  git(docs, ['commit', '-m', 'init']);
+  git(docs, ['push', '-u', 'origin', 'HEAD:refs/heads/main']);
+
+  function file(relative, content) {
+    const target = path.join(docs, relative);
+    mkdirSync(path.dirname(target), { recursive: true });
+    writeFileSync(target, content);
+    return target;
+  }
+  function run(args) {
+    const child = spawnSync(
+      process.execPath,
+      [cli, ...args, '--config', config, '--json'],
+      { cwd: directory, encoding: 'utf8' },
+    );
+    assert.notEqual(child.stdout.trim(), '', child.stderr);
+    return {
+      code: child.status,
+      data: JSON.parse(child.stdout),
+      stderr: child.stderr,
+    };
+  }
+  return { directory, root, docs, remote, config, settings, file, run, git };
+}
+
+test('git 备份只提交受管路径并推送，重复执行不产生空提交', (t) => {
+  const f = fixture(t);
+  f.file(
+    'module/active/task-a/README.md',
+    '---\ntask_id: TB-A\nstate: active\n---\n# 任务 A\n',
+  );
+  f.file('other/notes.md', '不属于任务包\n');
+  f.git(f.docs, ['add', '--', 'other/notes.md']);
+  f.git(f.docs, ['commit', '-m', 'unrelated']);
+  f.git(f.docs, ['push', 'origin', 'HEAD:refs/heads/main']);
+  // 他人未提交改动：本轮不得带走。
+  writeFileSync(path.join(f.docs, 'other/notes.md'), '不属于任务包\n改过\n');
+
+  let result = f.run(['sync', '--destination', 'git']);
+  assert.equal(result.code, 0, JSON.stringify(result.data));
+  const row = result.data.results.find((item) => item.destination === 'git');
+  assert.equal(row.status, 'success');
+  assert.match(row.version, /^[0-9a-f]{40}$/);
+  assert.match(row.message, /已提交并推送/);
+
+  const names = f
+    .git(f.docs, ['show', '--name-only', '--format=', 'HEAD'])
+    .split('\n')
+    .filter(Boolean);
+  assert.deepEqual(names, ['module/active/task-a/README.md']);
+  assert.match(
+    f.git(f.docs, ['status', '--porcelain']),
+    /other\/notes\.md/,
+    '他人的未提交改动应保持原样',
+  );
+  const remoteHead = execFileSync(
+    'git',
+    ['--git-dir', f.remote, 'rev-parse', 'refs/heads/main'],
+    { encoding: 'utf8' },
+  ).trim();
+  assert.equal(remoteHead, row.version);
+
+  const before = f.git(f.docs, ['rev-list', '--count', 'HEAD']);
+  result = f.run(['sync', '--destination', 'git']);
+  assert.equal(result.code, 0);
+  assert.match(result.data.results[0].message, /无变化/);
+  assert.equal(f.git(f.docs, ['rev-list', '--count', 'HEAD']), before);
+});
+
+test('本机落后远端时先 rebase 再推送，status 反映待备份与已备份', (t) => {
+  const f = fixture(t);
+  f.file(
+    'module/active/task-b/README.md',
+    '---\ntask_id: TB-B\nstate: active\n---\n# 任务 B\n',
+  );
+  f.run(['sync', '--destination', 'git']);
+
+  // 另一台机器推进远端。
+  const other = path.join(f.directory, 'other-clone');
+  execFileSync('git', ['clone', f.remote, other], { encoding: 'utf8' });
+  git(other, ['config', 'user.email', 'other@example.com']);
+  git(other, ['config', 'user.name', 'Other']);
+  writeFileSync(path.join(other, 'elsewhere.md'), '# 其他机器\n');
+  git(other, ['add', '--', 'elsewhere.md']);
+  git(other, ['commit', '-m', 'other machine']);
+  git(other, ['push', 'origin', 'HEAD:refs/heads/main']);
+
+  writeFileSync(
+    path.join(f.docs, 'module/active/task-b/README.md'),
+    '---\ntask_id: TB-B\nstate: active\n---\n# 任务 B\n\n补充说明。\n',
+  );
+  const pending = f.run(['status']);
+  assert.equal(
+    pending.data.destinations.find((item) => item.destination === 'git').status,
+    'pending',
+  );
+
+  const result = f.run(['sync', '--destination', 'git']);
+  assert.equal(result.code, 0, JSON.stringify(result.data));
+  assert.match(result.data.results[0].message, /已提交并推送/);
+  assert.equal(
+    f.git(f.docs, ['log', '-1', '--format=%s']),
+    'backup(demo): TB-B',
+  );
+  const log = f.git(f.docs, ['log', '--format=%s', 'origin/main']);
+  assert.match(log, /other machine/);
+
+  const done = f.run(['status']);
+  const gitRow = done.data.destinations.find(
+    (item) => item.destination === 'git',
+  );
+  assert.equal(gitRow.status, 'success');
+  assert.equal(gitRow.version, f.git(f.docs, ['rev-parse', 'HEAD']));
+});
+
+test('rebase 冲突时中止并如实报未推送，不强推', (t) => {
+  const f = fixture(t);
+  f.file(
+    'module/active/task-c/README.md',
+    '---\ntask_id: TB-C\nstate: active\n---\n# 任务 C\n\n原文。\n',
+  );
+  f.run(['sync', '--destination', 'git']);
+
+  const other = path.join(f.directory, 'other-clone');
+  execFileSync('git', ['clone', f.remote, other], { encoding: 'utf8' });
+  git(other, ['config', 'user.email', 'other@example.com']);
+  git(other, ['config', 'user.name', 'Other']);
+  const target = path.join(other, 'module/active/task-c/README.md');
+  writeFileSync(
+    target,
+    '---\ntask_id: TB-C\nstate: active\n---\n# 任务 C\n\n远端改写。\n',
+  );
+  git(other, ['add', '--', 'module/active/task-c/README.md']);
+  git(other, ['commit', '-m', 'remote edit']);
+  git(other, ['push', 'origin', 'HEAD:refs/heads/main']);
+  const remoteBefore = execFileSync(
+    'git',
+    ['--git-dir', f.remote, 'rev-parse', 'refs/heads/main'],
+    { encoding: 'utf8' },
+  ).trim();
+
+  writeFileSync(
+    path.join(f.docs, 'module/active/task-c/README.md'),
+    '---\ntask_id: TB-C\nstate: active\n---\n# 任务 C\n\n本机改写。\n',
+  );
+  const result = f.run(['sync', '--destination', 'git']);
+  assert.equal(result.code, 1);
+  assert.equal(result.data.results[0].status, 'pending_push');
+  assert.match(result.data.results[0].message, /rebase 中止/);
+  assert.equal(existsSync(path.join(f.docs, '.git', 'rebase-merge')), false);
+  const remoteAfter = execFileSync(
+    'git',
+    ['--git-dir', f.remote, 'rev-parse', 'refs/heads/main'],
+    { encoding: 'utf8' },
+  ).trim();
+  assert.equal(remoteAfter, remoteBefore, '冲突时不得改变远端');
+});
+
+test('restore 从指定版本取回任务包到新目录，字节一致', (t) => {
+  const f = fixture(t);
+  const content = Buffer.from(
+    '---\ntask_id: TB-D\nstate: active\n---\n# 任务 D\n\n二进制附件说明\n',
+  );
+  f.file('module/active/task-d/README.md', content);
+  f.file('module/active/task-d/assets/data.bin', Buffer.from([0, 255, 1]));
+  f.run(['sync', '--destination', 'git']);
+  const ref = f.git(f.docs, ['rev-parse', 'HEAD']);
+  const output = path.join(f.directory, 'restored');
+  const result = f.run([
+    'restore',
+    '--project',
+    'demo',
+    '--task',
+    'TB-D',
+    '--ref',
+    ref,
+    '--output',
+    output,
+  ]);
+  assert.equal(result.code, 0, JSON.stringify(result.data));
+  assert.equal(
+    readFileSync(path.join(output, 'module/active/task-d/README.md')).length,
+    content.length,
+  );
+  assert.deepEqual(
+    [
+      ...readFileSync(
+        path.join(output, 'module/active/task-d/assets/data.bin'),
+      ),
+    ],
+    [0, 255, 1],
+  );
+  const again = f.run([
+    'restore',
+    '--project',
+    'demo',
+    '--task',
+    'TB-D',
+    '--ref',
+    ref,
+    '--output',
+    output,
+  ]);
+  assert.equal(again.code, 2);
+});
+
+test('destinations.git 校验：缺字段或非法分支被拒绝', (t) => {
+  const f = fixture(t);
+  f.file('module/active/task-e/README.md', '# 任务 E\n');
+  for (const value of [
+    { workdir: '../project/docs', remote: 'origin' },
+    { workdir: '../project/docs', remote: 'origin', branch: '-bad' },
+    { workdir: '../project/docs', remote: 'origin', branch: 'main', extra: 1 },
+  ]) {
+    f.settings.projects[0].destinations = { git: value };
+    writeFileSync(f.config, JSON.stringify(f.settings));
+    const result = f.run(['list']);
+    assert.equal(result.code, 2, JSON.stringify(value));
+    assert.match(
+      result.data.error,
+      /destinations\.git|destinations 不支持字段/,
+    );
+  }
+});

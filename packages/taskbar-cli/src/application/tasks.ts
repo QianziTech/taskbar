@@ -14,12 +14,13 @@ import {
   syncStatus,
   persistedResults,
   feishuPreview,
+  gitDestinationStatus,
+  unconfigured,
 } from './sync.js';
 import { runtimeCredentials } from './feishu-setup.js';
 import type { Config, ProjectConfig, Task } from '../types.js';
 import type {
   Selection,
-  DestinationResult,
   TaskList,
   TaskDetail,
   SyncPreview,
@@ -152,12 +153,18 @@ export function syncPlans(
         next_step: task.nextStep,
       },
       materials: collectMaterials(project, task),
-      // Keep the original CLI JSON keys until the destination implementations land.
+      // 预览只说明将把哪些受管路径提交到存档仓，不复制文件、不导出索引。
       destinations: {
-        backup: {
-          status: 'not_configured',
-          message: '待选择专用资料仓库；备份执行尚未实施',
-        },
+        backup: project.destinations?.git
+          ? {
+              status: 'pending',
+              message: `将提交受管路径并推送到 ${project.destinations.git.remote}/${project.destinations.git.branch}；不复制文件`,
+            }
+          : {
+              status: 'not_configured',
+              message:
+                'Git 目的地未配置：在项目配置添加 destinations.git（workdir、remote、branch）',
+            },
         feishu: feishuPreview(
           project.destinations?.feishu,
           credentialsByProject.get(project.id) ?? {
@@ -168,18 +175,6 @@ export function syncPlans(
       },
     };
   });
-}
-
-export function destinationResults(): DestinationResult[] {
-  return ['git', 'feishu'].map((destination) => ({
-    destination: destination as 'git' | 'feishu',
-    status: 'not_configured',
-    lastSuccessAt: null,
-    version: null,
-    url: null,
-    message:
-      destination === 'git' ? 'Git 备份执行尚未接入' : '飞书未配置或未启用',
-  }));
 }
 
 export class TaskApplication {
@@ -304,24 +299,28 @@ export class TaskApplication {
       throw new ApplicationError(`任务身份冲突: ${taskId}`, 409);
     const project = projects[0];
     if (!project) throw new ApplicationError('未找到项目', 404);
+    const gitStatus = project.destinations?.git
+      ? await gitDestinationStatus(project, [task], false)
+      : (stored.find((result) => result.destination === 'git') ??
+        unconfigured('git'));
+    const feishuStored = stored.find(
+      (result) => result.destination === 'feishu',
+    );
     return {
       task,
       materials: collectMaterials(project, task),
       errors: result.errors,
-      destinations: destinationResults().map(
-        (fallback) =>
-          stored.find(
-            (result) => result.destination === fallback.destination,
-          ) ??
-          (fallback.destination === 'feishu' &&
-          project.destinations?.feishu?.enabled
+      destinations: [
+        gitStatus,
+        feishuStored ??
+          (project.destinations?.feishu?.enabled
             ? {
-                ...fallback,
+                ...unconfigured('feishu'),
                 status: 'pending' as const,
                 message: '飞书已启用，尚无成功记录',
               }
-            : fallback),
-      ),
+            : unconfigured('feishu')),
+      ],
     };
   }
 
