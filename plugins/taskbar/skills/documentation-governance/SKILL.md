@@ -138,7 +138,7 @@ reviewer 已配置 model 时必须使用当前 Harness 实际暴露的指定模�
 
 ## 6. Hook 与手工入口
 
-任务要求 Git 阶段收尾、独立文档分支或多设备文档更新时，读取 [Git 治理](references/git-governance.md)。`git-closeout` 默认预览当前任务范围，明确授权后 `--commit`；任务状态仍由既有生命周期决定。自动本地提交须项目显式启用，普通 Stop 不提交。
+项目已显式启用 `docgov.autoCommit` 时，在立项、确认范围、阶段交接、审查、验收、归档或重开的材料落盘后，主动用 `git-closeout --automatic` 提交本节点归属明确的文件。按 [Git 治理](references/git-governance.md#任务节点主动提交) 核对选文件、Hook 及里程碑标签。手工 `git-closeout` 默认预览，明确授权后使用 `--commit`。普通 Stop 和单条执行日志不单独提交，任务状态仍由既有生命周期决定。
 
 `prepare-review`、`bind`、`classify-followup` 均为按需使用的辅助工具，手工调用可以省略，不是每次收尾的必经步骤。用户已明确确认整体验收通过时走 `record-acceptance → finalize`；模型审查从 `report-complete → formal-review` 开始，归档仍须满足对应验收依据。
 
