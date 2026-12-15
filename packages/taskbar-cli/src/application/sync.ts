@@ -46,39 +46,87 @@ export function unconfigured(destination: 'git' | 'feishu'): DestinationResult {
   };
 }
 
+/** 存档仓受管范围：允许提交的文件清单与逐任务缺失项。 */
+interface ManagedGitScope {
+  /** 存档仓视角的允许文件清单：只含现存、未排除的材料。 */
+  files: string[];
+  /** 缺失或不在存档范围内的受管路径（项目视角）。 */
+  missing: string[];
+  missingByTask: Map<string, string[]>;
+  /** 至少有一个受管任务目录或共享材料在存档仓中。 */
+  present: boolean;
+}
+
+function workdirRelative(
+  project: ProjectConfig,
+  relative: string,
+): string | null {
+  const prefix = `${project.docsRoot.replace(/\/+$/, '')}/`;
+  const normalized = relative.replaceAll('\\', '/');
+  if (!normalized.startsWith(prefix)) return null;
+  const inside = normalized.slice(prefix.length);
+  return inside || null;
+}
+
 /**
- * 受管路径 = 所选任务目录 + 配置的共享材料。路径从项目视角（含 docsRoot 前缀）
- * 折算为存档仓工作目录视角；仓外路径不纳入备份。返回时区分仓中不存在的条目。
+ * 受管范围 = 所选任务目录与配置的共享材料，但提交只按材料过滤后的文件清单进行：
+ * 被排除的凭据不会被目录级 add 带走，缺失的受管路径按任务单独记录。
  */
-export function managedPaths(
+function collectGitScope(
   project: ProjectConfig,
   tasks: Task[],
-  includeMaterials = true,
-): { paths: string[]; missing: string[] } {
-  const wanted = new Set(tasks.map((task) => task.relativeDirectory));
-  if (includeMaterials)
-    for (const material of project.materials) wanted.add(material);
+  includeMaterials: boolean,
+  materialsFor: (task: Task) => Materials,
+): ManagedGitScope {
   const workdir = project.destinations?.git?.workdir;
-  const prefix = `${project.docsRoot.replace(/\/+$/, '')}/`;
-  const missing: string[] = [];
-  const paths: string[] = [];
-  for (const relative of wanted) {
-    const normalized = relative.replaceAll('\\', '/');
-    const inside = normalized.startsWith(prefix)
-      ? normalized.slice(prefix.length)
-      : null;
-    if (inside === null || !inside) {
-      // 任务包之外的路径（源码引用、仓外材料）不属于备份范围。
-      if (workdir) missing.push(relative);
-      continue;
+  const existsInWorkdir = (inside: string) =>
+    !workdir || existsSync(path.resolve(workdir, inside));
+  const files = new Set<string>();
+  const missingByTask = new Map<string, string[]>();
+  const allMissing = new Set<string>();
+
+  const missingMaterials: string[] = [];
+  let present = false;
+  if (includeMaterials) {
+    for (const material of project.materials) {
+      const inside = workdirRelative(project, material);
+      if (inside !== null && existsInWorkdir(inside)) {
+        present = true;
+        continue;
+      }
+      missingMaterials.push(material);
+      allMissing.add(material);
     }
-    if (workdir && !existsSync(path.resolve(workdir, inside))) {
-      missing.push(relative);
-      continue;
-    }
-    paths.push(inside);
   }
-  return { paths, missing };
+
+  for (const task of tasks) {
+    const gaps = [...missingMaterials];
+    const insideDirectory = workdirRelative(project, task.relativeDirectory);
+    if (insideDirectory !== null && existsInWorkdir(insideDirectory)) {
+      present = true;
+    } else {
+      gaps.push(task.relativeDirectory);
+      allMissing.add(task.relativeDirectory);
+    }
+    const taskPrefix = `${task.relativeDirectory}/`;
+    for (const file of materialsFor(task).files) {
+      if (
+        !includeMaterials &&
+        file !== task.relativeDirectory &&
+        !file.startsWith(taskPrefix)
+      )
+        continue;
+      const inside = workdirRelative(project, file);
+      if (inside !== null && existsInWorkdir(inside)) files.add(inside);
+    }
+    if (gaps.length) missingByTask.set(task.taskId, gaps);
+  }
+  return {
+    files: [...files].sort(),
+    missing: [...allMissing],
+    missingByTask,
+    present,
+  };
 }
 
 /** 状态只读本机已有的远端 ref，不在轮询里联网 fetch。 */
@@ -89,22 +137,24 @@ export async function gitDestinationStatus(
 ): Promise<DestinationResult> {
   const destination = project.destinations?.git;
   if (!destination) return unconfigured('git');
-  const missingOutside = '受管路径不在存档仓中';
   try {
     const { head, remoteKnown } = await git.inspect(destination);
-    const { paths, missing } = managedPaths(project, tasks, includeMaterials);
-    const suffix = missing.length
-      ? `；${missing.length} 项${missingOutside}`
-      : '';
-    if (!paths.length)
+    const scope = collectGitScope(project, tasks, includeMaterials, (task) =>
+      collectMaterials(project, task),
+    );
+    if (!scope.present)
       return {
         destination: 'git',
         status: 'source_missing',
         lastSuccessAt: null,
         version: null,
         url: null,
-        message: `所选任务目录在存档仓中不存在${suffix}`,
+        message: '所选任务目录在存档仓中不存在',
       };
+    const paths = scope.files;
+    const suffix = scope.missing.length
+      ? `；${scope.missing.length} 项受管路径不在存档仓中`
+      : '';
     const newest = await git.lastCommit(destination, paths);
     const version = newest?.sha ?? head;
     const url = await git.commitUrl(destination, version);
@@ -149,13 +199,22 @@ export async function gitDestinationStatus(
         url,
         message: `尚未获取 ${destination.remote}/${destination.branch}，执行同步时先 fetch${suffix}`,
       };
+    if (scope.missing.length)
+      return {
+        destination: 'git',
+        status: 'partial',
+        lastSuccessAt,
+        version,
+        url,
+        message: `部分完成：${scope.missing.length} 项受管路径不在存档仓中；其余已备份在 ${destination.remote}/${destination.branch}`,
+      };
     return {
       destination: 'git',
       status: 'success',
       lastSuccessAt,
       version,
       url,
-      message: `已备份在 ${destination.remote}/${destination.branch}${suffix}`,
+      message: `已备份在 ${destination.remote}/${destination.branch}`,
     };
   } catch (error) {
     return {
@@ -240,6 +299,7 @@ const gitStatusOrder = [
   'pending',
   'outdated',
   'pending_push',
+  'partial',
   'not_configured',
   'success',
 ];
@@ -448,10 +508,7 @@ async function backupGit(
         ),
       ]),
     );
-  const { paths, missing } = managedPaths(project, tasks);
-  const suffix = missing.length
-    ? `；${missing.length} 项受管路径不在存档仓中`
-    : '';
+  const scope = collectGitScope(project, tasks, true, materialsFor);
   const results = (
     status: SyncResult['status'],
     text: string,
@@ -460,22 +517,44 @@ async function backupGit(
       url?: string | null;
       lastSuccessAt?: string | null;
     } = {},
-  ) =>
-    new Map(
-      tasks.map((task) => [
+  ) => {
+    const mapped = new Map<string, SyncResult>();
+    for (const task of tasks) {
+      const gaps = scope.missingByTask.get(task.taskId);
+      if (gaps?.length && status !== 'failed' && status !== 'source_missing') {
+        const message =
+          status === 'success'
+            ? `部分完成：未备份 ${gaps.join('、')}；其余受管路径已备份`
+            : `部分完成：未备份 ${gaps.join('、')}；${text}`;
+        mapped.set(
+          task.taskId,
+          gitSyncResult(
+            project,
+            task,
+            'partial',
+            message,
+            attemptedAt,
+            materialsFor(task),
+          ),
+        );
+        continue;
+      }
+      mapped.set(
         task.taskId,
         gitSyncResult(
           project,
           task,
           status,
-          `${text}${suffix}`,
+          text,
           attemptedAt,
           materialsFor(task),
           extra,
         ),
-      ]),
-    );
-  if (!paths.length)
+      );
+    }
+    return mapped;
+  };
+  if (!scope.present)
     return results('source_missing', '所选任务目录在存档仓中不存在');
   try {
     await git.inspect(destination);
@@ -488,6 +567,7 @@ async function backupGit(
   // 先提交再 fetch/rebase：本机受管改动已落成提交，rebase 才不会因未暂存改动被拒；
   // 工作区其他未提交改动仍会让 rebase 失败，这正是需要的保护。
   let committed = false;
+  const paths = scope.files;
   const dirty = await git.changed(destination, paths);
   if (dirty.length) {
     const subject = `backup(${project.id}): ${tasks
@@ -759,9 +839,11 @@ export class SyncService {
             );
             progress.status = failed
               ? 'failed'
-              : succeeded
-                ? 'success'
-                : 'partial';
+              : taskResults.some((row) => row.status === 'partial')
+                ? 'partial'
+                : succeeded
+                  ? 'success'
+                  : 'partial';
             progress.phase = 'done';
             progress.currentFile = null;
             // 跳过的任务本轮没有上传任何文件，进度里也不留待上传项。

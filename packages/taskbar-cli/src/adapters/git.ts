@@ -1,4 +1,5 @@
 import { execFile, execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { promisify } from 'node:util';
 import path from 'node:path';
 import { z } from 'zod';
@@ -38,7 +39,7 @@ export function parseGitConfig(value: unknown, base: string): GitConfig {
 const exec = promisify(execFile);
 const maxBuffer = 64 * 1024 * 1024;
 
-async function git(
+async function runGit(
   dest: GitConfig,
   args: string[],
   allowFailure = false,
@@ -48,7 +49,7 @@ async function git(
       maxBuffer,
       windowsHide: true,
     });
-    return stdout.trim();
+    return stdout;
   } catch (error) {
     if (allowFailure) return '';
     const stderr = (error as { stderr?: string }).stderr?.trim();
@@ -56,6 +57,14 @@ async function git(
       stderr || (error instanceof Error ? error.message : 'git 执行失败'),
     );
   }
+}
+
+async function git(
+  dest: GitConfig,
+  args: string[],
+  allowFailure = false,
+): Promise<string> {
+  return (await runGit(dest, args, allowFailure)).trim();
 }
 
 export const remoteRef = (dest: GitConfig) =>
@@ -130,17 +139,22 @@ export async function commitPaths(
   subject: string,
   body: string,
 ): Promise<string | null> {
-  if (!paths.length) return null;
-  await git(dest, ['add', '--', ...paths]);
+  // 只处理仍存在的文件：目录级 add/commit 会把源文件删除一起传播到远端。
+  const existing = paths.filter((relative) =>
+    existsSync(path.resolve(dest.workdir, relative)),
+  );
+  if (!existing.length) return null;
+  await git(dest, ['add', '--ignore-removal', '--', ...existing]);
   const staged = await git(dest, [
     'diff',
     '--cached',
     '--name-only',
+    '--diff-filter=d',
     '--',
-    ...paths,
+    ...existing,
   ]);
   if (!staged) return null;
-  await git(dest, ['commit', '-m', subject, '-m', body, '--', ...paths]);
+  await git(dest, ['commit', '-m', subject, '-m', body, '--', ...existing]);
   return git(dest, ['rev-parse', 'HEAD']);
 }
 
@@ -192,14 +206,16 @@ export async function filesAt(
   ref: string,
   directory?: string,
 ): Promise<string[]> {
-  const output = await git(dest, [
+  // -z 输出未转义的原始路径，中文目录与附件名不依赖 core.quotePath。
+  const output = await runGit(dest, [
     'ls-tree',
     '-r',
+    '-z',
     '--name-only',
     ref,
     ...(directory ? ['--', directory] : []),
   ]);
-  return output ? output.split('\n').filter(Boolean) : [];
+  return output ? output.split('\u0000').filter(Boolean) : [];
 }
 
 /** 取回按固定 ref 读取 blob，保持原字节，不经过 checkout。 */

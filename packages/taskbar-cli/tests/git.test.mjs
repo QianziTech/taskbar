@@ -259,6 +259,223 @@ test('restore 从指定版本取回任务包到新目录，字节一致', (t) =>
   assert.equal(again.code, 2);
 });
 
+test('备份不提交被排除的凭据，status 不因未跟踪文件变待备份', (t) => {
+  const f = fixture(t);
+  f.file(
+    'module/active/task-f/README.md',
+    '---\ntask_id: TB-F\nstate: active\n---\n# 任务 F\n',
+  );
+  f.file('module/active/task-f/.env', 'SECRET=1\n');
+  f.file('module/active/task-f/config.local.json', '{"secret":true}\n');
+  const result = f.run(['sync', '--destination', 'git']);
+  assert.equal(result.code, 0, JSON.stringify(result.data));
+  assert.equal(result.data.results[0].status, 'success');
+  const names = f
+    .git(f.docs, ['show', '--name-only', '--format=', 'HEAD'])
+    .split('\n')
+    .filter(Boolean);
+  assert.deepEqual(names, ['module/active/task-f/README.md']);
+  assert.equal(
+    existsSync(path.join(f.docs, 'module/active/task-f/.env')),
+    true,
+    '被排除的源文件保持原样',
+  );
+  const status = f.run(['status']);
+  const row = status.data.destinations.find(
+    (item) => item.destination === 'git',
+  );
+  assert.equal(row.status, 'success', row.message);
+});
+
+test('删除源附件不会传播到存档仓', (t) => {
+  const f = fixture(t);
+  f.file(
+    'module/active/task-g/README.md',
+    '---\ntask_id: TB-G\nstate: active\n---\n# 任务 G\n',
+  );
+  f.file('module/active/task-g/assets/keep.txt', 'keep');
+  f.run(['sync', '--destination', 'git']);
+  rmSync(path.join(f.docs, 'module/active/task-g/assets/keep.txt'));
+  writeFileSync(
+    path.join(f.docs, 'module/active/task-g/README.md'),
+    '---\ntask_id: TB-G\nstate: active\n---\n# 任务 G\n\n更新\n',
+  );
+  const result = f.run(['sync', '--destination', 'git']);
+  assert.equal(result.code, 0, JSON.stringify(result.data));
+  const names = f
+    .git(f.docs, ['show', '--name-only', '--format=', 'HEAD'])
+    .split('\n')
+    .filter(Boolean);
+  assert.deepEqual(names, ['module/active/task-g/README.md']);
+  assert.equal(
+    execFileSync(
+      'git',
+      [
+        '--git-dir',
+        f.remote,
+        'cat-file',
+        '-e',
+        'refs/heads/main:module/active/task-g/assets/keep.txt',
+      ],
+      { encoding: 'utf8' },
+    ),
+    '',
+  );
+  const status = f.run(['status']);
+  const row = status.data.destinations.find(
+    (item) => item.destination === 'git',
+  );
+  assert.equal(row.status, 'success', row.message);
+});
+
+test('中文任务目录与附件可以备份并取回', (t) => {
+  const f = fixture(t);
+  const readme = '---\ntask_id: TB-中文\nstate: active\n---\n# 中文任务\n';
+  f.file('模块/active/任务-甲/README.md', readme);
+  f.file('模块/active/任务-甲/附件/说明.txt', '内容\n');
+  const sync = f.run(['sync', '--destination', 'git']);
+  assert.equal(sync.code, 0, JSON.stringify(sync.data));
+  assert.equal(sync.data.results[0].status, 'success');
+  const ref = f.git(f.docs, ['rev-parse', 'HEAD']);
+  const output = path.join(f.directory, 'restored-中文');
+  const restored = f.run([
+    'restore',
+    '--project',
+    'demo',
+    '--task',
+    'TB-中文',
+    '--ref',
+    ref,
+    '--output',
+    output,
+  ]);
+  assert.equal(restored.code, 0, JSON.stringify(restored.data));
+  assert.equal(
+    readFileSync(path.join(output, '模块/active/任务-甲/README.md'), 'utf8'),
+    readme,
+  );
+  assert.equal(
+    readFileSync(
+      path.join(output, '模块/active/任务-甲/附件/说明.txt'),
+      'utf8',
+    ),
+    '内容\n',
+  );
+});
+
+test('restore 按映射与派生身份定位无 task_id 的旧任务包', (t) => {
+  const f = fixture(t);
+  f.file('module/active/task-a/README.md', '# 任务 A\n');
+  f.file('module/active/renamed/README.md', '# 旧包\n');
+  f.settings.projects[0].taskIdMappings = {
+    'module/active/renamed': 'old-id',
+  };
+  writeFileSync(f.config, JSON.stringify(f.settings));
+  const sync = f.run(['sync', '--destination', 'git']);
+  assert.equal(sync.code, 0, JSON.stringify(sync.data));
+  assert.deepEqual(sync.data.results.map((item) => item.taskId).sort(), [
+    'module-task-a',
+    'old-id',
+  ]);
+  const ref = f.git(f.docs, ['rev-parse', 'HEAD']);
+  for (const [taskId, directory] of [
+    ['module-task-a', 'module/active/task-a'],
+    ['old-id', 'module/active/renamed'],
+  ]) {
+    const output = path.join(f.directory, `restored-${taskId}`);
+    const result = f.run([
+      'restore',
+      '--project',
+      'demo',
+      '--task',
+      taskId,
+      '--ref',
+      ref,
+      '--output',
+      output,
+    ]);
+    assert.equal(result.code, 0, JSON.stringify(result.data));
+    assert.equal(
+      existsSync(path.join(output, directory, 'README.md')),
+      true,
+      taskId,
+    );
+  }
+});
+
+test('部分选定任务不在存档仓时逐任务标记成功与部分完成', (t) => {
+  const f = fixture(t);
+  const archive = path.join(f.directory, 'archive');
+  execFileSync('git', ['clone', f.remote, archive], { encoding: 'utf8' });
+  git(archive, ['config', 'user.email', 'archive@example.com']);
+  git(archive, ['config', 'user.name', 'Archive']);
+  f.settings.projects[0].destinations.git.workdir = '../archive';
+  writeFileSync(f.config, JSON.stringify(f.settings));
+
+  const a = '---\ntask_id: TB-A\nstate: active\n---\n# 任务 A\n';
+  const b = '---\ntask_id: TB-B\nstate: active\n---\n# 任务 B\n';
+  f.file('module/active/task-a/README.md', a);
+  f.file('module/active/task-b/README.md', b);
+  mkdirSync(path.join(archive, 'module/active/task-a'), { recursive: true });
+  writeFileSync(path.join(archive, 'module/active/task-a/README.md'), a);
+
+  const result = f.run(['sync', '--destination', 'git']);
+  assert.equal(result.code, 1, JSON.stringify(result.data));
+  const rows = new Map(result.data.results.map((item) => [item.taskId, item]));
+  assert.equal(rows.get('TB-A').status, 'success');
+  assert.match(rows.get('TB-A').version, /^[0-9a-f]{40}$/);
+  assert.equal(rows.get('TB-B').status, 'partial');
+  assert.match(rows.get('TB-B').message, /部分完成/);
+  assert.equal(rows.get('TB-B').version, null);
+  assert.equal(rows.get('TB-B').lastSuccessAt, null);
+  const names = git(archive, ['show', '--name-only', '--format=', 'HEAD'])
+    .split('\n')
+    .filter(Boolean);
+  assert.deepEqual(names, ['module/active/task-a/README.md']);
+
+  const status = f.run(['status']);
+  const row = status.data.destinations.find(
+    (item) => item.destination === 'git',
+  );
+  assert.equal(row.status, 'partial', row.message);
+});
+
+test('共享材料缺失时任务标记部分完成，已有内容仍提交', (t) => {
+  const f = fixture(t);
+  const archive = path.join(f.directory, 'archive');
+  execFileSync('git', ['clone', f.remote, archive], { encoding: 'utf8' });
+  git(archive, ['config', 'user.email', 'archive@example.com']);
+  git(archive, ['config', 'user.name', 'Archive']);
+  f.settings.projects[0].destinations.git.workdir = '../archive';
+  f.settings.projects[0].materials = ['docs/shared/guide.md'];
+  writeFileSync(f.config, JSON.stringify(f.settings));
+
+  const readme = '---\ntask_id: TB-H\nstate: active\n---\n# 任务 H\n';
+  f.file('module/active/task-h/README.md', readme);
+  f.file('shared/guide.md', '# 共享材料\n');
+  mkdirSync(path.join(archive, 'module/active/task-h'), { recursive: true });
+  writeFileSync(path.join(archive, 'module/active/task-h/README.md'), readme);
+
+  const result = f.run(['sync', '--destination', 'git']);
+  assert.equal(result.code, 1, JSON.stringify(result.data));
+  const row = result.data.results.find((item) => item.taskId === 'TB-H');
+  assert.equal(row.status, 'partial');
+  assert.match(row.message, /部分完成/);
+  assert.match(row.message, /docs\/shared\/guide\.md/);
+  assert.equal(row.version, null);
+  assert.equal(row.lastSuccessAt, null);
+  const names = git(archive, ['show', '--name-only', '--format=', 'HEAD'])
+    .split('\n')
+    .filter(Boolean);
+  assert.deepEqual(names, ['module/active/task-h/README.md']);
+
+  const status = f.run(['status']);
+  const gitRow = status.data.destinations.find(
+    (item) => item.destination === 'git',
+  );
+  assert.equal(gitRow.status, 'partial', gitRow.message);
+});
+
 test('destinations.git 校验：缺字段或非法分支被拒绝', (t) => {
   const f = fixture(t);
   f.file('module/active/task-e/README.md', '# 任务 E\n');
