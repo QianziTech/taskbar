@@ -306,6 +306,24 @@ def test_hook_prompt_binds_from_stdin_prompt(docs: Path) -> None:
     assert "原始需求" in result["additional_context"]
 
 
+def test_hook_binding_prompt_uses_candidate_completion_boundary(docs: Path) -> None:
+    from hook_entry import handle_event
+
+    task = write_task(docs, "inventory", "2026-09-04-候选完成提示")
+    result = handle_event({
+        "hook_event_name": "UserPromptSubmit",
+        "session_id": "candidate-prompt-session",
+        "cwd": str(docs.parent),
+        "prompt": f"请继续处理 docs/inventory/active/{task.name}",
+    }, docs, harness="codex")
+    context = result["additional_context"]
+    assert "实现 diff 和验证材料就绪" in context
+    assert "候选完成" in context
+    assert "发出标记不要求 diff 已审查" in context
+    assert "普通 Stop 不推进状态" in context
+    assert "有已审查的实现 diff 时" not in context
+
+
 def test_hook_current_prompt_wins_over_adapter_and_tool_history(docs: Path) -> None:
     from core import governance as gov
     from hook_entry import handle_event

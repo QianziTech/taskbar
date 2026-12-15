@@ -53,6 +53,21 @@ def test_no_configuration_uses_native_inheritance_without_accepting(native_task)
     assert not (task / "reviews/formal.json").exists()
 
 
+def test_dispatch_instructions_and_reviewer_prompt_keep_distinct_responsibilities(native_task):
+    dispatch = run_formal_review(native_task, "active", harness="codex")["dispatch"]
+    instructions = dispatch["instructions"]
+    reviewer = dispatch["reviewer_prompt"]
+    assert "先核对它与实际宿主会话一致" in instructions
+    assert "request_user_input_async" in instructions
+    assert "不得改绑请求" in instructions
+    assert "不得修改实现" not in instructions
+    assert "独立只读审查" in reviewer
+    assert "逐项返回 requirement/verdict/evidence/reason" in reviewer
+    assert "缺少必要材料用 needs_human" in reviewer
+    assert "$defs.assessment" in reviewer
+    assert "不得改绑请求" not in reviewer
+
+
 @pytest.mark.parametrize("content", ["not-json", "[]"])
 def test_invalid_configuration_blocks_review(native_task, content):
     config = native_task.parents[2] / ".governance/reviewers.json"

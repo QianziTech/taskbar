@@ -1,53 +1,28 @@
 # TaskBar
 
-任务文档可通过 docgov 的 `git-configure` 登记独立正式 checkout；同一源码仓的 worktree 共享读取该根，任务草稿使用 `task/<ID>` 文档 worktree。`git-closeout` 仅提交本次任务范围，`git-integrate` 按范围合入，`git-publish` / `git-update` 发布及快进更新；自动提交与 Git Hook 默认关闭。配置与操作见 [任务包 Git 治理](plugins/taskbar/skills/documentation-governance/references/git-governance.md)，不会自动创建远端或执行飞书同步。
+跨项目任务包同步、原始资料备份与可见看板；后续逐步扩展为任务中枢。当前阶段、实施顺序、阶段历史和任务入口以独立 `docs` 仓库（本工作区挂载于 `docs/`，不进入本仓库版本控制）中的 `docs/整体架构与实施阶段_v0.4.md`、`docs/README.md` 及各模块 README 为准。
 
-跨项目任务包同步、原始资料备份与可见看板；后续逐步扩展为任务中枢。
+本工作区是独立的 TaskBar 源码 Git 仓库；`.gitignore` 已排除依赖、构建产物、本地配置、SQLite、日志和资料备份工作目录，并整体忽略 `docs/`。源码提交/推送、`docs` 仓库维护、npm 发布及资料备份分别管理。项目边界与开发约定见 [AGENTS.MD](AGENTS.MD)，任务包与设计材料入口：
 
-当前处于首期实施。任务包与设计材料位于独立的 `docs` 仓库（本工作区挂载于 `docs/`），任务中心为其中的 `docs/README.md`，汇总各阶段任务包、依赖与下一步。项目初始化与 P1 本地只读接入已有实现和验证，开发源码支持本地 Web/TUI 查看；2026-11-23 起第一阶段聚焦 **本地任务看板 + 飞书阅读副本 + 手动同步**；Git 原件备份/取回与定时同步拆到下一阶段。
-
-2026-11-10 确认任务包接入成功，后续按需优化。资料备份与飞书看板分别由 TB-BACKUP-001（`docs/同步备份/active/2026-11-08-原件备份与取回/README.md`）和 TB-BOARD-001（`docs/飞书看板/active/2026-11-08-飞书单向任务看板/README.md`）承接：Git 备份待实施；飞书已接入共用手动同步、应用身份适配与 CLI/Web 联动，2026-11-18 真实提交打通字段与附件，正文还差 `docx:document.block:convert` 一个权限，逐项清单见 `docs/飞书看板/SOP/飞书接入配置指南.md` §2.1。
-
-本地看板与同步架构结论（`docs/任务包接入/active/2026-11-08-本地看板与同步架构收敛/README.md`）采用三端职责分离：Web 页面独立组织，HTTP 服务内置于 CLI 包，CLI 和服务端共享业务层。`taskbar web` 按需启动并只监听 `127.0.0.1`，页面静态资源随 CLI 分发；普通命令和定时同步不依赖 Web 服务。Git 与飞书是独立接收目的地，分别记录范围、版本与结果。本地查询与预览已实现；飞书执行及结果联动已在源码接通；Git 执行待对应任务实施。
-
-CLI 位于 [packages/taskbar-cli](packages/taskbar-cli/README.md)，采用 Node.js >=24.9.0 + TypeScript strict、Prettier 与 ESLint；运行时为编译后的 JavaScript，SQLite 使用 Node.js 内置实现。当前 0.6.0 支持 `init` 当前目录登记、`modules set` 分类登记与目录感知的 `list`：项目内按分类列任务，项目外先选项目再选模块；`--all` 显式汇总，`--modules`、`--module`、`--unclassified` 提供分类入口与筛选。`tasks list` 与 `sync --dry-run` 保留汇总范围：发现任务、保存本机身份映射、展示字段与材料缺口。0.4.0 新增 `web` / `tui`、`--state` 状态筛选、OpenAPI/Swagger 与材料诊断区分，通过本地 tarball 安装试用。正式 npm 名称未定，开发包 `taskbar-cli-local` 为 private，经本地 tarball 更新本机安装，未发布 npm。
-
-安装后在项目目录运行 `taskbar init`，再运行 `taskbar list`。项目根可包含多个仓库；分类与建包由 Agent 使用对应 skill 维护，CLI 不自动按客户、功能或前后端替项目决定分类。具体命令、配置和兼容规则见 [CLI 说明](packages/taskbar-cli/README.md#首次使用与登记)。
-
-本工作区使用独立的 TaskBar 源码 Git 仓库，管理程序与开发配置；本项目任务包与设计材料由独立的 `docs` 仓库管理，以工作区挂载方式位于 `docs/`，不进入本仓库版本控制。`.gitignore` 已排除依赖、构建产物、本地配置、SQLite、日志和资料备份工作目录，并整体忽略 `docs/`。跨项目任务原件后续保存在独立资料备份仓库；源码提交/推送、`docs` 仓库维护、npm 发布及资料备份分别管理。
-
-仓库采用 monorepo + npm workspaces：根目录是私有的仓库管理包，维护共享工具、统一锁文件和批量命令；`packages/` 中的组件分别维护自身代码、依赖、构建与分发入口。各组件可独立安装，也可按需组合使用；独立安装不要求拆成多个 Git 仓库。具体设计对应关系见架构方案第 11 节。
-
-文档材料位于独立的 `docs` 仓库，以下路径均为其工作区挂载位置：
-
-- `docs/整体架构与实施阶段_v0.4.md`：当前范围、模块分工、数据流、实施顺序与验收。
-- `docs/README.md`：任务中心，正式任务入口、进展、设计要素去向。
-- [工作区约定](AGENTS.MD)：本项目边界与开发方式。
-- [可选的任务包 skill](plugins/taskbar/skills/documentation-governance/SKILL.md)：沿用现有模板与生命周期。
-- `docs/任务包格式与skill接入约定_v0.1.md`：格式讨论与兼容背景。
-- `docs/任务同步与多处存档设计_v0.3.md`：双向协作与多目的地的扩展设计。
-- `docs/模块划分与现有能力复用_v0.2.md`、`docs/任务中枢与多端执行设计_v0.2.md`：后续中枢与执行接入参考。
+- [工作区约定](AGENTS.MD)：仓库边界、组件与实现约定、验证入口和提交规范。
+- [任务中心](docs/README.md)：正式任务入口、进展、设计要素去向；`docs/整体架构与实施阶段_v0.4.md` 记录当前范围、模块分工、数据流、实施顺序与验收。
+- [可选的任务包 skill](plugins/taskbar/skills/documentation-governance/SKILL.md)：沿用现有模板与生命周期，按需通过 `scripts/set-documentation-skill.ps1` 启用。
+- 设计背景：`docs/任务包格式与skill接入约定_v0.1.md`、`docs/任务同步与多处存档设计_v0.3.md`、`docs/模块划分与现有能力复用_v0.2.md`、`docs/任务中枢与多端执行设计_v0.2.md`。
 
 ## 组件与组合方式
-
-0.6.0 新增 TaskBar 详情中的优先级编辑：保存到原 README 和 SQLite，同步预览携带 priority；飞书编辑仅纳入后续字段与回传规划。见 TB-PRIORITY-001（`docs/任务包接入/archive/2026-11-09-优先级编辑与渠道字段/README.md`）。其他源正文和正式状态继续只读。
-
-0.5.0 已增加：任务按更新时间倒序，增加可选 P0–P3 优先级；Web 默认隐藏归档，通过全部状态查看，筛选读取期间显示遮盖。任务包 skill 增加首次模块登记核对和 `prepare-review --check-size --json` 只读范围诊断；本机登记存储保持现状。见 TB-BROWSE-001（`docs/任务包接入/archive/2026-11-09-任务排序筛选与登记边界/README.md`）与 TB-DOCGOV-001（`docs/文档治理/archive/2026-11-09-首次模块登记与审查范围诊断/README.md`）。
 
 | 位置 | 职责 | 安装或启用方式与状态 |
 | --- | --- | --- |
 | 根目录 | 共享开发工具、Git hook、workspace 登记和批量命令 | 仅用于源码开发，`private: true`，不发布产品包 |
-| `packages/taskbar-cli/` | 本地读取、CLI/TUI、内置回环 HTTP 服务/页面及同步适配 | 已有本地 CLI、Web 和 TUI，Web 可编辑优先级；已接入飞书手动同步及结果查询，真实资源验收待进行；npm 名称未定 |
-| `packages/taskbar-hub/` | 集中协调、查询 API 和渠道入口 | 规划，可独立部署；尚未创建 |
+| `packages/taskbar-cli/` | 本地读取、CLI/TUI、内置回环 HTTP 服务/页面及同步适配 | 独立 CLI 包；已有本地读取与 Web/TUI、飞书手动同步与结果；Git 资料备份/取回与定时同步按后续任务包推进；npm 名称未定 |
 | `packages/taskbar-dsh/` | DSH 原生任务阅读、Hook 工作区管理 | 独立 Bundle；通过 DSH Host 调用可选 CLI，Hook 管理不依赖 TaskBar 安装 |
+| `packages/taskbar-hub/` | 集中协调、查询 API 和渠道入口 | 规划，可独立部署；尚未创建 |
 | `packages/taskbar-host/` | 设备接入、Runtime 适配与执行交接 | 规划，可按设备安装；尚未创建 |
 | `plugins/taskbar/` | 任务包和后续同步 skill | 独立按需启用；不作为 CLI 的运行前提 |
 
-当前可以单独使用 CLI、单独启用任务包 skill，或同时使用两者。后续中枢、设备程序和 CLI 按明确配置连接，未选用的模块不成为其他模块基础功能的安装前提；需要远端服务的功能在各模块文档中说明。安装开发依赖不会自动启动服务、启用 skill 或注册定时任务；统一启动多个运行组件的入口将在相应组件实施后提供。
+各组件可独立安装，也可按用户选择组合使用；未选用的模块不成为其他模块基础功能的安装前提，需要远端服务的功能在各模块文档中说明。安装开发依赖不会自动启动服务、启用 skill 或注册定时任务；组合启动入口在实际存在多个可运行组件并实施相应任务后提供。
 
-根工具不依赖任何业务组件的 `node_modules`。Node.js 组件共用根 `package-lock.json`，各自声明依赖，按需单独构建和打包；非 Node.js 组件采用自身工具链，按需纳入根入口。实际出现共享代码需求后再提取共享包。
-
-工具分层参考 [Changesets 的私有根包与公共脚本](https://github.com/changesets/changesets/blob/main/package.json) 和 [commitlint 的根级工具配置](https://github.com/conventional-changelog/commitlint/blob/master/package.json)。本项目沿用 npm，通过其原生 workspaces 实现组件登记、统一安装和按模块执行。
+仓库采用 monorepo + npm workspaces：根目录是私有的仓库管理包，维护共享工具、统一锁文件和批量命令；根工具不依赖任何业务组件的 `node_modules`。Node.js 组件共用根 `package-lock.json`，各自声明依赖，按需单独构建和打包；非 Node.js 组件采用自身工具链，按需纳入根入口。各组件职责与边界细节见 [AGENTS.MD](AGENTS.MD)。
 
 ## 源码开发
 
@@ -63,12 +38,17 @@ npm run format:check
 npm test
 ```
 
-只开发一个组件时，可选择安装和检查该 workspace；`--include-workspace-root` 同时安装根提交检查工具：
+按改动组件选择 workspace 验证入口；只开发一个组件时可只安装该 workspace，并加 `--include-workspace-root` 同时安装根提交检查工具：
 
 ```powershell
 npm ci --workspace packages/taskbar-cli --include-workspace-root
 npm run build --workspace packages/taskbar-cli
 npm test --workspace packages/taskbar-cli
+
+npm run build --workspace packages/taskbar-dsh
+npm test --workspace packages/taskbar-dsh
+
+python -m pytest plugins/taskbar/skills/documentation-governance/tests -q
 ```
 
 只维护文档或 skill 物料时，可仅安装根工具：`npm ci --workspaces=false`。所有安装方式均使用根锁文件；在组件目录仍可运行其 `npm run build` 等脚本。当前根批量命令汇总 CLI 与 DSH Bundle，后续新增 Node.js 组件时显式加入根 `workspaces`。
@@ -114,7 +94,9 @@ pwsh -File scripts/set-documentation-skill.ps1 -Harness codex -Disable
 
 Hook 使用 skill 自带的只读工作区检测，默认限定安装时选定的工作区；显式全局模式逐会话检测，项目/端禁用优先。TaskBar 不作为任务包识别或本地操作的前置条件。任务检索依次使用 TaskBar、`docgov search`、限域文件工具；准确路径直接读取。
 
-设计物料与正式任务包位于独立 `docs` 仓库，任务包按 `docs/<模块>/active/YYYY-MM-DD-任务概要/` 建立，模块包括项目初始化、任务包接入、同步备份、飞书看板、定时同步。任务当前保持 active，实施结果写入对应 verification；本轮未启动生命周期审查或归档。
+任务包 Git 治理（独立正式 checkout、文档分支、阶段收尾、合入与发布）见 [任务包 Git 治理](plugins/taskbar/skills/documentation-governance/references/git-governance.md)，默认不会自动创建远端或执行飞书同步。
+
+各任务包的阶段状态、实施结果与归档记录以 `docs/<模块>/` 下的任务包和模块 README 为准。
 
 在仓库根运行：
 
