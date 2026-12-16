@@ -1,5 +1,7 @@
+import json
 from pathlib import Path
 import subprocess
+import sys
 
 import pytest
 
@@ -33,6 +35,14 @@ def committed_task(root):
     rel = task(root)
     gd.closeout(root, rel, 'create', 'create task', [], True)
     return rel
+
+
+def docgov(root, *args):
+    script = Path(__file__).resolve().parents[1] / 'scripts/docgov.py'
+    result = subprocess.run([sys.executable, '-X', 'utf8', str(script), '--docs-root', str(root), *args],
+                            capture_output=True, encoding='utf-8', timeout=30)
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)
 
 
 def test_closeout_preserves_other_index_and_worktree_and_runs_native_hook(tmp_path):
@@ -185,14 +195,120 @@ def test_bound_hook_is_opt_in_and_plain_stop_stays_quiet(tmp_path):
     (docs / rel / 'phase.md').write_text('stage')
     event = {'event': 'Stop', 'session_id': 'session', 'last_assistant_message': 'ordinary answer'}
     assert handle_event(event, docs, harness='codex')['reason'] == 'no_completion_signal'
-    event['last_assistant_message'] = 'DOCGOV_GIT_CLOSEOUT {"action":"handoff","summary":"phase"}'
+    event['last_assistant_message'] = 'DOCGOV_GIT_CLOSEOUT ' + json.dumps({
+        'action': 'handoff', 'summary': 'phase', 'paths': [rel + '/phase.md'],
+    })
     result = handle_event(event, docs, harness='codex')
     assert result['git']['status'] == 'preview'
     gd.configure(docs, None, 'master', True)
+    assert handle_event(dict(event, aborted=True), docs, harness='codex')['status'] == 'warning'
+    assert not gd.git(docs, 'log', '--format=%s', '--grep=handoff')
     result = handle_event(event, docs, harness='codex')
     assert result['git']['status'] == 'committed'
     assert handle_event(event, docs, harness='codex')['git']['status'] == 'noop'
     assert 'state: active' in (docs / rel / 'README.md').read_text()
+
+
+def test_automatic_cli_keeps_independent_tasks_shared_index_and_old_drafts_separate(tmp_path):
+    docs = repo(tmp_path / 'docs')
+    gd.configure(docs, None, 'master', True, True)
+    first = task(docs)
+    second = task(docs, 'second', 'T-2')
+    for rel in (first, second):
+        result = docgov(docs, 'git-closeout', '--automatic', '--task', rel, '--action', 'create',
+                        '--summary', 'initial task', '--path', rel + '/README.md')
+        assert result['status'] == 'committed'
+    (docs / 'm/README.md').write_text('shared index for both tasks')
+    gd.git(docs, 'add', 'm/README.md')
+    (docs / first / 'draft.md').write_text('unrelated old draft')
+    for rel in (first, second):
+        (docs / rel / 'phase.md').write_text(rel)
+    with pytest.raises(TaskError, match='draft.md'):
+        gd.closeout(docs, first, 'scope', 'new scope', [], automatic=True, paths=[first + '/phase.md'])
+    manual = gd.closeout(docs, first, 'scope', 'new scope', [], True, paths=[first + '/phase.md'])
+    assert manual['status'] == 'committed'
+    assert manual['files'] == [first + '/phase.md']
+    assert gd.closeout(docs, second, 'handoff', 'second task phase', [], automatic=True,
+                       paths=[second + '/phase.md'])['status'] == 'committed'
+    assert docgov(docs, 'git-closeout', '--automatic', '--task', second, '--action', 'handoff',
+                  '--summary', 'same node', '--path', second + '/phase.md')['status'] == 'noop'
+    assert gd.git(docs, 'show', ':m/README.md') == 'shared index for both tasks'
+    assert gd.git(docs, 'ls-files', '--others', '--exclude-standard').strip() == first + '/draft.md'
+    assert gd.git(docs, 'log', '--format=%s', '--grep=docs(T-1):').splitlines() == [
+        'docs(T-1): scope new scope', 'docs(T-1): create initial task',
+    ]
+    assert gd.git(docs, 'log', '--format=%s', '--grep=docs(T-2):').splitlines() == [
+        'docs(T-2): handoff second task phase', 'docs(T-2): create initial task',
+    ]
+    assert gd.git(docs, 'branch', '--list').split() == ['*', 'master']
+
+
+def test_combined_stop_archives_before_committing_and_tags_final_material(tmp_path, reviewer_stub):
+    from conftest import VERIFICATION_OK, write_task
+    from core.review import record_acceptance
+
+    docs = repo(tmp_path / 'docs')
+    directory = write_task(docs, 'm', 'task', frontmatter={'state': 'active', 'task_id': 'T-1'},
+                           extra_files={'verification.md': VERIFICATION_OK})
+    rel = directory.relative_to(docs).as_posix()
+    archive = 'm/archive/task'
+    gd.configure(docs, None, 'master', True, True)
+    (docs / 'm/README.md').write_text('[Task](active/task/README.md)\n')
+    gd.closeout(docs, rel, 'create', 'initial task and index', ['m/README.md'], True)
+    record_acceptance(directory, 'active', user_confirmation='owner accepted results', evidence=['site evidence'])
+    write_binding_receipt(docs, 'session', rel, 'codex')
+    marker = {'action': 'accept', 'summary': 'accepted and archived', 'include': ['m/README.md'],
+              'paths': [rel + '/README.md', rel + '/verification.md', archive + '/README.md',
+                        archive + '/verification.md', archive + '/reviews/acceptance.json', archive + '/reviews/formal.json']}
+    event = {'event': 'Stop', 'session_id': 'session', 'cwd': str(docs),
+             'last_assistant_message': 'DOCGOV_COMPLETE\nDOCGOV_GIT_CLOSEOUT ' + json.dumps(marker)}
+    result = handle_workspace_event(event, docs_root=str(docs), repo=str(docs), harness='codex')
+    assert result['reason'] == 'archived', result
+    assert result['git']['status'] == 'committed', result
+    assert len(reviewer_stub) == 1
+    commit = result['git']['commit']
+    assert gd.git(docs, 'show', '-s', '--format=%s', commit).strip() == 'docs(T-1): archive accepted and archived'
+    assert gd.git(docs, 'diff', '--cached', '--name-only') == ''
+    assert 'archive/task/README.md' in gd.git(docs, 'show', f'{commit}:m/README.md')
+    assert gd.git(docs, 'tag', '--list') == ''
+    tag = docgov(docs, 'git-milestone', '--task', archive, '--commit', commit, '--name', 'site-acceptance',
+                 '--summary', 'Site signed off')['tag']
+    assert gd.git(docs, 'cat-file', '-t', tag).strip() == 'tag'
+    assert 'state: archived' in gd.git(docs, 'show', f'{tag}:{archive}/README.md')
+    assert 'site evidence' in gd.git(docs, 'show', f'{tag}:{archive}/reviews/acceptance.json')
+
+
+def test_acceptance_tag_is_immutable_after_reopen_and_must_point_to_formal_task(tmp_path):
+    from core.finalize import reopen
+    from core.review import record_acceptance
+
+    docs = repo(tmp_path / 'docs')
+    rel = committed_task(docs)
+    gd.configure(docs, None, 'master', True)
+    other = task(docs, 'other', 'T-2')
+    gd.closeout(docs, other, 'handoff', 'other delivery', [], True)
+    with pytest.raises(TaskError, match='请选择 T-1'):
+        gd.milestone(docs, rel, 'HEAD', 'site-acceptance', 'site signed off')
+    record_acceptance(docs / rel, 'active', user_confirmation='owner accepted results', evidence=['original acceptance'])
+    paths = [rel + '/README.md', rel + '/reviews/acceptance.json']
+    accepted = gd.closeout(docs, rel, 'accept', 'site signed off', [], automatic=True, paths=paths)['commit']
+    tag = gd.milestone(docs, rel, accepted, 'site-acceptance', 'site signed off')['tag']
+    assert reopen(docs / rel, 'active', reason='follow-up correction')['status'] == 'reopened'
+    gd.closeout(docs, rel, 'reopen', 'follow-up correction', [], automatic=True, paths=paths)
+    with pytest.raises(TaskError, match='already exists'):
+        gd.milestone(docs, rel, accepted, 'site-acceptance', 'replacement')
+    assert gd.git(docs, 'rev-parse', tag + '^{commit}').strip() == accepted
+    assert 'revoked_on' not in gd.git(docs, 'show', f'{tag}:{rel}/reviews/acceptance.json')
+    assert 'revoked_on' in gd.git(docs, 'show', f'HEAD:{rel}/reviews/acceptance.json')
+
+    draft = tmp_path / 'draft'
+    gd.start(docs, rel, draft)
+    (draft / rel / 'phase.md').write_text('unmerged delivery')
+    with pytest.raises(TaskError, match='正式 checkout'):
+        gd.closeout(draft, rel, 'handoff', 'draft work', [], automatic=True, paths=[rel + '/phase.md'])
+    draft_commit = gd.closeout(draft, rel, 'handoff', 'draft work', [], True)['commit']
+    with pytest.raises(TaskError, match='正式 docs 分支'):
+        gd.milestone(docs, rel, draft_commit, 'draft-delivery', 'unmerged')
 
 
 def test_new_task_branch_and_failure_leave_inputs_intact(tmp_path):

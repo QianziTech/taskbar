@@ -34,15 +34,34 @@ python <skill>/scripts/docgov.py --docs-root <任务 worktree> git-closeout --ta
 
 原任务可以保持 active，阶段成果照常提交。归档、重开仍先走现有生命周期，再对产生的目录移动、索引和证据执行 Git 收尾。不能为提交而补造验收信息。
 
-## 已启用 Harness Hook
+## 任务节点主动提交
 
-沿用现有本端会话绑定。只有本轮明确要求阶段 Git 收尾时，在最终回复独立一行输出：
+独立 docs 仓经项目授权启用 `docgov.autoCommit=true` 后，任务在正式 docs 分支串行更新，独立任务可共用该分支。立项、确认范围变更、可交接的阶段成果、已记录的审查与验收、归档、重开等节点的文档落盘后，Agent 主动收尾。同一轮落地多个节点时可按最终动作合为一笔。普通对话、单条执行日志和无相关差异的 Stop 不形成独立提交。
 
 ```text
-DOCGOV_GIT_CLOSEOUT {"action":"handoff","summary":"phase summary","include":["模块/README.md"]}
+python <skill>/scripts/docgov.py --docs-root <正式根> git-closeout --automatic --task 模块/active/任务 --action handoff --summary "phase summary" --path 模块/active/任务/README.md --path 模块/active/任务/verification.md
 ```
 
-普通 Stop 和 `DOCGOV_COMPLETE` 保持原有行为。Git 标记只读取当前回复；无绑定、后台未结束、宿主信息不足或递归审查不提交。未启用 `docgov.autoCommit=true` 时输出本次 paths 与手工入口提示；显式启用时调用同一 closeout。重复事件且无新改动返回 noop。这个入口不自动 merge/push，不推进生命周期，不把任务绑定当作用户提交授权。
+`--path` 逐个指定本节点的包内文件，相对于文档根。归档列出旧路径和新路径，以 `--include` 指定本次独占的索引。先核对关联文件的完整差异。多个任务共用的索引另行处理。同包有归属不明的旧草稿，或同一文件混有旧内容时，转手工核对。使用 `git-closeout --path` 预览已确认的整文件，得到本次手工授权后追加 `--commit`。需要同文件拆分时，用 Git 的交互式暂存选取确认的片段。自动入口在任务包出现未列明的改动时报告文件，保留待处理改动。未启用时 `--automatic` 只预览；无相关差异时返回 `noop`。按任务 ID 可查连续历史，例如 `git log --grep="docs(TASK-ID):"`。
+
+已启用 Hook 并绑定本端会话时，可改用当前最终回复的独立行。列明本次实际落盘的文件，沿用同一配置和收尾入口。
+
+```text
+DOCGOV_GIT_CLOSEOUT {"action":"handoff","summary":"phase summary","paths":["模块/active/任务/README.md"],"include":["模块/README.md"]}
+```
+
+普通 Stop 仍按原协议处理。若同轮还有 `DOCGOV_COMPLETE`，先处理既有生命周期；Git 收尾继续核对实际差异。需要把验收与归档合为一笔时，可先执行各自的生命周期命令，再主动收尾，按归档后的实际文件选范围。无本端绑定、后台未结束、宿主信息不足或递归审查时跳过 Hook 提交。已配置的 `autoCommit` 只授权正式 docs 仓本地提交。源码提交、远端操作和标签使用各自的授权。
+
+## 重大结束点标签
+
+仅当用户或既有项目流程明确认定重大结束点时，例如现场签结或客户交付定版，对包含最终正文与证据的正式 `handoff`、`accept` 或 `archive` 提交创建本地附注标签。同一次验收与归档使用归档提交打一个标签。普通节点记录提交号即可。任务之后重开时保留原标签。
+
+```text
+python <skill>/scripts/docgov.py --docs-root <正式根> git-milestone --task 模块/archive/任务 --commit <提交号> --name site-acceptance --summary "现场签结，验收材料见任务包"
+git show milestone/TASK-ID/site-acceptance:模块/archive/任务/README.md
+```
+
+标签使用 `milestone/<任务ID>/<名称>`，命令验证提交已在正式分支历史中并属于该任务。标签重名时保留原标签，后续不同的重大结束点另取名称。
 
 ## 合入与多设备更新
 
