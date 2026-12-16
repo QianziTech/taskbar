@@ -65,6 +65,11 @@ export function target(client: FeishuClient): string {
 export interface PublishOptions {
   /** 只准备字段与文件，正文留到第二遍统一写入。 */
   prepareOnly?: boolean;
+  /**
+   * 批量同步按任务决定是否上传：已有飞书记录且正文已成功、或没有可用正文
+   * 结果的任务跳过本轮，只补传上次未完成的正文。显式按任务同步不传此项。
+   */
+  incremental?: boolean;
   /** 逐文件上报，供同步进度展示；不传则完全不影响原有行为。 */
   onFiles?: (event: FileProgressEvent) => void;
 }
@@ -84,6 +89,42 @@ export class FeishuPublisher {
   async initialize() {
     await this.records.schema();
   }
+  /**
+   * 已有飞书记录时判断本轮还要不要上传。正文已成功或没有可用正文结果的任务
+   * 跳过本轮，沿用上次的分项结果与成功时间；上次未完成的正文仍走原有补传流程。
+   */
+  private reuse(
+    task: Task,
+    current: FeishuTaskState,
+    previous: SyncResult | undefined,
+    result: SyncResult,
+  ): boolean {
+    const parts = previous?.parts.body;
+    const unfinished =
+      parts === 'failed' ||
+      parts === 'partial' ||
+      previous?.status === 'running';
+    if (unfinished) return true;
+    // 跳过的任务不再上传文件，但已确认的远端地址仍要供其他任务的正文解析链接。
+    for (const [key, material] of Object.entries(current.materials)) {
+      if (!material.url) continue;
+      this.links.set(
+        key.startsWith('task/')
+          ? `${task.relativeDirectory}/${key.slice('task/'.length)}`
+          : key.slice('project/'.length),
+        material.url,
+      );
+    }
+    result.skipped = true;
+    result.status = previous?.status ?? 'pending';
+    result.parts = previous?.parts ?? result.parts;
+    result.files = previous?.files ?? [];
+    result.message =
+      parts === 'success'
+        ? '已有记录，已跳过；正文已成功，保留原结果'
+        : '已有记录，已跳过；正文结果待确认，可按任务手动补传';
+    return false;
+  }
   async publish(
     project: ProjectConfig,
     task: Task,
@@ -91,6 +132,7 @@ export class FeishuPublisher {
     options: PublishOptions = {},
   ): Promise<SyncResult> {
     const prepareOnly = options.prepareOnly ?? false;
+    const incremental = options.incremental ?? false;
     const report = (event: FileProgressEvent) => options.onFiles?.(event);
     const sizeOf = (file: string): number => {
       try {
@@ -121,14 +163,28 @@ export class FeishuPublisher {
       parts: { fields: 'pending', body: 'pending', attachments: 'pending' },
       files: [],
     };
-    this.store.saveResult(result);
+    /**
+     * 批量同步本轮没有产生正文或附件结果时保留上次保存的结果：记录查找失败、
+     * 身份核对等临时错误只报告本轮原因，不改写下轮是否补传的判断依据。
+     */
+    const commit = (value: SyncResult) =>
+      this.store.saveResult(
+        incremental &&
+          !value.skipped &&
+          previous &&
+          value.parts.body === 'pending' &&
+          value.parts.attachments === 'pending'
+          ? previous
+          : value,
+      );
+    commit(result);
     let state = this.store.feishu(project.id, task.taskId);
     const identityTarget = target(this.client);
     if (state && state.target !== identityTarget) {
       result.status = 'failed';
       result.message =
         '目的地或应用身份已改变，请明确重新接入；旧映射和入口已保留';
-      this.store.saveResult(result);
+      commit(result);
       return result;
     }
     state ??= { target: identityTarget, materials: {}, creating: [] };
@@ -157,12 +213,22 @@ export class FeishuPublisher {
     try {
       if (task.conflicts.length)
         throw new FeishuError('任务身份冲突，停止发布');
+      const known = incremental
+        ? await this.records.find(project.id, task.taskId)
+        : undefined;
+      if (known && !this.reuse(task, current, previous, result)) {
+        commit(result);
+        if (prepareOnly)
+          this.prepared.set(cacheKey, () => Promise.resolve(result));
+        return result;
+      }
       const record = await this.records.ensure(
         project.id,
         task.taskId,
         fields,
         current,
         save,
+        known,
       );
       await this.records.update(record, fields);
       result.parts.fields = 'success';
@@ -452,7 +518,7 @@ export class FeishuPublisher {
           );
         }
         save();
-        this.store.saveResult(result);
+        commit(result);
         return result;
       };
       if (prepareOnly) {
@@ -470,7 +536,7 @@ export class FeishuPublisher {
       );
     }
     save();
-    this.store.saveResult(result);
+    commit(result);
     if (prepareOnly) this.prepared.set(cacheKey, () => Promise.resolve(result));
     return result;
   }

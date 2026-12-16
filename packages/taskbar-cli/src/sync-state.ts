@@ -4,6 +4,8 @@ export interface SyncResult extends DestinationResult {
   projectId: string;
   taskId: string;
   lastAttemptAt: string;
+  /** 批量同步已跳过本轮上传：沿用上次的分项结果，不改线上内容。 */
+  skipped?: boolean;
   parts: { fields: string; body: string; attachments: string };
   files: {
     path: string;

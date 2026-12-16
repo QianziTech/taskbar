@@ -329,11 +329,14 @@ def _binding_context(rel: str, harness: str, session: str) -> str:
         "执行前核对任务，普通问答只读。"
         "完成实现、验证、审查材料和必要的 "
         "SOP/reference 提炼后（无提炼无需额外命令），声明 review_scope 并准备真实验收证据；"
-        "收到 native_agent_review 后先核对 preference.harness 与实际会话一致，再用本端原生只读 Agent 执行。"
+        "收到 native_agent_review 后先核对 preference.harness 与实际会话一致，再用本端原生只读 Agent 执行，"
+        "只传审查提示和输入路径并等待真实结果回填。"
         "身份不一致或本端无原生 reviewer 时，说明原因并保留待审，不换端或启动其他 CLI。"
         "指定模型不可用时让用户选择，不静默替换。未指定型号时继承。实质复检先征得用户确认。"
-        f"仅原任务整体目标已兑现且有已审查的实现 diff 时，最终回复才输出独立行 {COMPLETION_MARKER}。"
-        "用户明确要求归档时可手动 finalize --user-request 引用原话；Hook 不推导或代传归档授权。"
+        f"原任务整体目标已兑现、实现 diff 和验证材料就绪后，即可在最终回复输出独立行 {COMPLETION_MARKER} 作为候选完成，"
+        "由 Stop 串联确定性预检与低成本实现审查；发出标记不要求 diff 已审查，普通 Stop 不推进状态。"
+        "模型路径正常归档仍须有已审查的实现 diff；用户明确要求归档时可手动 finalize --user-request 引用原话，"
+        "Hook 不推导或代传归档授权。"
     )
 
 

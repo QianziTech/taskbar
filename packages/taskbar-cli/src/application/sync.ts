@@ -270,6 +270,8 @@ export class SyncService {
       );
       store.pruneRuns(5);
       flush();
+      // 批量同步按任务判断是否需要上传；显式选定任务时始终重新发布正文。
+      const incremental = selection.taskId === undefined;
       for (const project of projects) {
         const selected = tasks.filter((task) => task.projectId === project.id);
         let publisher: FeishuPublisher | undefined;
@@ -319,6 +321,7 @@ export class SyncService {
               materialsFor(project, task),
               {
                 prepareOnly: true,
+                incremental,
                 onFiles: (event) => {
                   if (!progress) return;
                   recordFile(progress, event);
@@ -343,6 +346,7 @@ export class SyncService {
                   task,
                   materialsFor(project, task),
                   {
+                    incremental,
                     onFiles: (event) => {
                       if (!progress) return;
                       recordFile(progress, event);
@@ -394,8 +398,13 @@ export class SyncService {
                 : 'partial';
             progress.phase = 'done';
             progress.currentFile = null;
+            // 跳过的任务本轮没有上传任何文件，进度里也不留待上传项。
+            if (taskResults.some((row) => row.skipped)) progress.files = [];
             progress.message = taskResults
-              .filter((row) => row.status !== 'success' && row.message)
+              .filter(
+                (row) =>
+                  row.skipped || (row.status !== 'success' && row.message),
+              )
               .map((row) => row.message)
               .join('；');
             flush();

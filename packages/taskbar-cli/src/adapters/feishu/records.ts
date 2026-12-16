@@ -127,8 +127,9 @@ export class Records {
     values: Partial<Record<FieldName, Json>>,
     state: FeishuTaskState,
     save: () => void,
+    known?: ObjectData,
   ) {
-    let record = await this.find(projectId, taskId);
+    let record = known ?? (await this.find(projectId, taskId));
     if (!record) {
       if (state.recordId) delete state.recordId;
       state.recordRequest ??= {
