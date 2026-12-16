@@ -4,7 +4,7 @@ DSH 等非交互消费方可以使用 `taskbar projects --json` 枚举项目、`
 
 启用独立正式文档根时，使用 `docgov --docs-root <正式 checkout> git-configure --source <源码 checkout>`（`--docs-root` 为 docgov 全局选项，放在子命令前）。TaskBar 读取该源码仓本地 `docgov.docsRoot` / `docgov.docsBranch`，所有源码 worktree 共用；未配置时保留原 `root + docsRoot`。任务及材料仍返回原逻辑路径，正文、附件、优先级写回和同步输入统一从正式根解析。正式根缺失或分支不符时报错，不自动切回旧副本。
 
-当前本地试用版本为 0.6.0，新增更新时间倒序、可选优先级、Web 默认隐藏归档与加载遮盖；包含 Web、TUI、OpenAPI/Swagger 和材料诊断区分，支持项目初始化登记、分类登记、任务发现、SQLite 身份映射和材料预览。运行需要 Node.js >=24.9.0；使用内置 `node:sqlite`，部分 Node.js 版本会输出实验性提示。开发分支已接入飞书逐文件发布、连接配置与 check、同步执行和结果查询；2026-11-18 的历史提交记录打通字段、附件与文件入口，当时正文缺转换权限；当前账号权限与阅读效果待实测，清单见 [接入配置指南 §2.1](../../docs/飞书看板/SOP/飞书接入配置指南.md#21-权限清单)。2026-11-23 起 Git 备份、取回与定时执行转入下一阶段；覆盖上传与查看者阅读尚未验收。
+当前本地试用版本为 0.6.0，新增更新时间倒序、可选优先级、Web 默认隐藏归档与加载遮盖；包含 Web、TUI、OpenAPI/Swagger 和材料诊断区分，支持项目初始化登记、分类登记、任务发现、SQLite 身份映射和材料预览。运行需要 Node.js >=24.9.0；使用内置 `node:sqlite`，部分 Node.js 版本会输出实验性提示。开发分支已接入飞书逐文件发布、连接配置与 check、同步执行和结果查询；2026-11-18 的历史提交记录打通字段、附件与文件入口，当时正文缺转换权限；当前账号权限与阅读效果待实测，清单见 [接入配置指南 §2.1](../../docs/飞书看板/SOP/飞书接入配置指南.md#21-权限清单)。2026-12-08 起 Git 备份与取回接入存档仓：提交任务包受管路径并推送，`restore` 按版本取回到新目录；定时执行仍属下一阶段；覆盖上传与查看者阅读尚未验收。
 
 > 文中的 `docs/` 路径（如 `../../docs/...`）指向独立的任务包与设计材料仓库，在 TaskBar 工作区以 `docs/` 挂载；这些文件不在本组件或本仓库的版本控制内。
 
@@ -16,7 +16,7 @@ DSH 等非交互消费方可以使用 `taskbar projects --json` 枚举项目、`
 
 只有保存按钮显式调用会写原件；查询和预览仍不改写源文件。写入失败不显示成功；原件已保存但 DB 失败时准确提示部分结果，普通刷新或重试可更新索引。写操作只处理配置范围内按双重身份定位的任务，拒绝非法值、重复身份和请求中的额外路径字段。
 
-本地 Web 已按 [TB-ARCH-001](../../docs/任务包接入/active/2026-11-08-本地看板与同步架构收敛/README.md) 实施：页面独立组织，HTTP 与 CLI 共用查询层；共用手动执行与飞书目的地已接入；Git 备份适配仍待对应任务。
+本地 Web 已按 [TB-ARCH-001](../../docs/任务包接入/active/2026-11-08-本地看板与同步架构收敛/README.md) 实施：页面独立组织，HTTP 与 CLI 共用查询层；共用手动执行、飞书目的地与 Git 存档仓备份已接入。
 
 ```powershell
 taskbar web --config C:\TaskBar\config.json --open
@@ -228,7 +228,7 @@ Node.js、浏览器和 Vite 工具分别由 `tsconfig.json`、`web/tsconfig.json
 - `materials` 为项目根下显式选择的文件或目录，递归纳入；任务包内文件默认纳入。Markdown 链接（含图片、引用式链接和编码路径）按必要附件缺口与普通引用提示分开报告。不会跟随链接自动扩大文件选择范围。
 - `taskIdMappings` 的键相对于 docsRoot，格式为 `模块/active|archive/任务目录`；值为需要接续的 ID。不能覆盖 README 已有的不同 ID。
 - `statePath` 默认 `~/.taskbar/state.sqlite`，不得放在源文档根内；它属于机器数据，不随 npm 包升级覆盖。
-- 只接受当前支持的配置字段，拼错选定范围时直接报错。可选 `destinations.feishu` 仅接收下述非密钥配置；旧配置无需修改。Git 目的地仍未配置。
+- 只接受当前支持的配置字段，拼错选定范围时直接报错。可选 `destinations.feishu` 仅接收下述非密钥配置；`destinations.git` 接收 `workdir`、`remote`、`branch`，指向任务包存档仓，提交受管路径即备份，不复制第二份。旧配置无需修改。
 - `projects: []` 为尚未登记项目的有效空配置。无参数调用显示帮助，缺配置的查询提示运行 `taskbar init`，不会隐式注册当前目录。
 
 ## 身份、状态与材料
@@ -255,14 +255,16 @@ taskbar feishu logout
 taskbar feishu configure --project my-project --settings ./feishu.json
 taskbar feishu check --project my-project
 taskbar sync --destination feishu --project my-project --task T-1
+taskbar sync --destination git --project my-project --task T-1
 taskbar status --project my-project --task T-1
+taskbar restore --project my-project --task T-1 --ref <commit> --output D:/restore/T-1
 ```
 
 `feishu browse` 只读列目录；`feishu create-base` 会真的建多维表格，并在建表时一次写好「任务」表与全部受管列（首列「任务标题」作为索引列），随后删掉飞书自带的默认「数据表」，`feishu create-folder` 会真的建目录，二者都只在明确需要时执行。`feishu set` 的 Secret 用 `--secret-stdin` 从标准输入读取，避免留在 shell 历史。`import` 默认启用目的地并写入解析出的 `fieldIds`；缺字段时先报错，加 `--create-missing-fields` 才写远端结构，加 `--disable` 只保存不启用。全部命令支持 `--config <file>`，示例省略。保存与检查都不发布，启用后仍需显式 `sync`；`check` 只获取 token、读取字段和根目录，读取成功不证明写权限与查看者可读。未配置目的地不会阻断另一个已启用目的地；显式选择未启用端返回失败结果。接入步骤与权限清单见 [飞书接入配置指南](../../docs/飞书看板/SOP/飞书接入配置指南.md)。
 
 必填字段见示例：身份、标题、模块、原状态、下一步与结果说明为文本，优先级和三个分项状态为单选，两个入口为超链接，last_sync_at 为日期。**单选列写中文**：优先级为「紧急/高/普通/低」；任务状态由 frontmatter 机器状态经 `src/states.ts` 映射（`active`→进行中、`archived`→已归档、`review_blocked`→审查阻塞），未识别状态落「待确认」；分项状态经 `statusLabel` 映射为「成功/部分完成/失败/未覆盖/不适用」，SQLite 仍保存 `success/partial/…` 机器值。字段定义与选项在 `src/adapters/feishu/config.ts`：任务状态列允许飞书自动扩项，分项状态列按固定词表校验，写错直接报错。字段重命名不影响映射，因为映射按 `field_id` 保存；类型不符直接报错，不在发布时改表。
 
-每任务一个目录、每 Markdown 一份同名 Docx；图片嵌入文档，Mermaid 使用原生画板 API 并保留源码，附件保留原字节并覆盖同一对象。已选任务先准备所有文件入口再转换链接；未选中的引用、锚点与 HTML 嵌入保留为可读的路径说明并计入备注，不判失败。源文件和正式状态不改写。SQLite 增量保存映射与分项结果；同状态库的 CLI/Web 互斥。**成功判定以正文为准**：字段与正文写入成功即 `success` 并推进 `lastSuccessAt`，上下文附件缺失只记在 `attachments_status` 与 `sync_message`（完整上下文以原件或 Git 为准）；正文转换、图片或 Mermaid 写入失败仍为 `partial`。旧 Git 链接与结果分别展示，当前不执行 Git 备份。
+每任务一个目录、每 Markdown 一份同名 Docx；图片嵌入文档，Mermaid 使用原生画板 API 并保留源码，附件保留原字节并覆盖同一对象。已选任务先准备所有文件入口再转换链接；未选中的引用、锚点与 HTML 嵌入保留为可读的路径说明并计入备注，不判失败。源文件和正式状态不改写。SQLite 增量保存映射与分项结果；同状态库的 CLI/Web 互斥。**成功判定以正文为准**：字段与正文写入成功即 `success` 并推进 `lastSuccessAt`，上下文附件缺失只记在 `attachments_status` 与 `sync_message`（完整上下文以原件或 Git 为准）；正文转换、图片或 Mermaid 写入失败仍为 `partial`。Git 结果与飞书结果分开记录；备份链接与版本取自存档仓的实际提交。
 
 当前限制：单文件/图片上传 1 字节至 20 MB；正文按 1000 块分批插入，**单个块子树超过 1000 块**则整个文件不发布并报缺口；HTML 嵌入、无法确认的文件重命名与锚点只作说明，不阻断正文。对象创建结果未知时先查候选或重放平台幂等请求，不能确定时停止创建。改变应用/Base/Table/根目录会要求明确重新接入，不自动复用旧映射。真实应用权限、附件 `file_token` 覆盖行为及网页/手机阅读仍需在正式目标试点；权限清单与报错对照见 [飞书接入配置指南 §2.1](../../docs/飞书看板/SOP/飞书接入配置指南.md#21-权限清单)，本地模拟测试不替代该验收。
 
@@ -297,7 +299,7 @@ taskbar status --project my-project --task T-1
 
 ## 2026-11-23 第一阶段修复
 
-第一阶段为本地看板、飞书阅读副本与手动同步。Git 原件/取回、同步 skill 和定时入口转入下一阶段。
+第一阶段为本地看板、飞书阅读副本与手动同步；Git 备份与取回已接入同一手动执行。同步 skill 和定时入口仍属下一阶段。
 
 - 新建 Base 配置全部任务、按状态分栏、资料待处理三个视图；已有目的地使用「配置任务视图」或 `taskbar feishu views --project <id>`。重复运行复用视图，按视图报告失败；日常同步不修改视图。
 - 全局 App ID/租户域名可留空；Secret 留空表示不修改。保存前验证全部集成参数，非法请求保留原配置和凭据。

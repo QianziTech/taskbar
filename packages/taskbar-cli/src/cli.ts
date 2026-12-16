@@ -42,6 +42,7 @@ import {
   printTasks,
   projectChoices,
 } from './browse.js';
+import { restoreTask } from './application/restore.js';
 
 const help = `TaskBar 0.6.0 — 本地任务看板
 
@@ -57,6 +58,7 @@ taskbar web [--config <file>] [--port <0..65535>] [--open] [--no-static]
 taskbar tui [--project <id>] [--module <目录>] [--state <状态>] [--task <id>] [--config <file>]
 taskbar sync [--dry-run] [--destination git|feishu|all] [--project <id>] [--task <id>] [--config <file>] [--json]
 taskbar status [--project <id>] [--task <id>] [--config <file>] [--json]
+taskbar restore --project <id> --task <id> --ref <commit> --output <新目录> [--repository <存档仓目录>] [--config <file>] [--json]
 taskbar feishu settings [--config <file>] [--json]
 taskbar feishu set --app-id <cli_...> [--identity app|user] [--tenant <域名>] [--secret-stdin] [--config <file>]
 taskbar feishu inspect --base <链接> --folder <链接> [--table <表 ID>] [--config <file>] [--json]
@@ -86,7 +88,7 @@ feishu set 的 Secret 用 --secret-stdin 从标准输入读取，避免留在 sh
 feishu inspect/import 直接接受浏览器链接，不需要手抄 Base token 或 field_id。
 feishu browse 只读列出云空间里的多维表格与文件夹，供直接选择目的地。
 feishu create-folder/create-base 会真的在飞书里建目录或表格，只在明确需要时执行。
-Git 备份、restore 与定时同步尚未实施。`;
+Git 备份把任务包受管路径提交并推送到存档仓；restore 从指定版本取回到新目录；定时同步尚未实施。`;
 
 interface FeishuValues {
   config?: string | undefined;
@@ -298,6 +300,9 @@ async function main(): Promise<void> {
       disable: { type: 'boolean', default: false },
       area: { type: 'string' },
       limit: { type: 'string' },
+      ref: { type: 'string' },
+      output: { type: 'string' },
+      repository: { type: 'string' },
       port: { type: 'string' },
       open: { type: 'boolean', default: false },
       'no-static': { type: 'boolean', default: false },
@@ -333,7 +338,10 @@ async function main(): Promise<void> {
       values['docs-root'] ||
       values.open ||
       values.port ||
-      values['no-static']
+      values['no-static'] ||
+      values.ref ||
+      values.output ||
+      values.repository
     )
       throw new Error('此命令含不支持的选项');
     if (values.module && values.unclassified)
@@ -361,9 +369,67 @@ async function main(): Promise<void> {
     if ('ok' in result && !result.ok) process.exitCode = 1;
     return;
   }
+  if (command === 'restore') {
+    if (
+      values.modules ||
+      values.all ||
+      values.module ||
+      values.unclassified ||
+      values.state ||
+      values.area ||
+      values.limit ||
+      values.port ||
+      values.open ||
+      values['no-static'] ||
+      values['dry-run'] ||
+      values.destination ||
+      values.settings ||
+      values.base ||
+      values.folder ||
+      values.table ||
+      values.identity ||
+      values.tenant ||
+      values['device-code'] ||
+      values['app-id'] ||
+      values['secret-stdin'] ||
+      values['create-missing-fields'] ||
+      values.disable ||
+      values['docs-root'] ||
+      values.name ||
+      values.description
+    )
+      throw new Error(
+        'restore 仅支持 --project、--task、--ref、--output、--repository、--config 和 --json',
+      );
+    if (!values.project || !values.task || !values.ref || !values.output)
+      throw new Error(
+        '用法：taskbar restore --project <id> --task <id> --ref <commit> --output <新目录> [--repository <存档仓目录>]',
+      );
+    const result = await restoreTask({
+      configPath: loadConfig(values.config).path,
+      projectId: values.project,
+      taskId: values.task,
+      ref: values.ref,
+      output: values.output,
+      ...(values.repository === undefined
+        ? {}
+        : { repository: values.repository }),
+    });
+    if (values.json) console.log(JSON.stringify(result, null, 2));
+    else
+      console.log(
+        `已从 ${result.ref.slice(0, 7)} 取回 ${result.files.length} 个文件到 ${result.output}`,
+      );
+    for (const error of values.json ? [] : result.errors) console.error(error);
+    process.exitCode = result.ok ? 0 : 1;
+    return;
+  }
   if (
     values.destination ||
     values.settings ||
+    values.ref !== undefined ||
+    values.output !== undefined ||
+    values.repository !== undefined ||
     (values.area && positionals[0] !== 'search') ||
     values.base ||
     values.folder ||
@@ -377,7 +443,7 @@ async function main(): Promise<void> {
     values.disable
   )
     throw new Error(
-      '--destination、--settings、--area（检索时除外）、--base、--folder、--table、--identity、--tenant、--device-code、--secret-stdin、--create-missing-fields 和 --disable 只用于相应同步/飞书命令',
+      '--destination、--settings、--area（检索时除外）、--base、--folder、--table、--identity、--tenant、--device-code、--secret-stdin、--create-missing-fields 和 --disable 只用于相应同步/飞书命令；--ref、--output、--repository 仅用于 restore',
     );
   if (command === 'web') {
     if (
@@ -820,7 +886,9 @@ async function main(): Promise<void> {
           console.log(`  排除：${issue.path} — ${issue.reason}`);
       }
       if (dryRun)
-        console.log('\n仅预览；备份仓库与飞书目标未配置，执行功能尚未实施。');
+        console.log(
+          '\n仅预览；执行时按已配置目的地提交推送或发布，未配置端不会执行。',
+        );
       for (const error of errors)
         console.error(`${error.projectId}/${error.path}: ${error.message}`);
     }
