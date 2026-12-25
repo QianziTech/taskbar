@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client';
 import type { Call, Task, Detail } from '../../contracts.js';
 import { useQuery } from '../shared/useQuery.js';
 import { Notice, Issues } from '../shared/Feedback.js';
@@ -27,12 +28,14 @@ export function TaskDetail({
   refresh,
   close,
   startTask,
+  workspaces,
 }: {
   call: Call;
   task: Task;
   refresh: number;
   close: () => void;
-  startTask?: ((task: Task) => Promise<void>) | undefined;
+  startTask: (task: Task, workspaceId: string) => Promise<void>;
+  workspaces: WorkspaceSnapshot['items'];
 }) {
   const detail = useQuery<Detail>(
     call,
@@ -46,6 +49,13 @@ export function TaskDetail({
   const reader = useRef<HTMLDivElement>(null);
   useEffect(() => () => controller.current.abort(), []);
   const [starting, setStarting] = useState(false);
+  const [selectedId, setSelectedId] = useState('');
+  // A removed selection must not silently redirect a draft to the remaining workspace.
+  const target = selectedId
+    ? workspaces.find((item) => item.workspaceId === selectedId)
+    : workspaces.length === 1
+      ? workspaces[0]
+      : undefined;
   useEffect(() => {
     reader.current?.scrollTo(0, 0);
   }, [file]);
@@ -72,25 +82,44 @@ export function TaskDetail({
           关闭
         </button>
       </div>
-      {startTask && detail.data && taskPrompt(detail.data.task) && (
-        <button
-          className="tb-primary"
-          disabled={starting}
-          onClick={() => {
-            setStarting(true);
-            setOpenError('');
-            void startTask(detail.data!.task)
-              .catch((error) => {
-                if (!controller.current.signal.aborted)
-                  setOpenError(errorText(error));
-              })
-              .finally(() => {
-                if (!controller.current.signal.aborted) setStarting(false);
-              });
-          }}
-        >
-          {starting ? '正在前往对话…' : '在本工作区开启任务'}
-        </button>
+      {workspaces.length > 0 && detail.data && taskPrompt(detail.data.task) && (
+        <>
+          {(workspaces.length > 1 || !target) && (
+            <select
+              aria-label="目标工作区"
+              value={target?.workspaceId ?? ''}
+              onChange={(event) => setSelectedId(event.target.value)}
+            >
+              <option value="" disabled>
+                请选择目标工作区
+              </option>
+              {workspaces.map(({ workspaceId, title }) => (
+                <option key={workspaceId} value={workspaceId}>
+                  {title} · {workspaceId}
+                </option>
+              ))}
+            </select>
+          )}
+          <button
+            className="tb-primary"
+            disabled={starting || !target}
+            onClick={() => {
+              if (!target) return;
+              setStarting(true);
+              setOpenError('');
+              void startTask(detail.data!.task, target.workspaceId)
+                .catch((error) => {
+                  if (!controller.current.signal.aborted)
+                    setOpenError(errorText(error));
+                })
+                .finally(() => {
+                  if (!controller.current.signal.aborted) setStarting(false);
+                });
+            }}
+          >
+            {starting ? '正在前往对话…' : '在本工作区开启任务'}
+          </button>
+        </>
       )}
       <Notice error={detail.error} />
       {detail.loading && <p role="status">正在读取详情…</p>}

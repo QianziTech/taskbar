@@ -102,6 +102,12 @@ export function referencedImages(
   ];
 }
 
+export function workspacePath(path: string): string {
+  if (/^(?:[a-z]:[\\/]|\\\\)/i.test(path))
+    return path.replaceAll('\\', '/').replace(/\/+$/, '').toLowerCase();
+  return path.replace(/\/+$/, '') || '/';
+}
+
 export function taskPrompt(task: Task): string | undefined {
   if (task.area !== 'active' || task.conflicts.length) return undefined;
   const actions: Record<string, string> = {

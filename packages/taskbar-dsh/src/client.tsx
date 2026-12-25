@@ -10,21 +10,24 @@ import { IconClockOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives';
 import { Panel } from './client/Panel.js';
 import { createCall } from './client/shared/request.js';
 import type { Task } from './contracts.js';
-import { taskPrompt } from './client/tasks/presentation.js';
+import { taskPrompt, workspacePath } from './client/tasks/presentation.js';
 
 export const inject = ['slots', 'connection', 'uiWorkspace', 'workspaces'];
 
 export function apply(ctx: Context & { connection: ConnectionHandle }) {
   const call = createCall(ctx.connection);
-  const startTask = async (task: Task, root: string) => {
+  const startTask = async (task: Task, root: string, workspaceId: string) => {
     const prompt = taskPrompt(task);
-    const normalize = (path: string) =>
-      path.replaceAll('\\', '/').replace(/\/$/, '').toLocaleLowerCase();
     const workspace = ctx.workspaces.list
       .getSnapshot()
-      .items.find((item) => normalize(item.path) === normalize(root));
-    if (!prompt || !workspace)
-      throw new Error('此任务不具备启动条件，或项目尚未加入 DSH 工作区。');
+      .items.find((item) => item.workspaceId === workspaceId);
+    if (!prompt) throw new Error('此任务不具备启动条件。');
+    if (
+      !workspace ||
+      !root ||
+      workspacePath(workspace.path) !== workspacePath(root)
+    )
+      throw new Error('工作区已变更，请重新选择。');
     ctx.uiWorkspace.startSession(workspace.workspaceId, {
       prompt,
       whenDraftExists: 'append',

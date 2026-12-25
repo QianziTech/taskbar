@@ -105,9 +105,18 @@ window.__ModuleLoader__.load({ id: "taskbar-docgov-dsh", factory: (require) => {
           if (result === "blocked") throw new Error("当前输入正在提交，请稍后再试。");
           return;
         }
-        const normalize = (path) => path.replaceAll("\\", "/").replace(/\/$/, "").toLowerCase();
-        const workspace = ctx.workspaces.list.getSnapshot().items.find((item) =>
-          item.sessionIds.includes(sessionId) || normalize(item.path) === normalize(workspaceRoot));
+        const items = ctx.workspaces.list.getSnapshot().items;
+        // DSH 0.4 allows multiple workspaces to have the same main directory.
+        let workspace = items.find((item) => item.sessionIds.includes(sessionId));
+        if (!workspace && workspaceRoot) {
+          const normalize = (path) => /^(?:[a-z]:[\\/]|\\\\)/i.test(path)
+            ? path.replaceAll("\\", "/").replace(/\/+$/, "").toLowerCase()
+            : path.replace(/\/+$/, "") || "/";
+          const root = normalize(workspaceRoot);
+          const matches = items.filter((item) => normalize(item.path) === root);
+          if (matches.length > 1) throw new Error("多个工作区使用此目录，请在目标工作区的新对话中填入提示词。");
+          workspace = matches[0];
+        }
         if (!workspace) throw new Error("此会话没有可用于新对话的工作区。");
         ctx.uiWorkspace.startSession(workspace.workspaceId, { prompt, whenDraftExists: "append" });
       } });

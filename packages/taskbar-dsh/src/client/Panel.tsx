@@ -12,7 +12,7 @@ export function Panel({
   useWorkspaces,
 }: {
   call: Call;
-  startTask: (task: Task, root: string) => Promise<void>;
+  startTask: (task: Task, root: string, workspaceId: string) => Promise<void>;
   useWorkspaces: SnapshotSelectorHook<WorkspaceSnapshot>;
 }) {
   const [tab, setTab] = useState('tasks');
@@ -39,11 +39,7 @@ export function Panel({
         </button>
       </nav>
       {tab === 'tasks' ? (
-        <Tasks
-          call={call}
-          startTask={startTask}
-          workspaceRoots={workspaces.map((item) => item.path)}
-        />
+        <Tasks call={call} startTask={startTask} workspaces={workspaces} />
       ) : (
         <Workspaces call={call} />
       )}

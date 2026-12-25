@@ -1,13 +1,17 @@
 {
   "name": "taskbar-docgov-dsh",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "main": "index.mjs",
   "exports": { ".": "./index.mjs", "./reader": "./reader.mjs", "./client": "./client.js" },
   "files": ["index.mjs", "reader.mjs", "client.js", "cordis.patch.yml", "README.md"],
-  "peerDependencies": { "@deepseek-ai/dsh-llm": "*", "@deepseek-ai/schemastery": "*", "@deepseek-ai/dsh-client-connection": "0.2.2-rc.5 || 0.2.3-alpha.3" },
-  "engines": { "dsh": "0.2.2-rc.5 || 0.2.3-alpha.3" },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-llm": "0.2.2-rc.5 || 0.2.3-alpha.3 || 0.3.0-rc.2 || 0.3.0-rc.5 || 0.3.1 || 0.4.0-alpha.1 || 0.4.0",
+    "@deepseek-ai/schemastery": "^3.19.0 || 3.20.0-alpha.2 || 3.20.2-alpha.3",
+    "@deepseek-ai/dsh-client-connection": "0.2.2-rc.5 || 0.2.3-alpha.3 || 0.3.0-rc.2 || 0.3.0-rc.5 || 0.3.1 || 0.4.0-alpha.1 || 0.4.0"
+  },
+  "engines": { "dsh": "0.2.2-rc.5 || 0.2.3-alpha.3 || 0.3.0-rc.2 || 0.3.0-rc.5 || 0.3.1 || 0.4.0-alpha.1 || 0.4.0" },
   "dsh": { "bundle": { "patch": "./cordis.patch.yml" }, "client": {
     "platform": "web", "inject": ["@deepseek-ai/dsh-client-connection", "@deepseek-ai/dsh-client-ui-conversation", "@deepseek-ai/dsh-client-ui-workspace", "@deepseek-ai/dsh-client-ui-primitives"]
   } }

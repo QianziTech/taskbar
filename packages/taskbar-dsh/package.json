@@ -1,6 +1,6 @@
 {
   "name": "taskbar-dsh",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "TaskBar task reader and docgov workspace management for DeepSeek Harness",
   "type": "module",
@@ -18,7 +18,7 @@
   ],
   "engines": {
     "node": ">=24.9.0",
-    "dsh": "0.2.2-rc.5 || 0.2.3-alpha.3"
+    "dsh": "0.2.2-rc.5 || 0.2.3-alpha.3 || 0.3.0-rc.2 || 0.3.0-rc.5 || 0.3.1 || 0.4.0-alpha.1 || 0.4.0"
   },
   "dsh": {
     "bundle": {
@@ -50,12 +50,12 @@
     "zod": "4.6.7"
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "~4.1.0 || ~4.2.0-alpha.2",
-    "@deepseek-ai/cordis-plugin-include": "~1.1.0 || ~1.2.0-alpha.2",
-    "@deepseek-ai/dsh-app-boot": "0.2.2-rc.5 || 0.2.3-alpha.3",
-    "@deepseek-ai/dsh-atomic-write": "0.2.2-rc.5 || 0.2.3-alpha.3",
-    "@deepseek-ai/dsh-client-connection": "0.2.2-rc.5 || 0.2.3-alpha.3",
-    "@deepseek-ai/schemastery": "*"
+    "@deepseek-ai/cordis": "~4.1.0 || ~4.2.0-alpha.2 || 4.2.2-alpha.3",
+    "@deepseek-ai/cordis-plugin-include": "~1.1.0 || ~1.2.0-alpha.2 || 1.2.2-alpha.3",
+    "@deepseek-ai/dsh-app-boot": "0.2.2-rc.5 || 0.2.3-alpha.3 || 0.3.0-rc.2 || 0.3.0-rc.5 || 0.3.1 || 0.4.0-alpha.1 || 0.4.0",
+    "@deepseek-ai/dsh-atomic-write": "0.2.2-rc.5 || 0.2.3-alpha.3 || 0.3.0-rc.2 || 0.3.0-rc.5 || 0.3.1 || 0.4.0-alpha.1 || 0.4.0",
+    "@deepseek-ai/dsh-client-connection": "0.2.2-rc.5 || 0.2.3-alpha.3 || 0.3.0-rc.2 || 0.3.0-rc.5 || 0.3.1 || 0.4.0-alpha.1 || 0.4.0",
+    "@deepseek-ai/schemastery": "^3.19.0 || 3.20.0-alpha.2 || 3.20.2-alpha.3"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "~4.1.0",

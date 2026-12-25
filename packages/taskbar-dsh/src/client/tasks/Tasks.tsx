@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client';
 import type {
   Call,
   Project,
@@ -9,16 +10,21 @@ import type {
 import { useQuery } from '../shared/useQuery.js';
 import { Notice, Issues } from '../shared/Feedback.js';
 import { TaskDetail } from './TaskDetail.js';
-import { sortTasks, stateNames, taskState } from './presentation.js';
+import {
+  sortTasks,
+  stateNames,
+  taskState,
+  workspacePath,
+} from './presentation.js';
 
 export function Tasks({
   call,
   startTask,
-  workspaceRoots = [],
+  workspaces,
 }: {
   call: Call;
-  startTask?: (task: Task, root: string) => Promise<void>;
-  workspaceRoots?: string[];
+  startTask: (task: Task, root: string, workspaceId: string) => Promise<void>;
+  workspaces: WorkspaceSnapshot['items'];
 }) {
   const [refresh, setRefresh] = useState(0);
   const projects = useQuery<{ projects: Project[] }>(
@@ -64,10 +70,9 @@ export function Tasks({
   const currentPage = Math.min(page, pages);
   const projectRoot =
     projects.data?.projects.find((p) => p.id === currentProject)?.root ?? '';
-  const normalize = (path: string) =>
-    path.replaceAll('\\', '/').replace(/\/$/, '').toLocaleLowerCase();
-  const canStart = workspaceRoots.some(
-    (root) => normalize(root) === normalize(projectRoot),
+  const targets = workspaces.filter(
+    (item) =>
+      projectRoot && workspacePath(item.path) === workspacePath(projectRoot),
   );
   return (
     <>
@@ -246,11 +251,8 @@ export function Tasks({
             task={selected}
             refresh={refresh}
             close={() => setSelected(undefined)}
-            startTask={
-              startTask && canStart
-                ? (task) => startTask(task, projectRoot)
-                : undefined
-            }
+            workspaces={targets}
+            startTask={(task, id) => startTask(task, projectRoot, id)}
           />
         )}
       </div>
