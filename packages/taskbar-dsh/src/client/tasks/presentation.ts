@@ -47,6 +47,7 @@ export function resolveMaterial(
   let decoded: string;
   try {
     decoded = decodeURIComponent(target.split(/[?#]/)[0]);
+    if (/^(?:[a-z][\w+.-]*:|[/\\])/i.test(decoded)) return undefined;
   } catch {
     return undefined;
   }
@@ -57,6 +58,98 @@ export function resolveMaterial(
     } else if (part && part !== '.') parts.push(part);
   }
   return parts.join('/');
+}
+
+export interface Reading {
+  task: Task;
+  file: string;
+  anchor: string;
+  scrollTop?: number;
+}
+
+export function resolveTaskLink(
+  task: Task,
+  file: string,
+  files: string[],
+  tasks: Task[],
+  target: string,
+): Reading | undefined {
+  const path = target.startsWith('#') ? file : resolveMaterial(file, target);
+  if (!path) return;
+  let anchor = '';
+  try {
+    if (target.includes('#'))
+      anchor = decodeURIComponent(target.slice(target.indexOf('#') + 1));
+  } catch {
+    return;
+  }
+  for (const candidate of tasks) {
+    if (candidate.projectId !== task.projectId) continue;
+    const directory = candidate.readme.slice(
+      0,
+      candidate.readme.lastIndexOf('/'),
+    );
+    if (path !== directory && !path.startsWith(directory + '/')) continue;
+    if (candidate.conflicts.length) return;
+    return {
+      task: candidate,
+      file: path === directory ? candidate.readme : path,
+      anchor,
+    };
+  }
+  if (files.includes(path)) return { task, file: path, anchor };
+}
+
+// DSH removes fragments before decoding the file path. Preserve local destinations
+// through that decoding step, leaving Markdown examples and external URLs intact.
+export function preserveFragments(text: string): string {
+  if (!text.includes('#')) return text;
+  let result = '';
+  let cursor = 0;
+  const visit = (node: Root | RootContent) => {
+    if (
+      (node.type === 'link' || node.type === 'definition') &&
+      node.url.includes('#') &&
+      !/^(?:[a-z][\w+.-]*:|[/\\])/i.test(node.url)
+    ) {
+      const start = node.position?.start.offset;
+      const end = node.position?.end.offset;
+      if (start === undefined || end === undefined) return;
+      const raw = text.slice(start, end);
+      const offset = raw.indexOf(
+        node.url,
+        node.type === 'link' ? raw.indexOf('](') + 2 : raw.indexOf(']:') + 2,
+      );
+      if (offset < 0) return;
+      result +=
+        text.slice(cursor, start + offset) +
+        node.url.replaceAll('%', '%25').replaceAll('#', '%23');
+      cursor = start + offset + node.url.length;
+    } else if ('children' in node) {
+      for (const child of node.children) visit(child);
+    }
+  };
+  visit(fromMarkdown(text));
+  return result + text.slice(cursor);
+}
+
+export function headingIndex(headings: string[], anchor: string): number {
+  const slug = (value: string) =>
+    value
+      .trim()
+      .toLowerCase()
+      .replace(/[^\p{Letter}\p{Number}\p{Mark}\s_-]/gu, '')
+      .replace(/\s/g, '-');
+  const wanted = slug(anchor);
+  const used = new Set<string>();
+  return headings.findIndex((heading) => {
+    const base = slug(heading);
+    let id = base;
+    let suffix = 0;
+    while (used.has(id)) id = base + '-' + ++suffix;
+    used.add(id);
+    return id === wanted || heading.trim() === anchor;
+  });
 }
 export const isImage = (file: string) =>
   /\.(png|jpe?g|gif|webp|avif|svg|bmp)$/i.test(file);

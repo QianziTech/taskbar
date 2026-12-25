@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react';
 import {
   CodeBlock,
   MarkdownText,
@@ -13,6 +20,9 @@ import {
   isText,
   resolveMaterial,
   referencedImages,
+  headingIndex,
+  preserveFragments,
+  type Reading,
 } from './presentation.js';
 
 const labels = {
@@ -91,6 +101,13 @@ function Markdown({
 }) {
   const [images, setImages] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Diagnostic[]>([]);
+  const markdown = useMemo(
+    () =>
+      preserveFragments(
+        text.replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---\r?\n/, ''),
+      ),
+    [text],
+  );
   const requested = JSON.stringify(
     referencedImages(text, selection.path, files),
   );
@@ -143,11 +160,7 @@ function Markdown({
           )
         }
       >
-        <MarkdownText
-          text={text.replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---\r?\n/, '')}
-          labels={labels}
-          pathImages={pathImages}
-        />
+        <MarkdownText text={markdown} labels={labels} pathImages={pathImages} />
       </MarkdownDelegateProvider>
     </>
   );
@@ -155,21 +168,24 @@ function Markdown({
 
 export function MaterialContent({
   call,
-  project,
-  task,
-  file,
+  reading,
+  reader,
   files,
   refresh,
   onSelect,
 }: {
   call: Call;
-  project: string;
-  task: string;
-  file: string;
+  reading: Reading;
+  reader: RefObject<HTMLDivElement | null>;
   files: string[];
   refresh: number;
   onSelect: (path: string) => void;
 }) {
+  const {
+    file,
+    task: { projectId: project, taskId: task },
+  } = reading;
+  const [anchorError, setAnchorError] = useState('');
   const image = isImage(file);
   const supported = image || isText(file);
   const selection = { project, task, path: file };
@@ -180,9 +196,28 @@ export function MaterialContent({
     refresh,
     supported && files.includes(file),
   );
+  useLayoutEffect(() => {
+    const container = reader.current;
+    if (!container || !material.data) return;
+    setAnchorError('');
+    container.scrollTop = reading.scrollTop ?? 0;
+    if (!reading.anchor || reading.scrollTop !== undefined) return;
+    const headings = Array.from(
+      container.querySelectorAll('h1,h2,h3,h4,h5,h6'),
+    );
+    const index = headingIndex(
+      headings.map((node) => node.textContent ?? ''),
+      reading.anchor,
+    );
+    if (index < 0) setAnchorError(`未找到章节：${reading.anchor}`);
+    else
+      container.scrollTop =
+        headings[index].getBoundingClientRect().top -
+        container.getBoundingClientRect().top;
+  }, [material.data, reading, reader]);
   return (
     <>
-      <Notice error={material.error} />
+      <Notice error={material.error || anchorError} />
       {material.loading && <p role="status">正在读取材料…</p>}
       {!supported && <p className="tb-empty">此附件可使用“本机打开”阅读。</p>}
       {material.data?.dataUrl && (

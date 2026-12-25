@@ -7,7 +7,8 @@ import { errorText } from '../shared/request.js';
 import { MaterialContent } from './MaterialContent.js';
 import {
   materialLabel,
-  resolveMaterial,
+  resolveTaskLink,
+  type Reading,
   taskPrompt,
   stateNames,
   taskState,
@@ -24,26 +25,32 @@ const syncNames: Record<string, string> = {
 
 export function TaskDetail({
   call,
-  task,
+  reading,
+  tasks,
+  navigate,
+  back,
   refresh,
   close,
   startTask,
   workspaces,
 }: {
   call: Call;
-  task: Task;
+  reading: Reading;
+  tasks: Task[];
+  navigate: (next: Reading, scrollTop: number) => void;
+  back?: () => void;
   refresh: number;
   close: () => void;
   startTask: (task: Task, workspaceId: string) => Promise<void>;
   workspaces: WorkspaceSnapshot['items'];
 }) {
+  const { task, file } = reading;
   const detail = useQuery<Detail>(
     call,
     'detail',
     { project: task.projectId, task: task.taskId },
     refresh,
   );
-  const [file, setFile] = useState(task.readme);
   const [openError, setOpenError] = useState('');
   const controller = useRef(new AbortController());
   const reader = useRef<HTMLDivElement>(null);
@@ -57,19 +64,24 @@ export function TaskDetail({
       ? workspaces[0]
       : undefined;
   useEffect(() => {
-    reader.current?.scrollTo(0, 0);
-  }, [file]);
+    setOpenError('');
+  }, [reading]);
   const selectFile = (target: string) => {
-    const resolved = resolveMaterial(file, target);
-    if (resolved && detail.data?.materials.files.includes(resolved)) {
-      setFile(resolved);
-      setOpenError('');
-    } else setOpenError(`材料不在当前任务允许清单内：${target}`);
+    const next = resolveTaskLink(
+      task,
+      file,
+      detail.data!.materials.files,
+      tasks,
+      target,
+    );
+    if (next) navigate(next, reader.current?.scrollTop ?? 0);
+    else setOpenError(`找不到可读取的任务包或材料：${target}`);
   };
+  const allowed = detail.data?.materials.files.includes(file);
   return (
     <aside className="tb-detail">
       <div className="tb-section-title">
-        <div>
+        <div className="tb-task-heading">
           <code>{task.taskId}</code>
           <h2>{task.title}</h2>
           <p>
@@ -78,9 +90,12 @@ export function TaskDetail({
             {task.updatedAt.slice(0, 10)}
           </p>
         </div>
-        <button onClick={close} aria-label="关闭详情">
-          关闭
-        </button>
+        <div className="tb-actions">
+          {back && <button onClick={back}>返回上一处</button>}
+          <button onClick={close} aria-label="关闭详情">
+            关闭
+          </button>
+        </div>
       </div>
       {workspaces.length > 0 && detail.data && taskPrompt(detail.data.task) && (
         <>
@@ -145,10 +160,17 @@ export function TaskDetail({
                 aria-label="材料"
                 value={file}
                 onChange={(event) => {
-                  setFile(event.target.value);
-                  setOpenError('');
+                  navigate(
+                    { task, file: event.target.value, anchor: '' },
+                    reader.current?.scrollTop ?? 0,
+                  );
                 }}
               >
+                {!allowed && (
+                  <option disabled value={file}>
+                    {materialLabel(file, task.readme)}
+                  </option>
+                )}
                 {detail.data.materials.files.map((path) => (
                   <option key={path} value={path}>
                     {materialLabel(path, task.readme)}
@@ -157,6 +179,7 @@ export function TaskDetail({
               </select>
             </label>
             <button
+              disabled={!allowed}
               onClick={() => {
                 setOpenError('');
                 void call(
@@ -172,18 +195,21 @@ export function TaskDetail({
               本机打开
             </button>
           </div>
-          <Notice error={openError} />
+          <Notice
+            error={allowed ? openError : `目标任务未列入此材料：${file}`}
+          />
           <div className="tb-reader" ref={reader}>
-            <MaterialContent
-              key={file}
-              call={call}
-              project={task.projectId}
-              task={task.taskId}
-              file={file}
-              files={detail.data.materials.files}
-              refresh={refresh}
-              onSelect={selectFile}
-            />
+            {allowed && (
+              <MaterialContent
+                key={file}
+                reading={reading}
+                reader={reader}
+                call={call}
+                files={detail.data.materials.files}
+                refresh={refresh}
+                onSelect={selectFile}
+              />
+            )}
           </div>
         </>
       )}

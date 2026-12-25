@@ -6,7 +6,56 @@ import {
   resolveMaterial,
   taskPrompt,
   referencedImages,
+  resolveTaskLink,
+  preserveFragments,
+  headingIndex,
 } from '../dist/client/tasks/presentation.js';
+
+test('reader follows task directories and documents across filtered modules', () => {
+  const source = {
+    projectId: 'p',
+    readme: 'docs/m/active/P2/README.md',
+    conflicts: [],
+  };
+  const target = {
+    projectId: 'p',
+    readme: 'docs/m/active/原包/README.md',
+    conflicts: [],
+  };
+  const tasks = [source, target];
+  const follow = (url) =>
+    resolveTaskLink(source, source.readme, [source.readme], tasks, url);
+  for (const url of ['../原包/', '../原包/README.md']) {
+    assert.deepEqual(follow(url), {
+      task: target,
+      file: target.readme,
+      anchor: '',
+    });
+  }
+  assert.deepEqual(follow('../原包/regression.md#独立发布和集成'), {
+    task: target,
+    file: 'docs/m/active/原包/regression.md',
+    anchor: '独立发布和集成',
+  });
+  assert.equal(follow('#%E9%AA%8C%E6%94%B6').file, source.readme);
+  assert.equal(follow('../原包副本/README.md'), undefined);
+  assert.equal(follow('../原包/%2e%2e/secret'), undefined);
+  assert.equal(follow('../原包/README.md#%GG'), undefined);
+  target.conflicts = ['duplicate'];
+  assert.equal(follow('../原包/README.md'), undefined);
+});
+
+test('native file links retain heading fragments without changing code or web links', () => {
+  const text =
+    '[跳转](#验收) [说明][doc] [外链](https://example.org/#a) `[代码](#x)`\n\n[doc]: plan.md#步骤';
+  const result = preserveFragments(text);
+  assert.match(result, /\[跳转\]\(%23/);
+  assert.match(result, /plan.md%23/);
+  assert.ok(result.includes('https://example.org/#a'));
+  assert.ok(result.includes('`[代码](#x)`'));
+  assert.equal(headingIndex(['任务', '1. 验收', '1. 验收'], '1-验收-1'), 2);
+  assert.equal(headingIndex(['任务'], '缺失'), -1);
+});
 
 test('priority outranks date; recent updates break ties and ungraded stays last', () => {
   const tasks = [

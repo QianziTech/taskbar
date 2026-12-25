@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 
-test('the panel starts only the chosen workspace and rechecks its current directory', async () => {
+function loadClient() {
   const require = createRequire(import.meta.url);
   let plugin;
   const loader = {
@@ -21,6 +21,59 @@ test('the panel starts only the chosen workspace and rechecks its current direct
       document: { createElement: () => ({}) },
     },
   );
+  return plugin;
+}
+
+test('the Hook opens the exact registered document once and refuses ambiguous projects', async () => {
+  const projects = [{ id: 'a', root: 'D:/project' }];
+  const task = {
+    projectId: 'a',
+    readme: 'docs/m/active/t/README.md',
+    conflicts: [],
+  };
+  const panels = [];
+  let reader, inject;
+  loadClient().apply({
+    provide(name, service) {
+      if (name === 'taskbarReader') reader = service;
+    },
+    slots: {
+      inject: (_, register) => register(),
+      register(slot) {
+        if (slot.name === 'main') inject = slot.inject;
+      },
+    },
+    layout: { selectPanel: (id) => panels.push(id) },
+    connection: {
+      rpc: {
+        async call(_, method) {
+          return {
+            ok: true,
+            value:
+              method === 'taskbar/projects' ? { projects } : { tasks: [task] },
+          };
+        },
+      },
+    },
+  });
+  const open = (path) =>
+    reader.open('d:\\Project', path, 'plan.md', new AbortController().signal);
+  await assert.rejects(
+    open('D:/project/docs/m/active/other/README.md'),
+    /未在 TaskBar 登记/,
+  );
+  const readme = 'D:/project/' + task.readme;
+  await open(readme);
+  assert.equal(inject().initial.file, 'docs/m/active/t/plan.md');
+  inject().clearInitial();
+  assert.equal(inject().initial, undefined);
+  projects.push({ id: 'b', root: 'D:/project' });
+  await assert.rejects(open(readme), /唯一匹配/);
+  assert.deepEqual(panels, ['taskbar']);
+});
+
+test('the panel starts only the chosen workspace and rechecks its current directory', async () => {
+  const plugin = loadClient();
   const items = [
     { workspaceId: 'a', path: 'D:/project' },
     { workspaceId: 'b', path: 'D:/project' },
@@ -28,6 +81,7 @@ test('the panel starts only the chosen workspace and rechecks its current direct
   const started = [];
   let startTask;
   plugin.apply({
+    provide() {},
     slots: {
       inject: (_, register) => register(),
       register(slot) {

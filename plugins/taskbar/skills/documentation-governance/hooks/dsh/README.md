@@ -1,5 +1,7 @@
 # DSH 任务包 Hook 与会话阅读
 
+在“查看工作区任务”中按标题、ID 或模块检索，可按任务目录开头的建包日期筛选起止范围。任务标题和编号可选中复制。点右侧“侧栏阅读”打开对应任务，点“填入提示词”追加到对话草稿。按 Tab 聚焦按钮，按 Enter 或空格执行。仅安装 Hook 或看板无法定位任务时可在原行展开和收起 Markdown 预览。
+
 此 Bundle 包含原有生命周期 Hook 和独立只读会话入口。启用 `taskbar-documentation-governance` 时继续配置 `python`、`hookScript`、`workspaceRoot`（或显式 `scope: global`）和可选 `docsRoot`。`hookScript` 指向的 skill 需要包含同目录下的 `dsh_context.py`。
 
 新对话的“查看工作区任务”在工作区检测通过且 Hook 启用时出现，可阅读真实任务并追加提示词到当前草稿；用户确认发送后才执行。既有对话的 `TaskBar` 标签读取该 DSH 会话已有绑定，显示任务 ID、状态和任务包内 Markdown 材料。没有绑定时可选择任务预览，页面读取不创建绑定、不修改任务或运行生命周期命令。宿主的标签列表为全局注册，因此未绑定会话仍可见 TaskBar 标签，并显示未关联说明。
