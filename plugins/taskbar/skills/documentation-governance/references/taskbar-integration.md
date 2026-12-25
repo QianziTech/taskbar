@@ -77,7 +77,7 @@ taskbar list --project warehousing --json
 
 ## 优先级的交互维护
 
-TaskBar 0.6.0 的任务详情支持选择 P0–P3 或“未标注”并保存，用户无需手工编辑 metadata。保存只回写源 README 的 priority 和本机 SQLite 索引，不改变 task_id、正式状态或推进 docgov；清空保存为 `priority: null`，避免旧正文值再次生效。原正文保持原样，frontmatter 优先。Agent 建包时可按已明确的排期填写优先级，日常调整优先使用页面入口。
+TaskBar 0.6.0 的任务详情支持选择 P0–P3 或“未标注”并保存，用户无需手工编辑 metadata。本分支在优先级发生变化时写回源 README 的 priority 和带时区的 updated_at，并更新本机 SQLite 索引，不改变 task_id、正式状态或推进 docgov；清空保存为 `priority: null`，避免旧正文值再次生效。原正文保持原样，frontmatter 优先。Agent 建包时可按已明确的排期填写优先级，日常调整优先使用页面入口。
 
 飞书目前只在相关规划任务和同步字段中包含 priority，尚无远端编辑回传。不要把飞书列的手工修改当成源任务已经更新，也不以此次 priority 编辑授权扩展任意正文或状态双向同步。
 

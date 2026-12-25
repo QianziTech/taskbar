@@ -1,3 +1,4 @@
+import { taskOrder } from '../shared/activity.js';
 import { readFileSync, writeFileSync, statSync } from 'node:fs';
 import { loadConfig, selectProjects } from '../config.js';
 import { discover } from '../packages.js';
@@ -83,13 +84,7 @@ export function filterTasks(
         (area === undefined || task.area === area) &&
         (taskId === undefined || task.taskId === taskId),
     )
-    .sort(
-      (a, b) =>
-        b.updatedAt.localeCompare(a.updatedAt) ||
-        a.projectId.localeCompare(b.projectId) ||
-        a.taskId.localeCompare(b.taskId) ||
-        a.relativeDirectory.localeCompare(b.relativeDirectory),
-    );
+    .sort(taskOrder());
 }
 
 export async function queryTasks(
@@ -222,6 +217,13 @@ export class TaskApplication {
         state: match.task.state,
         priority: match.task.priority,
         updatedAt: match.task.updatedAt,
+        updatedAtPrecision: match.task.updatedAtPrecision,
+        updatedAtSource: match.task.updatedAtSource,
+        createdAt: match.task.createdAt,
+        createdAtSource: match.task.createdAtSource,
+        executedAt: match.task.executedAt,
+        executedAtSource: match.task.executedAtSource,
+        executedAtPrecision: match.task.executedAtPrecision,
         readme: match.task.readme,
         conflict: match.task.conflicts.length > 0,
         exactId: match.exactId,
@@ -262,13 +264,19 @@ export class TaskApplication {
         throw new ApplicationError(`任务身份冲突: ${taskId}`, 409);
       const file = sourcePath(project, task.readme);
       const original = readFileSync(file, 'utf8');
-      const content = writePriorityMetadata(original, value.data);
+      const content = writePriorityMetadata(
+        original,
+        value.data,
+        new Date().toISOString(),
+      );
       const parsed = parseTaskMarkdown(content);
       if (content !== original) writeFileSync(file, content, 'utf8');
       const updated: Task = {
         ...task,
         priority: parsed.priority,
         warnings: parsed.warnings,
+        updatedAtPrecision: parsed.updatedAtPrecision ?? 'instant',
+        updatedAtSource: parsed.updatedAt ? parsed.updatedAtSource : 'file',
         updatedAt: parsed.updatedAt ?? statSync(file).mtime.toISOString(),
       };
       try {

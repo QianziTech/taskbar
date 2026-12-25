@@ -7,7 +7,53 @@ import type {
   Task,
 } from './types.js';
 import { message, posix, sourcePath } from './paths.js';
+import { parseTime, compareTime, type TaskTime } from './shared/activity.js';
 import { parseTaskMarkdown } from './markdown.js';
+
+function lastExecution(directory: string, log: unknown, warnings: string[]) {
+  let latest: TaskTime | undefined;
+  let source: Task['executedAtSource'] = null;
+  try {
+    const name = log ?? 'execution-log.md';
+    if (
+      typeof name !== 'string' ||
+      path.isAbsolute(name) ||
+      name.split(/[\\/]/).includes('..')
+    )
+      throw new Error('execution_log 应为包内相对路径');
+    if (log || existsSync(path.join(directory, name))) {
+      const content = readFileSync(sourcePath(directory, name), 'utf8');
+      // Only complete docgov records qualify. Ignore surrounding notes and broken blocks.
+      for (const block of content.split(/^<!-- docgov-execution /m).slice(1)) {
+        const end = block.search(/^<!-- \/docgov-execution -->\r?$/m);
+        if (end < 0 || !/^\[.+\] -->\r?\n## 执行记录\r?$/m.test(block))
+          continue;
+        const record = block.slice(0, end);
+        const start = parseTime(/^- \*\*发生时间\*\* (.+)$/m.exec(record)?.[1]);
+        const finish = parseTime(
+          /^- \*\*结束时间\*\* (.+)$/m.exec(record)?.[1],
+        );
+        const time =
+          finish && (!start || compareTime(finish, start) >= 0)
+            ? finish
+            : start;
+        if (!time) continue;
+        const order = latest ? compareTime(time, latest) : 1;
+        if (order > 0 || (order === 0 && time === finish)) {
+          latest = time;
+          source = time === finish ? 'finish' : 'occurrence';
+        }
+      }
+    }
+  } catch (error) {
+    warnings.push('执行日志读取失败：' + message(error));
+  }
+  return {
+    executedAt: latest?.value ?? null,
+    executedAtPrecision: latest?.precision ?? null,
+    executedAtSource: source,
+  };
+}
 
 export function discover(
   project: ProjectConfig,
@@ -68,6 +114,12 @@ export function discover(
                 parsed.taskId || mapped
                   ? undefined
                   : store.find(project.id, relativeDirectory);
+              const createdAt =
+                parsed.createdAt ??
+                parseTime(
+                  /^(\d{4}-\d\d-\d\d)(?:-|$)/.exec(entry.name)?.[1],
+                )?.value.slice(0, 10) ??
+                null;
               tasks.push({
                 projectId: project.id,
                 taskId:
@@ -93,6 +145,18 @@ export function discover(
                 rawState: parsed.rawState,
                 stateSource: parsed.stateSource,
                 priority: parsed.priority,
+                createdAt,
+                createdAtSource: parsed.createdAt
+                  ? 'body'
+                  : createdAt
+                    ? 'directory'
+                    : null,
+                ...lastExecution(
+                  taskPath,
+                  parsed.executionLog,
+                  parsed.warnings,
+                ),
+                updatedAtPrecision: parsed.updatedAtPrecision ?? 'instant',
                 updatedAt:
                   parsed.updatedAt ?? statSync(readmePath).mtime.toISOString(),
                 updatedAtSource: parsed.updatedAt

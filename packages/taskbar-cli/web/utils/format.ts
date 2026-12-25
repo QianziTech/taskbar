@@ -1,3 +1,4 @@
+import { localDay } from '../../src/shared/activity.ts';
 const labels: Record<string, string> = {
   active: '进行中',
   implementation_reported: '待审查',
@@ -18,12 +19,21 @@ import type { Task } from '../lib/types';
 
 export const taskState = (task: Pick<Task, 'area' | 'state'>) =>
   task.area === 'archive' ? 'archived' : (task.state ?? 'unknown');
+const two = (value: number) => String(value).padStart(2, '0');
+export function timeLabel(
+  value: string | null,
+  precision: Task['executedAtPrecision'],
+) {
+  if (!value) return '未记录';
+  if (precision === 'day') return value.slice(0, 10);
+  const date = new Date(value);
+  return (
+    localDay(date) + ' ' + two(date.getHours()) + ':' + two(date.getMinutes())
+  );
+}
 export const updatedLabel = (
-  task: Pick<Task, 'updatedAt' | 'updatedAtSource'>,
-) =>
-  task.updatedAtSource === 'file'
-    ? new Date(task.updatedAt).toLocaleString('zh-CN', { hour12: false })
-    : task.updatedAt.slice(0, 10);
+  task: Pick<Task, 'updatedAt' | 'updatedAtPrecision'>,
+) => timeLabel(task.updatedAt, task.updatedAtPrecision);
 export const priorityLabel = (value: Task['priority']) =>
   value
     ? `${value} · ${{ P0: '紧急', P1: '高', P2: '普通', P3: '低' }[value]}`

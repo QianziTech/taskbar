@@ -37,7 +37,7 @@ docs/<模块>/
 ---
 task_id: <module>-YYYYMMDD-NNN     # 可选；建议模块内稳定唯一
 priority: P2                       # 可选：P0 紧急 / P1 高 / P2 普通 / P3 低；null 明确清空，可在 TaskBar 详情修改
-# updated_at: 2026-11-09           # 可选；TaskBar 优先读取它，其次正文最近更新，最后 README 修改时间
+updated_at: 2026-12-24T21:57:24-08:00  # 换为实际立项或内容更新时间，含时区
 state: active                       # 见 lifecycle.md 状态枚举
 complexity: simple                  # simple | complex
 review_policy: advisory             # 低成本实现审查；高级复检可选
@@ -53,7 +53,6 @@ predecessors:                       # 仅后继任务填写
 
 > 状态：进行中 | 调研中 | 计划中 | 阻塞 | 已完成 | 已取消 | 已替代
 > 立项日期：YYYY-MM-DD
-> 最近更新：YYYY-MM-DD
 > 前序任务：docs/<module>/archive/YYYY-MM-DD-原任务（仅后继任务；relation type=follow_up, reason=…）
 > 需求追踪模式：强制（可选；不填写时默认为参考，不触发硬门禁）
 

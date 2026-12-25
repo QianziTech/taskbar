@@ -50,7 +50,7 @@ watch(
   { flush: 'post' },
 );
 watch(
-  () => [props.detail, props.path],
+  () => [props.detail.task.projectId, props.detail.task.taskId, props.path],
   async () => {
     const request = ++requestId;
     content.value = '';
@@ -90,7 +90,7 @@ function followMaterial(event: MouseEvent) {
 }
 </script>
 <template>
-  <div class="reader-panel">
+  <div :key="currentPath" class="reader-panel">
     <div class="file-bar">
       <select
         :value="currentPath"
@@ -141,12 +141,23 @@ function followMaterial(event: MouseEvent) {
 </template>
 
 <style scoped>
+.reader-panel {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.reader-panel > :not(.file-bar) {
+  overflow: auto;
+  min-height: 0;
+}
 .file-bar {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 12px 32px;
+  padding: 7px 24px;
   background: #f8fafb;
   border-bottom: 1px solid var(--line);
 }

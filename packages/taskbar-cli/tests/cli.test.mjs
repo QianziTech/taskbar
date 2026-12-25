@@ -233,7 +233,9 @@ test('tasks sort by declared update then README mtime and expose optional priori
   );
   assert.deepEqual(
     tasks.slice(0, 2).map((item) => item.taskId),
-    ['module-a-new', 'SAME'].sort((a, b) => a.localeCompare(b)),
+    new Date('2026-11-09T00:00:00Z').getDate() === 9
+      ? ['SAME', 'module-a-new']
+      : ['module-a-new', 'SAME'],
   );
   const legacy = tasks.find((item) => item.taskId === 'module-a-new');
   assert.equal(legacy.priority, 'P1');
@@ -966,4 +968,56 @@ test('exact task IDs without keyword tokens still resolve directly', (t) => {
   assert.equal(unmatched.code, 0);
   assert.equal(unmatched.data.matchCount, 0);
   assert.deepEqual(unmatched.data.results, []);
+});
+
+test('execution finish competes with declared updates across tasks and log order', (t) => {
+  const f = fixture(t);
+  const stamp = (time) => '2026-12-24T' + time + ':00-08:00';
+  function log(at, finish) {
+    return (
+      '<!-- docgov-execution ["entry", "codex", "' +
+      at +
+      '"] -->\n## 执行记录\n\n- **发生时间** ' +
+      stamp(at) +
+      '\n' +
+      (finish ? '- **结束时间** ' + stamp(finish) + '\n' : '') +
+      '<!-- /docgov-execution -->\n'
+    );
+  }
+  f.task(
+    '2026-12-23-main',
+    '---\ntask_id: Z-main\nstate: active\nupdated_at: 2026-12-24\nexecution_log: notes/history.md\n---\n# Main\n',
+  );
+  f.file(
+    'docs/module/active/2026-12-23-main/notes/history.md',
+    log('14:20', '14:40') + log('12:00'),
+  );
+  f.task(
+    'related',
+    '---\ntask_id: A-related\nstate: active\nupdated_at: ' +
+      stamp('14:35') +
+      '\n---\n# Related\n',
+  );
+  f.task(
+    'other',
+    '---\ntask_id: C\nstate: active\nupdated_at: ' +
+      stamp('14:36') +
+      '\n---\n# Other\n> 立项日期：2026-12-22\n',
+  );
+  const list = () => f.run(['tasks', 'list']).data.tasks;
+  const items = list();
+  assert.deepEqual(
+    items.map((t) => t.taskId),
+    ['Z-main', 'C', 'A-related'],
+  );
+  assert.equal(items[0].executedAtSource, 'finish');
+  assert.equal(items[0].updatedAtPrecision, 'day');
+  assert.equal(items[0].createdAt, '2026-12-23');
+  assert.equal(items[1].createdAt, '2026-12-22');
+  f.file('docs/module/active/related/execution-log.md', log('14:50'));
+  assert.deepEqual(
+    list().map((t) => t.taskId),
+    ['A-related', 'Z-main', 'C'],
+  );
+  assert.equal(list()[0].executedAtSource, 'occurrence');
 });

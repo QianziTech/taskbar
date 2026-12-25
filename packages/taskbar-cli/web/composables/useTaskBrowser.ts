@@ -1,28 +1,26 @@
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { api } from '../lib/client';
 import { taskState } from '../utils/format';
+import { defaultFilters, matches, moduleKey, taskKey } from '../utils/filters';
+import { taskOrder } from '../../src/shared/activity';
 import type {
   Task,
   TaskList,
   TaskDetail,
-  Selection,
   ProjectSummary,
   ModuleSummary,
-  SyncStatus,
 } from '../lib/types';
 
 export function useTaskBrowser() {
   const initial = new URLSearchParams(location.search);
   const projects = ref<ProjectSummary[]>([]);
   const projectId = ref(initial.get('projectId') ?? '');
-  const module = ref('');
-  const state = ref('current');
-  const syncState = ref('');
-  const syncResults = ref<SyncStatus['results']>([]);
-  const modules = ref<ModuleSummary[]>([]);
-  const overview = ref<Task[]>([]);
+  const filters = ref(defaultFilters());
+  const syncResults = ref(new Map<string, string>());
   const tasks = ref<Task[]>([]);
+  const registeredModules = ref<ModuleSummary[]>([]);
   const diagnostics = ref<TaskList['errors']>([]);
+  const selected = ref<Task>();
   const detail = ref<TaskDetail>();
   const error = ref('');
   const busy = ref(false);
@@ -30,96 +28,116 @@ export function useTaskBrowser() {
   const savingPriority = ref(false);
   const priorityError = ref('');
   const prioritySaved = ref(false);
-  const search = ref('');
   let scopeRequest = 0;
   let detailRequest = 0;
-  let initialTaskId = initial.get('taskId') ?? undefined;
-  const states = computed(() => [...new Set(overview.value.map(taskState))]);
+  const states = computed(() => [...new Set(tasks.value.map(taskState))]);
+  const modules = computed(() => {
+    const choices = new Map<
+      string,
+      { key: string; label: string; count: number }
+    >();
+    for (const item of registeredModules.value) {
+      if (!item.directory) continue;
+      const key = moduleKey({
+        projectId: projectId.value,
+        module: item.directory,
+      });
+      const label = [
+        projectId.value,
+        item.name,
+        item.directory === item.name ? '' : item.directory,
+      ]
+        .filter(Boolean)
+        .join(' / ');
+      choices.set(key, { key, label, count: 0 });
+    }
+    for (const task of tasks.value) {
+      const key = moduleKey(task);
+      const name = task.classification ?? '未分类';
+      const label = [
+        task.projectId,
+        name,
+        task.module === name ? '' : task.module,
+      ]
+        .filter(Boolean)
+        .join(' / ');
+      const item = choices.get(key) ?? { key, label, count: 0 };
+      item.count++;
+      choices.set(key, item);
+    }
+    return [...choices.values()].sort((a, b) => a.label.localeCompare(b.label));
+  });
   const visibleTasks = computed(() =>
-    tasks.value.filter(
-      (task) =>
-        (!syncState.value ||
-          (syncResults.value.find(
-            (result) =>
-              result.projectId === task.projectId &&
-              result.taskId === task.taskId &&
-              result.destination === 'feishu',
-          )?.status ?? 'pending') === syncState.value) &&
-        (state.value === '' ||
-          (state.value === 'current'
-            ? taskState(task) !== 'archived'
-            : taskState(task) === state.value)) &&
-        `${task.title} ${task.taskId}`
-          .toLocaleLowerCase()
-          .includes(search.value.toLocaleLowerCase()),
-    ),
+    tasks.value
+      .filter((task) =>
+        matches(
+          task,
+          filters.value,
+          syncResults.value.get(taskKey(task)) ?? 'pending',
+        ),
+      )
+      .sort(taskOrder(filters.value.sort, filters.value.ascending)),
   );
-  function selection(): Selection {
-    return {
-      ...(projectId.value ? { projectId: projectId.value } : {}),
-      ...(module.value === '__unclassified'
-        ? { unclassified: true }
-        : module.value
-          ? { module: module.value }
-          : {}),
-    };
-  }
 
-  async function refresh(reset = false) {
-    const request = ++scopeRequest;
+  function clearSelection() {
     ++detailRequest;
-    busy.value = true;
-    error.value = '';
-    const previous = reset ? undefined : detail.value?.task;
-    const linkedTask = reset ? undefined : initialTaskId;
-    initialTaskId = undefined;
     detail.value = undefined;
+    selected.value = undefined;
     reading.value = false;
     priorityError.value = '';
     prioritySaved.value = false;
+    const query = new URLSearchParams();
+    if (projectId.value) query.set('projectId', projectId.value);
+    history.replaceState(null, '', query.size ? '/?' + query : '/');
+  }
+
+  watch(visibleTasks, (items) => {
+    const current = selected.value;
+    if (current && !items.some((task) => taskKey(task) === taskKey(current)))
+      clearSelection();
+  });
+
+  async function refresh(reset = false, linkedTask?: string) {
+    const request = ++scopeRequest;
+    const previous = reset ? undefined : selected.value;
+    clearSelection();
+    busy.value = true;
+    error.value = '';
     if (reset) {
-      module.value = '';
-      state.value = 'current';
-      syncState.value = '';
-      search.value = '';
+      filters.value = defaultFilters();
+      tasks.value = [];
+      registeredModules.value = [];
+      diagnostics.value = [];
     }
+    const scope = projectId.value ? { projectId: projectId.value } : {};
     try {
-      const registered = await api.projects();
-      if (request !== scopeRequest) return;
-      projects.value = registered.projects;
-      const [all, category] = await Promise.all([
-        api.tasks(projectId.value ? { projectId: projectId.value } : {}),
-        projectId.value
-          ? api.modules(projectId.value)
-          : Promise.resolve({ modules: [] }),
+      const [registered, result, status] = await Promise.all([
+        api.projects(),
+        scope.projectId
+          ? api.modules(scope.projectId)
+          : api.tasks(scope).then((list) => ({ ...list, modules: [] })),
+        api.status(scope),
       ]);
       if (request !== scopeRequest) return;
-      overview.value = all.tasks;
-      modules.value = category.modules;
-      const result = await api.tasks(selection());
-      const status = await api.status(
-        projectId.value ? { projectId: projectId.value } : {},
+      projects.value = registered.projects;
+      syncResults.value = new Map(
+        status.results
+          .filter((row) => row.destination === 'feishu')
+          .map((row) => [taskKey(row), row.status]),
       );
-      if (request !== scopeRequest) return;
-      syncResults.value = status.results;
+      registeredModules.value = result.modules;
       tasks.value = result.tasks;
       diagnostics.value = result.errors;
       const chosen = result.tasks.find((task) =>
         previous
-          ? task.projectId === previous.projectId &&
-            task.taskId === previous.taskId
-          : linkedTask === task.taskId &&
-            initial.get('projectId') === task.projectId,
+          ? taskKey(task) === taskKey(previous)
+          : linkedTask === task.taskId && projectId.value === task.projectId,
       );
       if (chosen && linkedTask && taskState(chosen) === 'archived')
-        state.value = '';
+        filters.value.states = [];
       if (
         chosen &&
-        visibleTasks.value.some(
-          (task) =>
-            task.projectId === chosen.projectId &&
-            task.taskId === chosen.taskId,
-        )
+        visibleTasks.value.some((task) => taskKey(task) === taskKey(chosen))
       )
         await selectTask(chosen);
       else if (linkedTask) error.value = '链接中的任务不存在或已不在所选范围。';
@@ -135,6 +153,7 @@ export function useTaskBrowser() {
 
   async function selectTask(task: Task) {
     const request = ++detailRequest;
+    selected.value = task;
     detail.value = undefined;
     error.value = '';
     reading.value = true;
@@ -147,66 +166,59 @@ export function useTaskBrowser() {
       history.replaceState(
         null,
         '',
-        `/?${new URLSearchParams({ projectId: task.projectId, taskId: task.taskId })}`,
+        '/?' +
+          new URLSearchParams({
+            projectId: task.projectId,
+            taskId: task.taskId,
+          }),
       );
     } catch (reason) {
-      if (request === detailRequest) error.value = String(reason);
+      if (request === detailRequest) {
+        clearSelection();
+        error.value = String(reason);
+      }
     } finally {
       if (request === detailRequest) reading.value = false;
     }
   }
 
   async function savePriority(priority: Task['priority']) {
-    const selected = detail.value?.task;
-    if (!selected || savingPriority.value) return;
+    const current = detail.value?.task;
+    if (!current || savingPriority.value) return;
     savingPriority.value = true;
     priorityError.value = '';
     prioritySaved.value = false;
-    const request = detailRequest;
+    const scope = scopeRequest;
     try {
       const updated = await api.priority(
-        selected.projectId,
-        selected.taskId,
+        current.projectId,
+        current.taskId,
         priority,
       );
-      for (const list of [tasks, overview])
-        list.value = list.value
-          .map((task) =>
-            task.projectId === updated.projectId &&
-            task.taskId === updated.taskId
-              ? updated
-              : task,
-          )
-          .sort(
-            (a, b) =>
-              b.updatedAt.localeCompare(a.updatedAt) ||
-              a.projectId.localeCompare(b.projectId) ||
-              a.taskId.localeCompare(b.taskId) ||
-              a.relativeDirectory.localeCompare(b.relativeDirectory),
-          );
-      if (request === detailRequest && detail.value) {
+      if (scope !== scopeRequest) return;
+      tasks.value = tasks.value.map((task) =>
+        taskKey(task) === taskKey(updated) ? updated : task,
+      );
+      if (detail.value && taskKey(detail.value.task) === taskKey(updated)) {
         detail.value = { ...detail.value, task: updated };
+        selected.value = updated;
         prioritySaved.value = true;
       }
     } catch (reason) {
-      if (request === detailRequest) priorityError.value = String(reason);
+      if (detail.value && taskKey(detail.value.task) === taskKey(current))
+        priorityError.value = String(reason);
     } finally {
       savingPriority.value = false;
     }
   }
-
-  onMounted(() => {
-    void refresh();
-  });
+  onMounted(() => void refresh(false, initial.get('taskId') ?? undefined));
   return {
     projects,
     projectId,
-    module,
-    state,
-    syncState,
+    filters,
     modules,
-    overview,
     diagnostics,
+    selected,
     detail,
     error,
     busy,
@@ -215,7 +227,6 @@ export function useTaskBrowser() {
     priorityError,
     prioritySaved,
     savePriority,
-    search,
     states,
     visibleTasks,
     refresh,

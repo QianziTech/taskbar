@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 import re
 import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 
 from .frontmatter import dumps_frontmatter, loads_frontmatter
@@ -162,6 +163,10 @@ def read_readme(task_dir: Path) -> tuple[dict, str]:
 
 
 def write_readme(task_dir: Path, meta: dict, body: str) -> None:
+    previous, original = read_readme(task_dir)
+    if _ordered(previous) == _ordered(meta) and original.lstrip("\n") == body.lstrip("\n"):
+        return
+    meta = {**meta, "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
     text = render_frontmatter(meta) + "\n" + body.lstrip("\n")
     atomic_write(task_dir / "README.md", text)
 
@@ -201,8 +206,6 @@ def set_state(task_dir: Path, area: str, new_state: str, extra: dict | None = No
     meta, old_state, body = current_state(task_dir, area)
     meta.update({"state": new_state})
     if old_state != new_state:
-        from datetime import datetime, timezone
-
         meta["state_since"] = datetime.now(timezone.utc).date().isoformat()
     if extra:
         meta.update(extra)

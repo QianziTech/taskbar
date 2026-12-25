@@ -25,6 +25,7 @@ export const diagnosticSchema = z.object({
   path: text,
   message: text,
 });
+const precision = z.enum(['day', 'minute', 'instant']);
 export const taskSchema = z.object({
   projectId: text,
   taskId: text,
@@ -43,6 +44,12 @@ export const taskSchema = z.object({
     '更新时间：updated_at、正文最近更新，缺失或无效时用 README 修改时间',
   ),
   updatedAtSource: z.enum(['frontmatter', 'body', 'file']),
+  updatedAtPrecision: precision.describe('day 表示原日历日，忽略 ISO 时间部分'),
+  createdAt: text.nullable().describe('立项日 YYYY-MM-DD'),
+  createdAtSource: z.enum(['body', 'directory']).nullable(),
+  executedAt: text.nullable(),
+  executedAtPrecision: precision.nullable(),
+  executedAtSource: z.enum(['finish', 'occurrence']).nullable(),
   nextStep: text,
   warnings: z.array(text),
   conflicts: z.array(text),

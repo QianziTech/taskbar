@@ -1,3 +1,4 @@
+import { parseTime } from './shared/activity.js';
 import { fromMarkdown } from 'mdast-util-from-markdown';
 import { parseDocument } from 'yaml';
 
@@ -110,28 +111,24 @@ export function parseTaskMarkdown(raw: string) {
       : null;
   if (rawPriority !== undefined && rawPriority !== null && priority === null)
     warnings.push('优先级应为 P0、P1、P2 或 P3，当前显示未标注');
+  const rawCreated = /^[ \t]*[->*]?[ \t]*立项日期[ \t]*[：:][ \t]*(\S+)/m.exec(
+    body,
+  )?.[1];
+  const created = parseTime(rawCreated);
+  if (rawCreated && !created)
+    warnings.push('立项日期无效，尝试使用任务目录日期');
   const bodyUpdated =
-    /^[ \t]*[->*]?[ \t]*(?:最近更新|最后更新)[ \t]*[：:][ \t]*(\S+)/m.exec(
+    /^[ \t]*[->*]?[ \t]*(?:最近更新|最后更新)[ \t]*[：:][ \t]*(\S+(?:[ \t]+\d{2}:\S+)?)/m.exec(
       body,
     )?.[1];
-  const rawUpdated = meta.updated_at ?? bodyUpdated;
-  let updatedAt: string | undefined;
-  if (
-    typeof rawUpdated === 'string' &&
-    /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))?$/.test(
-      rawUpdated,
-    )
-  ) {
-    const day = rawUpdated.slice(0, 10);
-    const timestamp = Date.parse(rawUpdated);
-    if (
-      Number.isFinite(timestamp) &&
-      new Date(day).toISOString().slice(0, 10) === day
-    )
-      updatedAt = new Date(timestamp).toISOString();
-  }
-  if (rawUpdated !== undefined && updatedAt === undefined)
-    warnings.push('更新时间无效，使用 README 文件修改时间');
+  const declared = parseTime(meta.updated_at);
+  const update = declared ?? parseTime(bodyUpdated);
+  if (!declared && (meta.updated_at !== undefined || (bodyUpdated && !update)))
+    warnings.push(
+      update
+        ? 'updated_at 无效，使用正文更新时间'
+        : '更新时间无效，使用 README 文件修改时间',
+    );
   return {
     taskId: typeof meta.task_id === 'string' ? meta.task_id.trim() : undefined,
     title: titleNode ? text(titleNode) : '',
@@ -139,11 +136,11 @@ export function parseTaskMarkdown(raw: string) {
     rawState,
     stateSource,
     priority,
-    updatedAt,
-    updatedAtSource:
-      meta.updated_at === undefined
-        ? ('body' as const)
-        : ('frontmatter' as const),
+    createdAt: created?.value.slice(0, 10),
+    executionLog: meta.execution_log,
+    updatedAt: update?.value,
+    updatedAtPrecision: update?.precision,
+    updatedAtSource: !declared ? ('body' as const) : ('frontmatter' as const),
     nextStep: nextNodes.map(text).join('\n').trim(),
     warnings,
   };
