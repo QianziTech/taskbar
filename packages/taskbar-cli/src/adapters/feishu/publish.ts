@@ -9,7 +9,7 @@ import type {
   RemoteMaterial,
 } from '../../sync-state.js';
 import type { FileProgressEvent } from '../../sync-progress.js';
-import { FeishuClient, FeishuError, type Json } from './client.js';
+import { FeishuClient, FeishuError, identifier, type Json } from './client.js';
 import { Records } from './records.js';
 import { Drive } from './drive.js';
 import { Documents } from './documents.js';
@@ -322,39 +322,34 @@ export class FeishuPublisher {
                 path.posix.basename(file),
                 'file',
               );
-              if (existing) drive.confirmed(`file:${key}`);
-              const created = await drive.create(
-                `file:${key}`,
-                async () =>
-                  await drive.upload(
-                    project,
-                    file,
-                    parent,
-                    existing ? String(existing.token) : undefined,
-                  ),
+              // 创建请求未收到回执时，同名也无法证明附件归属。
+              if (existing)
+                throw new FeishuError(
+                  '同名附件缺少受管映射，已跳过上传，请核对远端文件',
+                );
+              const created = await drive.create(`file:${key}`, () =>
+                drive.upload(project, file, parent),
               );
               material = {
-                token: String(created.token),
-                url: String(created.url),
+                token: identifier(created.token),
+                url: '',
                 parent,
                 kind: 'file',
                 blocks: [],
                 pendingBlocks: [],
-                status: 'success',
+                status: 'pending',
                 message: '',
               };
+              // 先持久化上传回执，随后查询链接失败也能凭原 token 重试。
               current.materials[key] = material;
-              save();
               drive.confirmed(`file:${key}`);
             }
           } else if (!markdown) {
-            const uploaded = await drive.upload(
-              project,
-              file,
-              parent,
-              material.token,
-            );
-            material.url = uploaded.url;
+            await drive.upload(project, file, parent, material.token);
+          }
+          if (!markdown) {
+            const meta = await drive.metadata(material.token, 'file');
+            material.url = identifier(meta.url);
             material.status = 'success';
             material.message = '';
             save();
