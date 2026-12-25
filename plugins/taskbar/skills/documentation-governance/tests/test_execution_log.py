@@ -105,3 +105,28 @@ def test_read_only_invalid_disabled_and_stop_do_not_create_logs(docs):
     assert bind(task, "codex", session_id="disabled")["reason"] == "workspace_skipped"
     assert read_binding(docs, "disabled", "codex") is None
     assert not (task / "execution-log.md").exists()
+
+
+def test_finish_is_idempotent_across_replay_and_concurrent_writes(docs):
+    from concurrent.futures import ThreadPoolExecutor
+
+    task = write_task(docs, "work", "main", frontmatter={"state": "active", "execution_log": "notes.md"})
+    log = task / "notes.md"
+    log.write_text("# Existing\n", encoding="utf-8")
+    args = ("--harness", "codex", "--entry", "turn", "--source", "manual", "--summary", "work")
+    start = "2026-12-24T14:20:00-08:00"
+    end = "2026-12-24T14:40:00-08:00"
+    assert record(task, *args, "--at", start)[0] == 0
+    before = log.read_bytes()
+    for invalid in ("2026-12-24", "2026-12-24T14:10:00-08:00"):
+        assert record(task, *args, "--finished-at", invalid)[0] == 2
+        assert log.read_bytes() == before
+    with ThreadPoolExecutor(2) as workers:
+        jobs = [workers.submit(record, task, *args, *extra) for extra in
+                (("--finished-at", end), ("--evidence", "verified"))]
+        assert all(job.result()[0] == 0 for job in jobs)
+    text = log.read_text(encoding="utf-8")
+    assert text.count("## 执行记录") == 1
+    assert start in text and end in text and "verified" in text
+    assert record(task, *args, "--at", end, "--finished-at", "now")[0] == 0
+    assert log.read_text(encoding="utf-8") == text

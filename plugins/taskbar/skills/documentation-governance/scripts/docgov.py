@@ -308,7 +308,8 @@ def cmd_bind(args):
 def cmd_record_execution(args):
     result = execution_mod.record(
         args.docs_root, args.task, args.harness, args.summary, binding=args.binding,
-        entry=args.entry, log_name=args.log, at=args.at, device=args.device, session_id=args.session_id,
+        entry=args.entry, log_name=args.log, at=args.at, finished_at=args.finished_at,
+        device=args.device, session_id=args.session_id,
         run_id=args.run_id, turn_id=args.turn_id, message_id=args.message_id,
         session_link=args.session_link, source=args.source, visibility=args.visibility,
         reference=args.reference, evidence="；".join(args.evidence),
@@ -497,6 +498,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--binding", help="当前 Hook 上下文给出的绑定标识")
     p.add_argument("--entry", help="按自选标识更新同一记录；没有会话、运行 ID 或链接时必填")
     p.add_argument("--log", help="复用任务包内另有文件名的既有执行日志")
+    p.add_argument("--finished-at", help="本轮实际结束时间，指定 now 或带时区的 ISO 时间；重放保留首次收尾")
     p.add_argument("--at", help="已知实际发生时间；首次写入默认使用当前 UTC 时间")
     p.add_argument("--device")
     p.add_argument("--session-id", help="宿主提供的原生会话 ID")

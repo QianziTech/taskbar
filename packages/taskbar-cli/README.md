@@ -4,15 +4,15 @@ DSH 等非交互消费方可以使用 `taskbar projects --json` 枚举项目、`
 
 启用独立正式文档根时，使用 `docgov --docs-root <正式 checkout> git-configure --source <源码 checkout>`（`--docs-root` 为 docgov 全局选项，放在子命令前）。TaskBar 读取该源码仓本地 `docgov.docsRoot` / `docgov.docsBranch`，所有源码 worktree 共用；未配置时保留原 `root + docsRoot`。任务及材料仍返回原逻辑路径，正文、附件、优先级写回和同步输入统一从正式根解析。正式根缺失或分支不符时报错，不自动切回旧副本。
 
-当前本地试用版本为 0.6.0，新增更新时间倒序、可选优先级、Web 默认隐藏归档与加载遮盖；包含 Web、TUI、OpenAPI/Swagger 和材料诊断区分，支持项目初始化登记、分类登记、任务发现、SQLite 身份映射和材料预览。运行需要 Node.js >=24.9.0；使用内置 `node:sqlite`，部分 Node.js 版本会输出实验性提示。开发分支已接入飞书逐文件发布、连接配置与 check、同步执行和结果查询；2026-11-18 的历史提交记录打通字段、附件与文件入口，当时正文缺转换权限；当前账号权限与阅读效果待实测，清单见 [接入配置指南 §2.1](../../docs/飞书看板/SOP/飞书接入配置指南.md#21-权限清单)。2026-12-08 起 Git 备份与取回接入存档仓：提交任务包受管路径并推送，`restore` 按版本取回到新目录；定时执行仍属下一阶段；覆盖上传与查看者阅读尚未验收。
+当前本地试用版本为 0.6.0，支持最近活动排序、优先级编辑和 Web 组合筛选；包含 Web、TUI、OpenAPI/Swagger 和材料诊断区分，支持项目初始化登记、分类登记、任务发现、SQLite 身份映射和材料预览。运行需要 Node.js >=24.9.0；使用内置 `node:sqlite`，部分 Node.js 版本会输出实验性提示。开发分支已接入飞书逐文件发布、连接配置与 check、同步执行和结果查询；2026-11-18 的历史提交记录打通字段、附件与文件入口，当时正文缺转换权限；当前账号权限与阅读效果待实测，清单见 [接入配置指南 §2.1](../../docs/飞书看板/SOP/飞书接入配置指南.md#21-权限清单)。2026-12-08 起 Git 备份与取回接入存档仓：提交任务包受管路径并推送，`restore` 按版本取回到新目录；定时执行仍属下一阶段；覆盖上传与查看者阅读尚未验收。
 
 > 文中的 `docs/` 路径（如 `../../docs/...`）指向独立的任务包与设计材料仓库，在 TaskBar 工作区以 `docs/` 挂载；这些文件不在本组件或本仓库的版本控制内。
 
 ## 首次使用与登记
 
-0.6.0 可在任务详情选择优先级并点击“保存优先级”，支持 P0–P3 和未标注。`POST /api/task/priority` 接受 `{ projectId, taskId, priority }`，通过共享业务层写回 README 的 priority 并更新本机 SQLite；接口定义由同一 schema 生成。同步预览的 `fields.priority` 使用相同值，飞书单向发布已接入相同源值；远端编辑回传仍待后续任务。
+0.6.0 可在任务详情选择优先级并点击“保存优先级”，支持 P0–P3 和未标注。`POST /api/task/priority` 接受 `{ projectId, taskId, priority }`，优先级实际变化时写回 README 的 `priority` 和 `updated_at`，并更新本机 SQLite；接口定义由同一 schema 生成。同步预览的 `fields.priority` 使用相同值，飞书单向发布已接入相同源值；远端编辑回传仍待后续任务。
 
-源任务包是优先级的维护来源；DB 是本机索引，刷新会读取手工修改后的源值。旧 DB 在首次可写打开时增加 nullable priority 列，原身份与字段保留，dry-run 不迁移数据库。清空写入 `priority: null`，避免回落到旧正文优先级；缺少 frontmatter 的旧包会新增最小元数据块。YAML 元数据格式可能被规范化，注释、正文、BOM 和原换行方式保留；ID、正式状态和任务生命周期不变。归档任务也可只调整 priority，历史审查记录保持原样。
+源任务包是优先级的维护来源；DB 是本机索引，刷新会读取手工修改后的源值。旧 DB 在首次可写打开时增加 nullable priority 列，原身份与字段保留，dry-run 不迁移数据库。清空写入 `priority: null`，避免回落到旧正文优先级；缺少 frontmatter 的旧包会新增最小元数据块。YAML 元数据格式可能被规范化，注释、正文、BOM 和原换行方式保留；ID、正式状态和任务生命周期不变。归档任务也可调整优先级，历史审查记录保持原样。
 
 只有保存按钮显式调用会写原件；查询和预览仍不改写源文件。写入失败不显示成功；原件已保存但 DB 失败时准确提示部分结果，普通刷新或重试可更新索引。写操作只处理配置范围内按双重身份定位的任务，拒绝非法值、重复身份和请求中的额外路径字段。
 
@@ -24,9 +24,13 @@ taskbar tui --config C:\TaskBar\config.json
 taskbar list --project my-project --state active
 ```
 
-`web` 默认使用系统分配的空闲端口，打印准确 URL，前台运行并只绑定 `127.0.0.1`；Ctrl+C 关闭。可显式 `--port 4317`，占用时直接报错。只有 `--open` 才自动打开浏览器；`--json` 返回启动 URL。`--no-static` 只提供 JSON API、不分发 `dist/web` 页面，供开发时配合 Vite 使用；访问其 `/` 会返回“静态页面未启用”。页面默认汇总已配置项目的未归档任务；状态筛选中的“全部状态”包含归档，“已归档”同时包括 archive 目录和 archived 正式状态。支持模块、标题/ID 搜索和手动刷新，获取期间遮盖页面。使用 `/?projectId=<id>&taskId=<id>` 定位任务，归档深链接自动切到全部状态。
+`web` 默认使用系统分配的空闲端口，打印准确 URL，前台运行并只绑定 `127.0.0.1`；Ctrl+C 关闭。可显式 `--port 4317`，占用时直接报错。只有 `--open` 才自动打开浏览器；`--json` 返回启动 URL。`--no-static` 只提供 JSON API、不分发 `dist/web` 页面，供开发时配合 Vite 使用；访问其 `/` 会返回“静态页面未启用”。页面默认汇总已配置项目的未归档任务；状态筛选中的“全部状态”包含归档，“已归档”同时包括 archive 目录和 archived 正式状态。可组合标题或 ID、模块、状态、优先级、三类日期范围和飞书最近结果。检索在当前范围内即时生效，同项多选取并集，日期按本地自然日包含首尾。拖动分隔线调整宽度，浏览器按站点保存，双击复位。窄屏使用“返回任务列表”继续浏览。使用 `/?projectId=<id>&taskId=<id>` 定位任务，归档深链接自动切到全部状态。
 
-查询按更新时间从新到旧：优先读取 frontmatter 的 `updated_at`（YYYY-MM-DD 或带时区 ISO 时间），其次正文“最近更新/最后更新”，缺失或无效时回退 README 文件修改时间，并返回 `updatedAtSource`。文件时间可能受 clone/复制影响，需跨机器一致时维护声明日期。`priority: P0|P1|P2|P3` 为可选标识（紧急/高/普通/低），也兼容正文“优先级：P1”；缺失显示未标注，不改变时间排序。非法字段通过任务 warnings 提示，源文件不被改写。
+列表默认按更新和执行中较晚的时间倒序。立项日 `createdAt` 来自正文“立项日期”或有效的目录日期前缀。执行时间 `executedAt` 取包内 `execution-log.md` 最新的 docgov 执行记录，优先采用每条记录的结束时间，缺少时采用发生时间。自定义路径用 frontmatter 的 `execution_log` 声明包内相对路径。使用 `record-execution --finished-at now` 记录本轮收尾，重放保留首次结束时间。
+
+更新时间优先读取 frontmatter 的 `updated_at`（YYYY-MM-DD 或带时区 ISO 时间），其次正文“最近更新/最后更新”，缺失或无效时回退 README 文件修改时间，并返回 `updatedAtSource`。旧正文无时区的时分按本地时间解释。`updatedAt` 保持 ISO 格式，`updatedAtPrecision: day` 表示原声明只有日期，按字面日期展示和筛选。同日精确时间排在纯日期之前，同值按项目、任务 ID 和目录稳定排序。文件回退会标注来源，文件时间可能受 clone/复制影响。
+
+`priority: P0|P1|P2|P3` 为可选标识（紧急/高/普通/低），也兼容正文“优先级：P1”；缺失显示未标注，不改变时间排序。非法字段通过任务 warnings 提示，源文件不被改写。
 
 卡片合并状态和位置展示，详情保留原状态；API 仍返回原始 state/area，CLI/API/同步默认选择范围保持兼容，页面的归档过滤不改源生命周期。项目路径、分类与旧 ID 映射仍只在本机配置/SQLite，换机与多人协作局限及后续方案见 [TB-BROWSE-001](../../docs/任务包接入/archive/2026-11-09-任务排序筛选与登记边界/README.md)。
 
@@ -184,7 +188,7 @@ npm run openapi --workspace packages/taskbar-cli
 | -------------------------------------------------------- | -------------------------------- |
 | `web/App.vue`                                            | 挂载工作区页面                   |
 | `web/pages/TaskWorkspace.vue`                            | 布局和组件事件连接               |
-| `web/components/ProjectSidebar.vue`、`TaskList.vue`      | 项目/模块导航、筛选和列表        |
+| `web/components/TaskList.vue`、`TaskTimes.vue`           | 项目/模块导航、筛选和列表        |
 | `web/components/TaskDetail.vue`                          | 详情头和阅读/材料/预览切换       |
 | `web/components/MaterialReader.vue`                      | 正文与附件读取、阅读链接         |
 | `web/components/TaskMaterials.vue`、`MaterialIssues.vue` | 选定文件、必要缺口和普通引用来源 |
@@ -237,7 +241,7 @@ Node.js、浏览器和 Vite 工具分别由 `tsconfig.json`、`web/tsconfig.json
 
 支持自建应用身份（`client_credentials`）与用户身份（设备码 OAuth）。凭据分两层：**全局** `integrations.feishu` 保存 App ID、身份、租户域名与环境变量名，**项目** `destinations.feishu` 只保存发布到哪（Base、表、根文件夹、字段映射）。App Secret 与用户令牌存在本机凭据文件（默认 `~/.taskbar/credentials.json`，`0600`，可用 `TASKBAR_CREDENTIALS` 覆盖），环境变量存在时优先；两者都不写入项目配置、不进入资料备份、不返回页面。仍直接调用 OpenAPI，不读取 lark-cli 的登录缓存。
 
-Web 入口分两层：侧栏底部「⚙ 全局配置」是整页视图，填凭据 →（用户身份）授权 → 查看项目目的地总表与权限清单；「飞书应用」卡片的「查看所需权限」会按组列出 scope、用途与调用接口，并用当前 App ID 拼好开放平台申请链接（必填 / 本组 / 含可选三种入口），可一键复制清单——权限清单来自 `src/adapters/feishu/permissions.ts`，与《飞书接入配置指南》§2.1 同源。侧栏项目下方「⚙ 项目目的地设置」是弹窗，可「从账号选择表格 / 文件夹」逐层浏览云空间直接选，也可粘贴链接 → 确认字段映射 → 保存并启用。**不需要手抄 Base token、Table ID、文件夹 token 或 field_id**：链接里的 token 与租户域名会被解析，表和字段会被读取，字段按说明里的规范键名或约定中文名自动映射，缺失列逐项列出并要求显式勾选才创建。浏览需要云空间读取权限（`drive:drive:readonly` 或 `space:document:retrieve`）；缺权限时弹窗列出所需 scope 与官方申请链接，粘贴链接的路径始终可用。任务「同步预览」里的飞书卡片只显示状态，并给出「配置本项目」与「全局配置」两个跳转。
+Web 入口分两层：顶部「全局设置」是整页视图，填凭据 →（用户身份）授权 → 查看项目目的地总表与权限清单；「飞书应用」卡片的「查看所需权限」会按组列出 scope、用途与调用接口，并用当前 App ID 拼好开放平台申请链接（必填 / 本组 / 含可选三种入口），可一键复制清单——权限清单来自 `src/adapters/feishu/permissions.ts`，与《飞书接入配置指南》§2.1 同源。项目选择器旁的「项目设置」是弹窗，可「从账号选择表格 / 文件夹」逐层浏览云空间直接选，也可粘贴链接 → 确认字段映射 → 保存并启用。**不需要手抄 Base token、Table ID、文件夹 token 或 field_id**：链接里的 token 与租户域名会被解析，表和字段会被读取，字段按说明里的规范键名或约定中文名自动映射，缺失列逐项列出并要求显式勾选才创建。浏览需要云空间读取权限（`drive:drive:readonly` 或 `space:document:retrieve`）；缺权限时弹窗列出所需 scope 与官方申请链接，粘贴链接的路径始终可用。任务「同步预览」里的飞书卡片只显示状态，并给出「配置本项目」与「全局配置」两个跳转。
 
 权限是按接口授予的，不是按「多渠道表格/云文档」整包授予：能读表、能写字段之后，记录检索与 Markdown 转换仍可能各自缺权限。完整对照见 [接入配置指南 §2.1](../../docs/飞书看板/SOP/飞书接入配置指南.md#21-权限清单)，报错码见 [§2.3](../../docs/飞书看板/SOP/飞书接入配置指南.md#23-报错对照)。补完权限要「发布版本 + 重新授权用户身份」，两步都做完才生效。
 

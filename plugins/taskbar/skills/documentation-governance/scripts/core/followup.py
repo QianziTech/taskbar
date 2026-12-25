@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 
 from .lifecycle import current_state
@@ -177,6 +178,7 @@ def build_successor_readme(
     target.mkdir(parents=True)
     meta = {
         "task_id": None,
+        "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "state": "active",
         "complexity": complexity,
         "review_policy": review_policy,

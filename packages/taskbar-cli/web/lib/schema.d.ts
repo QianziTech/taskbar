@@ -464,6 +464,17 @@ export interface components {
       updatedAt: string;
       /** @enum {string} */
       updatedAtSource: 'frontmatter' | 'body' | 'file';
+      /**
+       * @description day 表示原日历日，忽略 ISO 时间部分
+       * @enum {string}
+       */
+      updatedAtPrecision: 'day' | 'minute' | 'instant';
+      /** @description 立项日 YYYY-MM-DD */
+      createdAt: string | null;
+      createdAtSource: ('body' | 'directory') | null;
+      executedAt: string | null;
+      executedAtPrecision: ('day' | 'minute' | 'instant') | null;
+      executedAtSource: ('finish' | 'occurrence') | null;
       nextStep: string;
       warnings: string[];
       conflicts: string[];

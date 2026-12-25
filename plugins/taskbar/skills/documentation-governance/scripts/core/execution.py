@@ -21,6 +21,7 @@ VISIBILITY = {
 
 FIELDS = {
     "at": "发生时间",
+    "finished_at": "结束时间",
     "summary": "工作内容",
     "harness": "Harness",
     "device": "来源设备",
@@ -37,6 +38,16 @@ FIELDS = {
 END = "<!-- /docgov-execution -->"
 
 
+def _timestamp(value: str) -> datetime:
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if parsed.tzinfo and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)", value):
+            return parsed
+    except ValueError:
+        pass
+    raise TaskError("执行时间应为含时区的 ISO 时间")
+
+
 def _upsert(text: str, identity: tuple, fields: dict) -> str:
     key = json.dumps(identity, ensure_ascii=False).replace(">", r"\u003e")
     start = f"<!-- docgov-execution {key} -->"
@@ -50,8 +61,19 @@ def _upsert(text: str, identity: tuple, fields: dict) -> str:
         "visibility": VISIBILITY["metadata" if any(fields.get(key) for key in
                                                    ("session_id", "run_id", "session_link")) else "summary"],
     }
+    # Preserve both timestamps across retries and later attachment of evidence.
+    fields["at"] = existing.get(FIELDS["at"]) or fields.get("at") or defaults["at"]
+    finish = existing.get(FIELDS["finished_at"]) or fields.get("finished_at")
+    if finish:
+        if finish == "now":
+            finish = defaults["at"]
+        if _timestamp(finish) < _timestamp(fields["at"]):
+            raise TaskError("结束时间不能早于首次发生时间")
+        fields["finished_at"] = finish
     lines = [start, "## 执行记录", ""]
     for name, label in FIELDS.items():
+        if name == "finished_at" and not finish:
+            continue
         value = fields.get(name)
         rendered = " ".join(str(value).splitlines()).strip() if value else ""
         if not rendered:
@@ -106,6 +128,13 @@ def record(docs_root: Path, task_path: str, harness: str, summary: str, *,
     if visibility:
         fields["visibility"] = VISIBILITY[visibility]
     fields.update(harness=harness, summary=summary)
+    declared = task["meta"].get("execution_log")
+    if declared is not None:
+        if not isinstance(declared, str) or not declared or Path(declared).is_absolute() or ".." in Path(declared).parts:
+            raise TaskError("execution_log 应为包内相对路径")
+        if log_name and Path(log_name) != Path(declared):
+            raise TaskError("--log 与 README 的 execution_log 不一致")
+        log_name = declared
     log = task["task_dir"] / (log_name or "execution-log.md")
     if not log.resolve().is_relative_to(task["task_dir"]):
         raise TaskError(f"执行日志必须位于目标任务包: {log}")

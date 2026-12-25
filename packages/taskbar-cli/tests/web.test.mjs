@@ -18,7 +18,7 @@ import { request } from 'node:http';
 import { startWeb } from '../dist/server/http.js';
 import { renderMarkdown } from '../web/markdown.ts';
 import { schemas } from '../dist/api/schemas.js';
-import { taskState } from '../web/utils/format.ts';
+import { taskState, updatedLabel } from '../web/utils/format.ts';
 import { acquireSync } from '../dist/application/sync-lock.js';
 
 test('Web archive display combines directory and lifecycle state without changing the original state', () => {
@@ -548,4 +548,104 @@ test('Feishu settings use same-origin requests, omit secrets and refuse configur
   assert.match(check.diagnostic.message, /App ID|运行凭据/);
   assert.equal(check.identity.kind, 'app');
   assert.equal(check.identity.appSecretPresent, false);
+});
+
+test('local update labels retain calendar dates and show exact local minutes', (t) => {
+  const original = process.env.TZ;
+  t.after(() => {
+    if (original) process.env.TZ = original;
+    else delete process.env.TZ;
+  });
+  process.env.TZ = 'America/Los_Angeles';
+  const declared = {
+    updatedAtSource: 'frontmatter',
+    updatedAtPrecision: 'instant',
+  };
+  assert.equal(
+    updatedLabel({ ...declared, updatedAt: '2026-12-25T05:57:24.000Z' }),
+    '2026-12-24 21:57',
+  );
+  assert.equal(
+    updatedLabel({
+      ...declared,
+      updatedAt: '2026-12-24T00:00:00.000Z',
+      updatedAtPrecision: 'day',
+    }),
+    '2026-12-24',
+  );
+});
+
+test('filters combine local calendar days, per-project modules, status and missing priority', async () => {
+  const { dateRange, defaultFilters, matches, moduleKey } = await import(
+    '../web/utils/filters.ts'
+  );
+  const { taskOrder } = await import('../dist/shared/activity.js');
+  const filters = defaultFilters();
+  const task = {
+    title: '主任务',
+    projectId: 'demo',
+    taskId: 'T-2',
+    module: 'same',
+    area: 'active',
+    priority: null,
+    state: 'active',
+    createdAt: '2026-12-20',
+    updatedAt: '2026-12-24T00:00:00.000Z',
+    updatedAtPrecision: 'day',
+    executedAt: new Date(2026, 11, 24, 0, 0, 0).toISOString(),
+    executedAtPrecision: 'instant',
+    relativeDirectory: 'a',
+  };
+  filters.modules = [moduleKey(task)];
+  filters.search = 't-2';
+  filters.states = ['active', 'accepted'];
+  filters.priorities = ['P2', 'none'];
+  filters.syncState = 'success';
+  filters.dates.createdAt = dateRange('7', new Date(2026, 11, 26));
+  filters.dates.updatedAt = dateRange('1', new Date(2026, 11, 24));
+  filters.dates.executedAt = {
+    from: '2026-12-24',
+    to: '2026-12-24',
+    preset: 'custom',
+  };
+  assert.ok(matches(task, filters, 'success'));
+  assert.ok(!matches(task, filters, 'failed'));
+  for (const change of [
+    { area: 'archive' },
+    { priority: 'P3' },
+    { projectId: 'another' },
+    { executedAt: null },
+    { createdAt: '2026-12-19' },
+    { updatedAt: '2026-12-25' },
+  ])
+    assert.ok(!matches({ ...task, ...change }, filters, 'success'));
+  const dayOnly = { ...task, executedAt: null, taskId: 'T-10' };
+  const later = {
+    ...task,
+    taskId: 'T-11',
+    priority: 'P1',
+    executedAt: new Date(2026, 11, 24, 0, 0, 1).toISOString(),
+  };
+  const other = { ...task, projectId: 'another' };
+  assert.deepEqual([dayOnly, task, other, later].sort(taskOrder()), [
+    later,
+    other,
+    task,
+    dayOnly,
+  ]);
+  assert.deepEqual([dayOnly, task, later].sort(taskOrder('taskId', true)), [
+    task,
+    dayOnly,
+    later,
+  ]);
+  assert.deepEqual([task, later, dayOnly].sort(taskOrder('priority', false)), [
+    later,
+    task,
+    dayOnly,
+  ]);
+  assert.deepEqual([dayOnly, later, task].sort(taskOrder('executedAt', true)), [
+    task,
+    later,
+    dayOnly,
+  ]);
 });

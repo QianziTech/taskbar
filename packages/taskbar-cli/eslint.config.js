@@ -28,12 +28,27 @@ export default tseslint.config(
         {
           patterns: [
             {
-              group: ['**/src/*', '**/src/**', 'node:*'],
+              group: [
+                '**/src/*',
+                '**/src/**',
+                '!**/src/shared',
+                '!**/src/shared/**',
+                'node:*',
+              ],
               message:
                 '页面仅使用 web/lib 的生成契约与请求入口，不导入 Node.js 或后端源码。',
             },
           ],
         },
+      ],
+    },
+  },
+  {
+    files: ['src/shared/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        { patterns: ['node:*', '../*', '../**'] },
       ],
     },
   },
