@@ -205,8 +205,7 @@ export class Drive {
     const token = identifier(result.file_token);
     if (previous && token !== previous)
       throw new FeishuError('附件覆盖返回不同 token，停止标记成功');
-    const meta = await this.metadata(token, 'file');
-    return { token, url: identifier(meta.url) };
+    return { token };
   }
   async document(parent: string, name: string, key: string) {
     const existing = await this.candidate(parent, name, 'docx');

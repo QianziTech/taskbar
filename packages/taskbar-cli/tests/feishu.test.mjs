@@ -96,6 +96,8 @@ function fakeFeishu() {
     },
   }));
   const controls = {
+    fileMetadataFail: false,
+    fileTimeout: false,
     imageFail: false,
     finalFail: false,
     createTimeout: false,
@@ -202,6 +204,14 @@ function fakeFeishu() {
         );
       return success({ records: body.records });
     }
+    if (
+      p === '/drive/v1/metas/batch_query' &&
+      controls.fileMetadataFail &&
+      body.request_docs[0].doc_type === 'file'
+    ) {
+      controls.fileMetadataFail = false;
+      return success({ failed_list: body.request_docs });
+    }
     if (p === '/drive/v1/metas/batch_query')
       return success({
         metas: body.request_docs.map(({ doc_token }) => ({
@@ -250,6 +260,10 @@ function fakeFeishu() {
         url: `https://demo.feishu.cn/file/${token}`,
         bytes: new Uint8Array(await body.get('file').arrayBuffer()),
       });
+      if (controls.fileTimeout) {
+        controls.fileTimeout = false;
+        throw new Error('upload response lost');
+      }
       return success({ file_token: token });
     }
     if (p === '/docx/v1/documents') {
@@ -960,7 +974,75 @@ test('dry-run preview still reports missing credentials when nothing is configur
   assert.match(message, /缺少运行凭据/);
 });
 
-test('missing SQLite mappings recover through record and document identities without creating duplicate objects', async (t) => {
+for (const failure of ['fileMetadataFail', 'fileTimeout']) {
+  test(`attachment retry requires a confirmed token after ${failure}`, async (t) => {
+    const f = await fixture(t);
+    f.remote.controls[failure] = true;
+    const first = await f.publish();
+    assert.equal(first.parts.attachments, 'partial');
+    const file = [...f.remote.files.values()].find(
+      (item) => item.type === 'file',
+    );
+    const before = f.remote.calls.length;
+    const retry = await f.publish();
+    const uploads = f.remote.calls
+      .slice(before)
+      .filter(
+        (call) =>
+          call.p === '/drive/v1/files/upload_all' &&
+          call.body.get('file_name') === file.name,
+      );
+    if (failure === 'fileMetadataFail') {
+      assert.equal(retry.parts.attachments, 'success', retry.message);
+      assert.deepEqual(
+        uploads.map((call) => call.body.get('file_token')),
+        [file.token],
+      );
+    } else {
+      assert.equal(retry.parts.attachments, 'partial');
+      assert.match(retry.message, /同名附件/);
+      assert.equal(uploads.length, 0);
+    }
+  });
+}
+
+test('first upload refuses an unmapped same-name attachment across retries', async (t) => {
+  const f = await fixture(t);
+  rmSync(path.join(f.root, f.taskPath, '附件.bin'));
+  assert.equal((await f.publish()).status, 'success');
+  const folder = [...f.remote.files.values()].find(
+    (file) => file.type === 'folder' && file.name === 'task',
+  );
+  const original = {
+    token: 'manual',
+    type: 'file',
+    name: '附件.bin',
+    parent_token: folder.token,
+    bytes: new Uint8Array([9, 8]),
+  };
+  f.remote.files.set(original.token, original);
+  f.file(`${f.taskPath}/附件.bin`, Buffer.from([1, 2]));
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const result = await f.publish();
+    assert.equal(f.remote.files.get('manual'), original);
+    assert.equal(result.parts.attachments, 'partial');
+    const attachment = result.files.find((file) =>
+      file.path.endsWith('附件.bin'),
+    );
+    assert.equal(attachment.status, 'failed');
+    assert.match(attachment.message, /同名附件/);
+  }
+  f.remote.files.delete('manual');
+  assert.equal((await f.publish()).parts.attachments, 'success');
+  const managed = [...f.remote.files.values()].find(
+    (file) => file.name === '附件.bin',
+  );
+  f.file(`${f.taskPath}/附件.bin`, Buffer.from([3]));
+  assert.equal((await f.publish()).parts.attachments, 'success');
+  assert.deepEqual([...f.remote.files.get(managed.token).bytes], [3]);
+});
+
+test('missing SQLite mappings recover documents but never claim files by name', async (t) => {
   const f = await fixture(t);
   assert.equal((await f.publish()).status, 'success');
   const count = f.remote.files.size;
@@ -968,8 +1050,16 @@ test('missing SQLite mappings recover through record and document identities wit
   const db = new DatabaseSync(f.state);
   db.exec('DELETE FROM feishu_tasks');
   db.close();
+  const before = f.remote.calls.length;
   const result = await f.publish();
   assert.equal(result.status, 'success', result.message);
+  assert.equal(result.parts.attachments, 'partial');
+  assert.equal(
+    f.remote.calls
+      .slice(before)
+      .some((call) => call.p === '/drive/v1/files/upload_all'),
+    false,
+  );
   assert.equal(f.remote.files.size, count);
   assert.equal(f.remote.records.length, 1);
 });
