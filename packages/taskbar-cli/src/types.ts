@@ -27,6 +27,8 @@ export interface ProjectConfig {
   taskIdMappings: Record<string, string>;
   destinations?: {
     feishu?: import('./adapters/feishu/config.js').FeishuConfig;
+    /** 任务包存档仓：提交受管路径即备份，记录由提交承载。 */
+    git?: import('./adapters/git.js').GitConfig;
   };
 }
 

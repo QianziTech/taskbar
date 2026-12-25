@@ -1,4 +1,5 @@
 import { TaskApplication } from './application/tasks.js';
+import { SyncService } from './application/sync.js';
 import { choose, printTasks } from './browse.js';
 import { openTarget } from './open.js';
 import { startWeb } from './server/http.js';
@@ -81,9 +82,9 @@ export async function runTui(
       if (index === undefined) return;
       const task = result.tasks[index]!;
       console.log(
-        `\n${task.title}\n下一步：${task.nextStep || '未填写'}\n  1. 打开原 Markdown\n  2. 在 Web 查看此任务\n  3. 返回任务列表`,
+        `\n${task.title}\n下一步：${task.nextStep || '未填写'}\n  1. 打开原 Markdown\n  2. 在 Web 查看此任务\n  3. 同步此任务（已配置目的地）\n  4. 返回任务列表`,
       );
-      const action = await choose(3);
+      const action = await choose(4);
       if (action === undefined) return;
       try {
         if (action === 0)
@@ -95,6 +96,18 @@ export async function runTui(
           const url = `${web.url}/?${new URLSearchParams({ projectId: task.projectId, taskId: task.taskId })}`;
           console.log(`${url}\n本地服务在 TUI 退出时关闭。`);
           await openTarget(url);
+        }
+        if (action === 2) {
+          console.log('正在同步…');
+          const result = await new SyncService(configPath).start({
+            projectId: task.projectId,
+            taskId: task.taskId,
+          }).completion;
+          for (const row of result.results)
+            console.log(
+              `  ${row.destination === 'git' ? 'Git' : '飞书'}：${row.status}${row.message ? ` — ${row.message}` : ''}`,
+            );
+          if (!result.ok) console.error('部分目的地未完成；详见上方结果。');
         }
       } catch (error) {
         console.error(message(error));
