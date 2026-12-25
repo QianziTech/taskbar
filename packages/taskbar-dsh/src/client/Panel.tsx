@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import type { Reading } from './tasks/presentation.js';
 import type { Call, Task } from '../contracts.js';
 import type { SnapshotSelectorHook } from '@deepseek-ai/dsh-client-ui-slots';
 import type { WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client';
@@ -10,12 +11,17 @@ export function Panel({
   call,
   startTask,
   useWorkspaces,
+  initial,
+  clearInitial,
 }: {
+  initial?: Reading;
+  clearInitial: () => void;
   call: Call;
-  startTask: (task: Task, root: string) => Promise<void>;
+  startTask: (task: Task, root: string, workspaceId: string) => Promise<void>;
   useWorkspaces: SnapshotSelectorHook<WorkspaceSnapshot>;
 }) {
   const [tab, setTab] = useState('tasks');
+  useEffect(clearInitial, [clearInitial]);
   const workspaces = useWorkspaces((value) => value.items);
   return (
     <section className="tb-panel">
@@ -40,9 +46,10 @@ export function Panel({
       </nav>
       {tab === 'tasks' ? (
         <Tasks
+          initial={initial}
           call={call}
           startTask={startTask}
-          workspaceRoots={workspaces.map((item) => item.path)}
+          workspaces={workspaces}
         />
       ) : (
         <Workspaces call={call} />

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client';
 import type {
   Call,
   Project,
@@ -9,16 +10,24 @@ import type {
 import { useQuery } from '../shared/useQuery.js';
 import { Notice, Issues } from '../shared/Feedback.js';
 import { TaskDetail } from './TaskDetail.js';
-import { sortTasks, stateNames, taskState } from './presentation.js';
+import {
+  sortTasks,
+  stateNames,
+  taskState,
+  workspacePath,
+  type Reading,
+} from './presentation.js';
 
 export function Tasks({
   call,
   startTask,
-  workspaceRoots = [],
+  workspaces,
+  initial,
 }: {
+  initial?: Reading;
   call: Call;
-  startTask?: (task: Task, root: string) => Promise<void>;
-  workspaceRoots?: string[];
+  startTask: (task: Task, root: string, workspaceId: string) => Promise<void>;
+  workspaces: WorkspaceSnapshot['items'];
 }) {
   const [refresh, setRefresh] = useState(0);
   const projects = useQuery<{ projects: Project[] }>(
@@ -27,11 +36,12 @@ export function Tasks({
     {},
     refresh,
   );
-  const [project, setProject] = useState('');
+  const [project, setProject] = useState(initial?.task.projectId ?? '');
   const [module, setModule] = useState('');
   const [state, setState] = useState('');
   const [archive, setArchive] = useState(false);
-  const [selected, setSelected] = useState<Task>();
+  const [selected, setSelected] = useState<Reading | undefined>(initial);
+  const [history, setHistory] = useState<Reading[]>([]);
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
   const pageSize = 10;
@@ -43,16 +53,17 @@ export function Tasks({
   const tasks = useQuery<TaskList>(
     call,
     'tasks',
-    {
-      project: currentProject,
-      ...(module ? { module } : {}),
-    },
+    { project: currentProject },
     refresh,
     !!currentProject,
   );
   const visible = sortTasks(
     (tasks.data?.tasks ?? []).filter(
       (task) =>
+        (!module ||
+          (module === '__unclassified'
+            ? task.classification === null
+            : task.module === module)) &&
         (archive || taskState(task) !== 'archived') &&
         (!state || taskState(task) === state) &&
         `${task.title} ${task.taskId}`
@@ -64,10 +75,9 @@ export function Tasks({
   const currentPage = Math.min(page, pages);
   const projectRoot =
     projects.data?.projects.find((p) => p.id === currentProject)?.root ?? '';
-  const normalize = (path: string) =>
-    path.replaceAll('\\', '/').replace(/\/$/, '').toLocaleLowerCase();
-  const canStart = workspaceRoots.some(
-    (root) => normalize(root) === normalize(projectRoot),
+  const targets = workspaces.filter(
+    (item) =>
+      projectRoot && workspacePath(item.path) === workspacePath(projectRoot),
   );
   return (
     <>
@@ -192,9 +202,12 @@ export function Tasks({
                 .map((task) => (
                   <button
                     className="tb-task"
-                    aria-pressed={selected?.taskId === task.taskId}
+                    aria-pressed={selected?.task.taskId === task.taskId}
                     key={task.taskId + task.readme}
-                    onClick={() => setSelected(task)}
+                    onClick={() => {
+                      setHistory([]);
+                      setSelected({ task, file: task.readme, anchor: '' });
+                    }}
                   >
                     <span className="tb-task-meta">
                       <code>{task.taskId}</code>
@@ -218,10 +231,7 @@ export function Tasks({
           <nav className="tb-pagination" aria-label="任务分页">
             <button
               disabled={currentPage === 1 || tasks.loading}
-              onClick={() => {
-                setPage(currentPage - 1);
-                setSelected(undefined);
-              }}
+              onClick={() => setPage(currentPage - 1)}
             >
               上一页
             </button>
@@ -230,10 +240,7 @@ export function Tasks({
             </span>
             <button
               disabled={currentPage === pages || tasks.loading}
-              onClick={() => {
-                setPage(currentPage + 1);
-                setSelected(undefined);
-              }}
+              onClick={() => setPage(currentPage + 1)}
             >
               下一页
             </button>
@@ -241,16 +248,26 @@ export function Tasks({
         </div>
         {selected && (
           <TaskDetail
-            key={`${selected.projectId}/${selected.taskId}`}
+            key={`${selected.task.projectId}/${selected.task.taskId}`}
             call={call}
-            task={selected}
-            refresh={refresh}
-            close={() => setSelected(undefined)}
-            startTask={
-              startTask && canStart
-                ? (task) => startTask(task, projectRoot)
+            reading={selected}
+            tasks={tasks.data?.tasks ?? []}
+            navigate={(next, scrollTop) => {
+              setHistory([...history, { ...selected, scrollTop }]);
+              setSelected(next);
+            }}
+            back={
+              history.length
+                ? () => {
+                    setSelected(history.at(-1));
+                    setHistory(history.slice(0, -1));
+                  }
                 : undefined
             }
+            refresh={refresh}
+            close={() => setSelected(undefined)}
+            workspaces={targets}
+            startTask={(task, id) => startTask(task, projectRoot, id)}
           />
         )}
       </div>
