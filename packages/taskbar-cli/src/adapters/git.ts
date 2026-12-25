@@ -91,7 +91,13 @@ export async function head(dest: GitConfig): Promise<string> {
 }
 
 export async function fetch(dest: GitConfig): Promise<void> {
-  await git(dest, ['fetch', '--quiet', dest.remote, dest.branch]);
+  // 单分支克隆的默认 refspec 可能不含当前备份分支。
+  await git(dest, [
+    'fetch',
+    '--quiet',
+    dest.remote,
+    `refs/heads/${dest.branch}:${remoteRef(dest)}`,
+  ]);
 }
 
 export async function counts(
@@ -160,6 +166,7 @@ export async function commitPaths(
 
 export async function push(dest: GitConfig): Promise<void> {
   await git(dest, ['push', dest.remote, `HEAD:refs/heads/${dest.branch}`]);
+  if (!(await contains(dest, 'HEAD'))) await fetch(dest);
 }
 
 export async function contains(dest: GitConfig, sha: string): Promise<boolean> {

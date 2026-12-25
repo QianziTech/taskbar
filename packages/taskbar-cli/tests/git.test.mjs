@@ -122,6 +122,81 @@ test('git 备份只提交受管路径并推送，重复执行不产生空提交'
   assert.equal(f.git(f.docs, ['rev-list', '--count', 'HEAD']), before);
 });
 
+test('重试先推送已有提交，断网期间不累积，恢复后再提交新内容', (t) => {
+  const f = fixture(t);
+  const file = 'module/active/task/README.md';
+  const readme = '---\ntask_id: TB-RETRY\n---\n# 任务\n';
+  const sync = () => f.run(['sync', '--destination', 'git']).data.results[0];
+  f.file(file, readme);
+  git(f.docs, [
+    'remote',
+    'set-url',
+    '--push',
+    'origin',
+    path.join(f.directory, 'offline'),
+  ]);
+  const first = sync();
+  assert.equal(first.status, 'pending_push');
+  const pending = git(f.docs, ['rev-parse', 'HEAD']);
+  assert.equal(first.version, pending);
+  // 单分支克隆的默认 fetch 规则可能不含备份分支。
+  git(f.docs, [
+    'config',
+    'remote.origin.fetch',
+    '+refs/heads/other:refs/remotes/origin/other',
+  ]);
+  git(f.docs, ['branch', '-dr', 'origin/main']);
+  for (const update of ['修改一', '修改二']) {
+    f.file(file, readme + update);
+    const retry = sync();
+    assert.equal(retry.status, 'pending_push');
+    assert.equal(git(f.docs, ['rev-parse', 'HEAD']), pending);
+    assert.equal(retry.version, pending);
+  }
+  git(f.docs, ['remote', 'set-url', '--push', 'origin', f.remote]);
+  // 拒绝新提交，验证它不会阻断已有提交送达。
+  const hooks = path.join(f.directory, 'hooks');
+  mkdirSync(hooks);
+  writeFileSync(path.join(hooks, 'pre-commit'), '#!/bin/sh\nexit 1\n', {
+    mode: 0o755,
+  });
+  git(f.docs, ['config', 'core.hooksPath', hooks]);
+  assert.equal(sync().status, 'failed');
+  const remote = (...args) =>
+    git(f.directory, ['--git-dir', f.remote, ...args]);
+  assert.equal(remote('rev-parse', 'main'), pending);
+  git(f.docs, ['config', '--unset', 'core.hooksPath']);
+  assert.equal(sync().status, 'success');
+  assert.equal(remote('show', `main:${file}`), readme + '修改二');
+  assert.equal(remote('rev-parse', 'main^'), pending);
+});
+
+test('存档仓缺少全部选定路径时不推送无关提交', (t) => {
+  const f = fixture(t);
+  const archive = path.join(f.directory, 'archive');
+  git(f.directory, ['clone', f.remote, archive]);
+  f.settings.projects[0].destinations.git.workdir = '../archive';
+  writeFileSync(f.config, JSON.stringify(f.settings));
+  f.file('module/active/task/README.md', '# 任务\n');
+  const before = git(archive, ['rev-parse', 'HEAD']);
+  git(archive, [
+    '-c',
+    'user.email=test@example.com',
+    '-c',
+    'user.name=Test',
+    'commit',
+    '--allow-empty',
+    '-m',
+    'other',
+  ]);
+  const result = f.run(['sync', '--destination', 'git']);
+  assert.equal(result.data.results[0].status, 'source_missing');
+  assert.equal(
+    git(f.directory, ['--git-dir', f.remote, 'rev-parse', 'main']),
+    before,
+  );
+});
+
 test('本机落后远端时先 rebase 再推送，status 反映待备份与已备份', (t) => {
   const f = fixture(t);
   f.file(
@@ -257,6 +332,54 @@ test('restore 从指定版本取回任务包到新目录，字节一致', (t) =>
     output,
   ]);
   assert.equal(again.code, 2);
+});
+
+test('restore 按指定版本递归取回引用的共享材料，并报告缺失项', (t) => {
+  const f = fixture(t);
+  f.settings.projects[0].materials = ['docs/shared', 'docs/图片/a b.png'];
+  writeFileSync(f.config, JSON.stringify(f.settings));
+  const readme =
+    '---\ntask_id: TB-S\n---\n# 共享\n[普通链接](foo%.md)\n[说明](../../../shared/guide.md#start)\n[目录](../../../shared/folder/)\n';
+  f.file('module/active/task/README.md', readme);
+  f.file('shared/guide.md', '![图](../图片/a%20b.png?v=1)\n[循环](guide.md)\n');
+  f.file('shared/unused.txt', '其他任务');
+  f.file('shared/folder/nested/other.txt', '子目录');
+  f.file('shared/folder/.env', 'exclude');
+  const sync = () => f.run(['sync', '--destination', 'git']).data.results[0];
+  const incomplete = sync().version ?? git(f.docs, ['rev-parse', 'HEAD']);
+  f.file('图片/a b.png', Buffer.from([0, 255, 3]));
+  const ref = sync().version;
+  f.file('图片/a b.png', Buffer.from([42]));
+  f.file('shared/guide.md', '工作区新版');
+  const restore = (version, output) =>
+    f.run([
+      'restore',
+      '--project',
+      'demo',
+      '--task',
+      'TB-S',
+      '--ref',
+      version,
+      '--output',
+      output,
+    ]);
+  const output = path.join(f.directory, 'restored');
+  const result = restore(ref, output);
+  assert.equal(result.code, 0, JSON.stringify(result.data));
+  assert.deepEqual(result.data.files.sort(), [
+    'module/active/task/README.md',
+    'shared/folder/nested/other.txt',
+    'shared/guide.md',
+    '图片/a b.png',
+  ]);
+  assert.deepEqual(
+    [...readFileSync(path.join(output, '图片/a b.png'))],
+    [0, 255, 3],
+  );
+  const missing = restore(incomplete, path.join(f.directory, 'missing'));
+  assert.equal(missing.code, 1);
+  assert.equal(missing.data.ok, false);
+  assert.match(missing.data.errors.join(' '), /图片\/a b.png/);
 });
 
 test('备份不提交被排除的凭据，status 不因未跟踪文件变待备份', (t) => {

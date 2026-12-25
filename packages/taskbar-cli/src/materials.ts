@@ -21,7 +21,7 @@ const ignoredDirectories = new Set([
   '.pytest_cache',
 ]);
 
-function excluded(relative: string): boolean {
+export function excluded(relative: string): boolean {
   const parts = relative.split('/');
   const name = parts.at(-1) ?? '';
   return (

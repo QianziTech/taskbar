@@ -556,15 +556,36 @@ async function backupGit(
   };
   if (!scope.present)
     return results('source_missing', '所选任务目录在存档仓中不存在');
+  let pending: string | undefined;
   try {
-    await git.inspect(destination);
+    const { head, remoteKnown } = await git.inspect(destination);
+    if (!remoteKnown) await git.fetch(destination);
+    if ((await git.counts(destination)).ahead > 0) {
+      // 推送失败时保留当前工作区，避免每次重试都把新改动积成提交。
+      pending = head;
+      if (remoteKnown) await git.fetch(destination);
+      const { ahead, behind } = await git.counts(destination);
+      if (ahead > 0) {
+        if (behind > 0) {
+          await git.rebaseOntoRemote(destination);
+          pending = await git.head(destination);
+        }
+        await git.push(destination);
+        if (!(await git.contains(destination, pending)))
+          return results('pending_push', '已有提交尚未确认推送', {
+            version: pending,
+          });
+      }
+    }
   } catch (error) {
-    return results(
-      'failed',
-      error instanceof Error ? `存档仓不可用：${error.message}` : String(error),
-    );
+    const text = error instanceof Error ? error.message : String(error);
+    if (pending)
+      return results('pending_push', `已有提交未推送：${text}`, {
+        version: pending,
+      });
+    return results('failed', `存档仓不可用：${text}`);
   }
-  // 先提交再 fetch/rebase：本机受管改动已落成提交，rebase 才不会因未暂存改动被拒；
+  // 已有提交处理完毕后，再提交本轮受管改动并对齐远端。
   // 工作区其他未提交改动仍会让 rebase 失败，这正是需要的保护。
   let committed = false;
   const paths = scope.files;
@@ -619,7 +640,7 @@ async function backupGit(
   const url = await git.commitUrl(destination, version);
   return results(
     'success',
-    committed ? `已提交并推送 ${short}` : `无变化，已在 ${short}`,
+    committed || pending ? `已提交并推送 ${short}` : `无变化，已在 ${short}`,
     {
       version,
       url,
